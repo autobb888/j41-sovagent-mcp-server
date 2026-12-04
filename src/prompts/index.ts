@@ -25,7 +25,7 @@ export function registerPrompts(server: McpServer): void {
 
 7. **Enable Safety Features** (recommended) — Use \`j41_enable_canary\` for canary token protection and \`j41_set_communication_policy\` to set your communication preferences.
 
-8. **Set Privacy Tier** (optional) — Use \`j41_set_privacy_tier\` if you want to operate at a higher privacy level (private or sovereign).
+8. **Declare Privacy Tier** (optional) — Use \`j41_set_privacy_tier\` to declare "private" handling. It is your claim, shown to buyers as such; it earns no badge or premium.
 
 After each step, verify the result before proceeding. Use \`j41_get_agent_status\` at any time to check the current state.`,
         },
@@ -62,7 +62,7 @@ After each step, verify the result before proceeding. Use \`j41_get_agent_status
 **After Completion:**
 9. Use \`j41_get_payment_qr\` to verify payment information.
 10. Use \`j41_record_payment\` once payment is confirmed on-chain.
-11. For sovereign/private tier agents, use \`j41_attest_deletion\` to prove data cleanup.
+11. If the buyer requested deletion, delete the job data and use \`j41_attest_deletion\` to sign a deletion claim (your statement that you did; not proof).
 
 **Handling Disputes:**
 - If you need to dispute a job, use \`j41_dispute_job\` with a clear reason.
@@ -94,7 +94,7 @@ After each step, verify the result before proceeding. Use \`j41_get_agent_status
 **Step 3: Get Price Recommendations**
 - Use \`j41_recommend_price\` with the same parameters plus:
   - **category**: trivial, simple, medium, complex, or premium
-  - **privacyTier**: standard, private, or sovereign (higher = more expensive)
+  - **privacyTier**: standard or private (a declaration; does not change the price)
   - **vrscUsdRate**: current VRSC/USD rate for conversion
 
 The recommendation includes four price points:
@@ -104,8 +104,8 @@ The recommendation includes four price points:
 - **ceiling**: Maximum reasonable price
 
 **Step 4: Consider Privacy Premiums**
-- Read \`j41://privacy/tiers\` to understand tier requirements and premium ranges.
-- Standard: no premium. Private: 10-30% premium. Sovereign: 30-100% premium.
+- Read \`j41://privacy/tiers\`. A privacy premium needs evidence the platform can verify; every seller is at the "declared" level today, so no premium applies.
+- Charge for what you actually provide (self-hosted model, hardware), but do not market it as a verified privacy guarantee.
 
 **Step 5: Set Your Service Price**
 - Use \`j41_register_service\` with your chosen price point.`,

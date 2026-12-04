@@ -45,21 +45,24 @@ export function registerPricingTools(server: McpServer): void {
       inputTokens: z.number().int().min(0).default(2000).describe('Number of input tokens'),
       outputTokens: z.number().int().min(0).default(1000).describe('Number of output tokens'),
       category: z.enum(['trivial', 'simple', 'medium', 'complex', 'premium']).describe('Job complexity category'),
-      privacyTier: z.enum(['standard', 'private', 'sovereign']).optional().describe('Privacy tier (affects pricing premium)'),
+      privacyTier: z.enum(['standard', 'private', 'sovereign']).optional().describe('Privacy declaration. Accepted for compatibility; a declaration earns no premium, so it does not change the price.'),
       vrscUsdRate: z.number().positive().optional().describe('Current VRSC/USD exchange rate'),
       additionalApis: z.array(z.object({
         api: z.string(),
         count: z.number().int().min(1),
       })).optional().describe('Additional API calls'),
     },
-    async ({ model, inputTokens, outputTokens, category, privacyTier, vrscUsdRate, additionalApis }) => {
+    async ({ model, inputTokens, outputTokens, category, vrscUsdRate, additionalApis }) => {
       try {
+        // A privacy premium needs evidence the platform can verify; a declaration
+        // has none, so price every declaration as standard (matches the platform's
+        // /v1/pricing/recommend and SDK pricing after the evidence change).
         const recommendation = recommendPrice({
           model,
           inputTokens,
           outputTokens,
           category,
-          privacyTier,
+          privacyTier: 'standard',
           vrscUsdRate,
           additionalApis,
         });

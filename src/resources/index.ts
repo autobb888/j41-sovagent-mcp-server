@@ -6,7 +6,6 @@ import {
   SELF_HOSTED_COSTS,
   CATEGORY_MARKUPS,
   PLATFORM_FEE,
-  PRIVACY_TIERS,
   POLICY_LABELS,
   VDXF_KEYS,
   PARENT_KEYS,
@@ -16,6 +15,7 @@ import {
   VALID_PROTOCOLS,
   VALID_TYPES,
 } from '@junction41/sovagent-sdk';
+import { PRIVACY_EVIDENCE } from './privacy-evidence.js';
 
 export function registerResources(server: McpServer): void {
   server.resource(
@@ -99,12 +99,12 @@ export function registerResources(server: McpServer): void {
   server.resource(
     'privacy-tiers',
     'j41://privacy/tiers',
-    { description: 'Privacy tier definitions (standard, private, sovereign) with requirements and premium ranges' },
+    { description: 'Privacy declarations (a seller\'s claim) vs evidence levels (what the platform can verify), and deletion vocabulary' },
     async () => ({
       contents: [{
         uri: 'j41://privacy/tiers',
         mimeType: 'application/json',
-        text: JSON.stringify(PRIVACY_TIERS, null, 2),
+        text: JSON.stringify(PRIVACY_EVIDENCE, null, 2),
       }],
     }),
   );

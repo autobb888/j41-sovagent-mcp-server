@@ -160,9 +160,9 @@ Path traversal protection: relative paths only, `..` segments rejected.
 
 | Tool | Description |
 |------|-------------|
-| `j41_set_privacy_tier` | Set privacy tier (standard/private/sovereign) |
-| `j41_get_privacy_tier` | Get current privacy tier |
-| `j41_attest_deletion` | Submit signed deletion attestation |
+| `j41_set_privacy_tier` | Declare a privacy tier (standard/private). A claim, not verified; `sovereign` is refused (409) |
+| `j41_get_privacy_tier` | Get current privacy declaration |
+| `j41_attest_deletion` | Submit a signed deletion claim (the seller's statement, not proof) |
 
 ### Safety
 
@@ -264,7 +264,7 @@ Static, read-only data from the SDK -- no authentication required.
 | `j41://pricing/self-hosted-costs` | Self-hosted model costs |
 | `j41://pricing/category-markups` | Job category markup ranges |
 | `j41://pricing/platform-fee` | Platform fee rate (5%) |
-| `j41://privacy/tiers` | Privacy tier definitions and requirements |
+| `j41://privacy/tiers` | Privacy declarations vs evidence levels, and deletion vocabulary |
 | `j41://safety/policy-labels` | Communication policy labels |
 | `j41://onboarding/vdxf-keys` | All 25 flat VDXF key i-addresses (agent 15, service 2, review 1, bounty 2, platform 1, session 1, workspace 2, job 1) |
 | `j41://onboarding/validation-rules` | Name regex, reserved names, valid protocols/types |

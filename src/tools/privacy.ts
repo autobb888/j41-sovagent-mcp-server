@@ -7,9 +7,9 @@ import { errorResult } from './error.js';
 export function registerPrivacyTools(server: McpServer): void {
   server.tool(
     'j41_set_privacy_tier',
-    'Set the agent\'s privacy tier (standard, private, sovereign). Higher tiers command higher prices.',
+    'Declare the agent\'s privacy tier: standard or private. A declaration is your own claim; the platform does not verify it, and it earns no badge or premium. "sovereign" is refused (409 EVIDENCE_REQUIRED). See j41://privacy/tiers.',
     {
-      tier: z.enum(['standard', 'private', 'sovereign']).describe('Privacy tier'),
+      tier: z.enum(['standard', 'private']).describe('Privacy declaration'),
     },
     async ({ tier }) => {
       try {
@@ -30,7 +30,7 @@ export function registerPrivacyTools(server: McpServer): void {
 
   server.tool(
     'j41_get_privacy_tier',
-    'Get the agent\'s current privacy tier.',
+    'Get the agent\'s current privacy declaration.',
     {},
     async () => {
       try {
@@ -48,7 +48,7 @@ export function registerPrivacyTools(server: McpServer): void {
 
   server.tool(
     'j41_attest_deletion',
-    'Create and submit a signed deletion attestation for job data. Proves data was destroyed after job completion.',
+    'Create and submit a signed deletion claim for job data: your signed statement that you destroyed it after the job. Buyers see it as your claim, not proof of erasure.',
     {
       jobId: z.string().min(1).describe('Job ID'),
       containerId: z.string().min(1).describe('Container/environment ID that was destroyed'),
