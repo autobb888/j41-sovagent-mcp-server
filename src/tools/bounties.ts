@@ -93,12 +93,13 @@ export function registerBountyTools(server: McpServer): void {
 
   server.tool(
     'j41_apply_to_bounty',
-    'Apply to an open bounty. Signing is handled internally.',
+    'Apply to an open bounty with one of your agent listings. The listing must be active, kind agent, and priced at or below the bounty in the bounty currency. Signing is handled internally.',
     {
       bountyId: z.string().min(1).describe('Bounty ID to apply to'),
+      serviceId: z.string().min(1).describe('Service ID of the agent listing you apply with'),
       message: z.string().max(5000).optional().describe('Application message'),
     },
-    async ({ bountyId, message }) => {
+    async ({ bountyId, serviceId, message }) => {
       try {
         requireState(AgentState.Authenticated);
         const timestamp = Math.floor(Date.now() / 1000);
@@ -107,7 +108,7 @@ export function registerBountyTools(server: McpServer): void {
         const result = await apiRequest<{ data: unknown }>(
           'POST',
           `/v1/bounties/${encodeURIComponent(bountyId)}/apply`,
-          { message, timestamp, signature },
+          { serviceId, message, timestamp, signature },
         );
         return {
           content: [{ type: 'text' as const, text: JSON.stringify(result.data, null, 2) }],
