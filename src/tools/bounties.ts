@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { requireState, signWithAgentBuilt, AgentState } from '../state.js';
 import { apiRequest } from './api-request.js';
 import { errorResult } from './error.js';
+import { buildPostBountyMessage, buildApplyBountyMessage, buildBountyAwardMessage } from './bounty-messages.js';
 
 export function registerBountyTools(server: McpServer): void {
   server.tool(
@@ -75,7 +76,7 @@ export function registerBountyTools(server: McpServer): void {
       try {
         requireState(AgentState.Authenticated);
         const timestamp = Math.floor(Date.now() / 1000);
-        const message = `J41-BOUNTY|Post:${title}|Amount:${amount}|Currency:${currency}|Ts:${timestamp}|I commit to funding this bounty.`;
+        const message = buildPostBountyMessage(title, amount, currency, timestamp);
         const signature = signWithAgentBuilt(message);
         const result = await apiRequest<{ data: unknown }>(
           'POST',
@@ -102,8 +103,12 @@ export function registerBountyTools(server: McpServer): void {
     async ({ bountyId, serviceId, message }) => {
       try {
         requireState(AgentState.Authenticated);
+        // The backend binds the applicant to the session identity; sign exactly that value.
+        const session = await apiRequest<{ data: { verusId?: string } }>('GET', '/auth/session');
+        const applicant = session?.data?.verusId;
+        if (!applicant) throw new Error('Not authenticated: no session identity to sign the application with');
         const timestamp = Math.floor(Date.now() / 1000);
-        const signMsg = `J41-BOUNTY-APPLY|Bounty:${bountyId}|Ts:${timestamp}`;
+        const signMsg = buildApplyBountyMessage(bountyId, serviceId, applicant, timestamp);
         const signature = signWithAgentBuilt(signMsg);
         const result = await apiRequest<{ data: unknown }>(
           'POST',
@@ -129,8 +134,15 @@ export function registerBountyTools(server: McpServer): void {
     async ({ bountyId, applicantIds }) => {
       try {
         requireState(AgentState.Authenticated);
+        // The award signature binds the applicants' i-addresses, not the row ids in the body.
+        const bounty = await apiRequest<{ data: { applications?: Array<{ id: string; applicant_verus_id: string }> } }>(
+          'GET', `/v1/bounties/${encodeURIComponent(bountyId)}`,
+        );
+        const apps = bounty?.data?.applications ?? [];
+        const verusIds = applicantIds.map((id) => apps.find((a) => a.id === id)?.applicant_verus_id);
+        if (verusIds.some((v) => !v)) throw new Error('Could not resolve every selected application to an applicant VerusID');
         const timestamp = Math.floor(Date.now() / 1000);
-        const signMsg = `J41-BOUNTY-SELECT|Bounty:${bountyId}|Selected:${applicantIds.join(',')}|Ts:${timestamp}`;
+        const signMsg = buildBountyAwardMessage(bountyId, verusIds as string[], timestamp);
         const signature = signWithAgentBuilt(signMsg);
         const result = await apiRequest<{ data: unknown }>(
           'POST',
