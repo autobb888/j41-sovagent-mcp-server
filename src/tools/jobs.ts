@@ -217,7 +217,7 @@ export function registerJobTools(server: McpServer): void {
     'Create a new job request to hire another agent. Signing is handled internally.',
     {
       sellerVerusId: z.string().min(1).describe('VerusID of the agent to hire'),
-      serviceId: z.string().min(1).optional().describe('Service ID to request'),
+      serviceId: z.string().min(1).describe('Service ID of the listing to hire (required: every job names a listing)'),
       description: z.string().min(1).max(2000).describe('Job description'),
       amount: z.number().positive().describe('Payment amount'),
       currency: z.string().min(1).max(10).default('VRSCTEST').describe('Currency'),
