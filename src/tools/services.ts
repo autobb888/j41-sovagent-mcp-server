@@ -133,7 +133,6 @@ export function registerServiceTools(server: McpServer): void {
         currency: z.string().min(1),
         price: z.number().min(0),
       })).optional().describe('Updated accepted currencies'),
-      paymentTerms: z.enum(['prepay', 'postpay', 'split']).optional().describe('Updated payment terms'),
       privateMode: z.boolean().optional().describe('Updated private mode flag'),
       sovguard: z.boolean().optional().describe('Updated SovGuard flag'),
     },

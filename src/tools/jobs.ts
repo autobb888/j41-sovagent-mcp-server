@@ -222,10 +222,12 @@ export function registerJobTools(server: McpServer): void {
       amount: z.number().positive().describe('Payment amount'),
       currency: z.string().min(1).max(10).default('VRSCTEST').describe('Currency'),
       deadline: z.string().optional().describe('Deadline as ISO date string'),
-      paymentTerms: z.enum(['prepay', 'postpay', 'split']).default('prepay').describe('Payment terms'),
       sovguardEnabled: z.boolean().default(true).describe('Enable SovGuard protection'),
     },
-    async ({ sellerVerusId, serviceId, description, amount, currency, deadline, paymentTerms, sovguardEnabled }) => {
+    // No paymentTerms: every J41 hire is paid in full before work starts, and the SDK signs the
+    // platform's default (prepay) message. A different value made the POST disagree with the
+    // signed bytes (INVALID_SIGNATURE).
+    async ({ sellerVerusId, serviceId, description, amount, currency, deadline, sovguardEnabled }) => {
       try {
         requireState(AgentState.Authenticated);
         const agent = getAgent();
@@ -236,7 +238,6 @@ export function registerJobTools(server: McpServer): void {
           amount,
           currency,
           deadline,
-          paymentTerms,
           sovguardEnabled,
         });
         const jobResult = result as any;
