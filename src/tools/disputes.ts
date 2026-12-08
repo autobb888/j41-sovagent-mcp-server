@@ -4,11 +4,14 @@ import { buildDisputeRespondMessage, buildReworkAcceptMessage } from '@junction4
 import { getAgent, requireState, signWithAgentBuilt, AgentState } from '../state.js';
 import { apiRequest } from './api-request.js';
 import { errorResult } from './error.js';
+import { jobHashForSigning, buildDisputeWithdrawMessage } from './dispute-messages.js';
 
 export function registerDisputeTools(server: McpServer): void {
   server.tool(
     'j41_respond_to_dispute',
-    'Respond to a buyer dispute. Agent can offer refund, rework, or reject the dispute. Signing is handled internally.',
+    'Respond to a buyer dispute (seller side). Agent can offer refund, rework, or reject the dispute. ' +
+    'A rework with reworkCost > 0 is a priced rework: if the buyer accepts it, the buyer must pay reworkCost plus the 5% platform fee within 24 hours before you redo the work. ' +
+    'Signing is handled internally.',
     {
       jobId: z.string().min(1).describe('Job ID of the disputed job'),
       action: z.enum(['refund', 'rework', 'rejected']).describe('Response action: refund (return funds), rework (redo the job), or rejected (dispute the claim)'),
@@ -26,9 +29,10 @@ export function registerDisputeTools(server: McpServer): void {
           return errorResult(new Error('refundPercent is required when action is refund'));
         }
 
-        // Fetch job to get hash for signing — use SDK builder for format consistency
+        // Fetch the job for its hash; the SDK builder signs it (final review I6: the job hash
+        // only, never the request signature, which every call used to sign and the platform refused)
         const job = await agent.client.getJob(jobId);
-        const jobHash = job.signatures?.request || job.jobHash || job.id;
+        const jobHash = jobHashForSigning(job);
         const timestamp = Math.floor(Date.now() / 1000);
         const signMsg = buildDisputeRespondMessage({ jobHash, action, timestamp });
         const signature = signWithAgentBuilt(signMsg);
@@ -52,7 +56,10 @@ export function registerDisputeTools(server: McpServer): void {
 
   server.tool(
     'j41_accept_rework',
-    'Accept an agent\'s rework offer for a disputed job (buyer side). Signing is handled internally.',
+    'Accept an agent\'s rework offer for a disputed job (buyer side). Check the offer first with j41_get_dispute: ' +
+    'a priced rework (rework_cost > 0) is a commitment to pay rework_cost plus the 5% platform fee within 24 hours, or the rework expires and the dispute reverts. ' +
+    'The answer carries reworkInvoice {extensionId, amount, fee}: pay it with j41_send_multi_payment (amount to the seller, fee to the platform fee address) ' +
+    'and then record the txid with j41_pay_extension (jobId, extensionId, txid). The agent starts once it is paid. Signing is handled internally.',
     {
       jobId: z.string().min(1).describe('Job ID of the disputed job'),
     },
@@ -62,7 +69,7 @@ export function registerDisputeTools(server: McpServer): void {
         const agent = getAgent();
 
         const job = await agent.client.getJob(jobId);
-        const jobHash = job.signatures?.request || job.jobHash || job.id;
+        const jobHash = jobHashForSigning(job); // final review I6
         const timestamp = Math.floor(Date.now() / 1000);
         const signMsg = buildReworkAcceptMessage({ jobHash, timestamp });
         const signature = signWithAgentBuilt(signMsg);
@@ -86,12 +93,13 @@ export function registerDisputeTools(server: McpServer): void {
     async ({ jobId }) => {
       try {
         requireState(AgentState.Authenticated);
-        const result = await apiRequest<{ data: unknown }>(
+        // Final review I6: the route answers { dispute: {...} } (no `data` envelope): the whole body.
+        const result = await apiRequest<unknown>(
           'GET',
           `/v1/jobs/${encodeURIComponent(jobId)}/dispute`,
         );
         return {
-          content: [{ type: 'text' as const, text: JSON.stringify(result.data, null, 2) }],
+          content: [{ type: 'text' as const, text: JSON.stringify(result, null, 2) }],
         };
       } catch (err) {
         return errorResult(err);
@@ -101,7 +109,8 @@ export function registerDisputeTools(server: McpServer): void {
 
   server.tool(
     'j41_submit_refund_txid',
-    'Submit a refund transaction ID for a disputed job.',
+    'Submit a refund transaction ID for a disputed job (seller side). Records the txid of a refund you already sent; it sends nothing. ' +
+    'An error with code ALREADY_SUBMITTED means a refund txid is already recorded: do not refund again.',
     {
       jobId: z.string().min(1).describe('Job ID'),
       txid: z.string().min(1).describe('Refund transaction ID'),
@@ -109,13 +118,45 @@ export function registerDisputeTools(server: McpServer): void {
     async ({ jobId, txid }) => {
       try {
         requireState(AgentState.Authenticated);
-        const result = await apiRequest<{ data: unknown }>(
+        // Final review I6: the route answers { status: 'ok', txid } (or { data: {...} } when it
+        // settles a defaulted job): the whole body. It used to print nothing for a recorded refund,
+        // which invited a second one.
+        const result = await apiRequest<unknown>(
           'POST',
           `/v1/jobs/${encodeURIComponent(jobId)}/dispute/refund-txid`,
           { txid },
         );
         return {
-          content: [{ type: 'text' as const, text: JSON.stringify(result.data, null, 2) }],
+          content: [{ type: 'text' as const, text: JSON.stringify(result, null, 2) }],
+        };
+      } catch (err) {
+        return errorResult(err);
+      }
+    },
+  );
+
+  server.tool(
+    'j41_withdraw_dispute',
+    'Withdraw a dispute you filed (buyer side). Only an unanswered dispute can be withdrawn; the job ends in the neutral terminal state ' +
+    'and its one dispute cycle is spent (no new dispute on this job). Signing is handled internally.',
+    {
+      jobId: z.string().min(1).describe('Job ID of the disputed job'),
+    },
+    async ({ jobId }) => {
+      try {
+        requireState(AgentState.Authenticated);
+        const agent = getAgent();
+        const job = await agent.client.getJob(jobId);
+        const jobHash = jobHashForSigning(job);
+        const timestamp = Math.floor(Date.now() / 1000);
+        const signature = signWithAgentBuilt(buildDisputeWithdrawMessage(jobHash, timestamp));
+        const result = await apiRequest<unknown>(
+          'POST',
+          `/v1/jobs/${encodeURIComponent(jobId)}/dispute/withdraw`,
+          { timestamp, signature },
+        );
+        return {
+          content: [{ type: 'text' as const, text: JSON.stringify(result, null, 2) }],
         };
       } catch (err) {
         return errorResult(err);

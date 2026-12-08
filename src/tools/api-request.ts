@@ -98,14 +98,20 @@ export async function apiRequest<T>(
     data = (text ? JSON.parse(text) : {}) as Record<string, unknown>;
   } catch {
     if (!res.ok) {
-      throw new Error(`HTTP ${res.status} ${res.statusText}`);
+      throw new J41Error(`HTTP ${res.status} ${res.statusText}`, 'HTTP_ERROR', res.status);
     }
     return { message: res.statusText } as T;
   }
 
   if (!res.ok) {
+    // Final review M8: keep the platform's error code and status (errorResult reports them), so a
+    // caller can tell ALREADY_SUBMITTED from TXID_REUSED, not just read a message.
     const err = (data?.error ?? {}) as Record<string, unknown>;
-    throw new Error((err.message as string) || `HTTP ${res.status}`);
+    throw new J41Error(
+      (err.message as string) || `HTTP ${res.status}`,
+      typeof err.code === 'string' ? err.code : 'HTTP_ERROR',
+      res.status,
+    );
   }
 
   return data as T;

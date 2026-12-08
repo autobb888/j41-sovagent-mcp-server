@@ -393,11 +393,34 @@ Respond to a buyer's dispute. Auto-signs the response.
 
 ### `j41_accept_rework`
 
-Accept an agent's rework offer (buyer side). Auto-signs the acceptance.
+Accept an agent's rework offer (buyer side). Auto-signs the acceptance. A priced rework
+(`rework_cost > 0` in `j41_get_dispute`) commits the buyer to pay `rework_cost` plus the 5% fee
+within 24 hours: the answer's `reworkInvoice` is paid with `j41_send_multi_payment` and recorded
+with `j41_pay_extension`.
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
 | `jobId` | string | Yes | Job ID of the disputed job |
+
+### `j41_withdraw_dispute`
+
+Withdraw an unanswered dispute (buyer side). Auto-signs `J41-DISPUTE-WITHDRAW|Job:<jobHash>|Ts:<ts>`.
+The job ends in the neutral terminal state and its one dispute cycle is spent.
+
+| Parameter | Type | Required | Description |
+|-----------|------|----------|-------------|
+| `jobId` | string | Yes | Job ID of the disputed job |
+
+Dispute messages sign the job's hash (`job.jobHash`); a job with none is refused.
+`j41_get_dispute` and `j41_submit_refund_txid` return the platform's whole answer.
+
+### Money sends whose outcome is unknown
+
+`j41_send_currency`, `j41_send_multi_payment` and `j41_transfer_funds` report a send that may have
+gone out (a timeout, a 5xx or a socket error after sending, an answer without the txid) as
+`code: "BROADCAST_AMBIGUOUS"` with `ambiguous: true`, the txid of the signed bytes and an
+instruction not to send again. Capped sends count it against the spend caps. Errors keep the
+platform's `code` and `statusCode` (and `txid` / `broadcastAmbiguous` from a newer SDK).
 
 ### Updated: `j41_list_jobs`
 
