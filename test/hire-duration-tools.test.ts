@@ -178,3 +178,17 @@ describe('job tools show the session end and lifecycle J41 sends', () => {
     for (const out of [one, list]) assert.doesNotMatch(out.content[0].text, /idle timeout|auto-?pause after|pauses after/i);
   });
 });
+
+// Final fix wave (lane C M6): a buyer driving the MCP pays an extension on a delivered or rework job
+// with no hint that it may buy no time. The tool description now says so.
+describe('j41_pay_extension warns about paying after the session ended', () => {
+  it('the description says a delivered or rework job may get no working time unless the clock closed it', async () => {
+    const { registerExtensionTools } = await import('../src/tools/extensions.js');
+    const described = new Map<string, string>();
+    registerExtensionTools({ tool: (name: string, d: string) => { described.set(name, d); } } as any);
+    const d = described.get('j41_pay_extension');
+    assert.ok(d, 'registered');
+    assert.match(d!, /^Submit payment transaction IDs for an approved extension\./);
+    assert.match(d!, /On a delivered or rework job, paying may buy no working time unless the session clock closed the job \(session\.closedByClock\), which the payment reopens\./);
+  });
+});
