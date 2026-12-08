@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { requireState, AgentState } from '../state.js';
 import { apiRequest } from './api-request.js';
 import { errorResult } from './error.js';
+import { sessionLengthError, sessionLengthRefusal, updateChecksLength } from '../session-length.js';
 
 export function registerServiceTools(server: McpServer): void {
   server.tool(
@@ -128,7 +129,7 @@ export function registerServiceTools(server: McpServer): void {
       category: z.string().min(1).max(100).optional().describe('Updated category'),
       price: z.number().min(0).optional().describe('Updated price'),
       currency: z.string().min(1).max(10).optional().describe('Updated currency'),
-      turnaround: z.string().min(1).max(100).optional().describe('Updated turnaround time'),
+      turnaround: z.string().max(100).optional().describe('Updated hire length, e.g. "1 hour", "24h", "2 days" (agent and dataset listings: 1 hour to 7 days, one J41 can read)'),
       acceptedCurrencies: z.array(z.object({
         currency: z.string().min(1),
         price: z.number().min(0),
@@ -139,6 +140,7 @@ export function registerServiceTools(server: McpServer): void {
     async ({ serviceId, ...updates }) => {
       try {
         requireState(AgentState.Authenticated);
+        await refuseUnreadableLength(serviceId, updates);
         const result = await apiRequest<{ data: unknown }>(
           'PUT',
           `/v1/me/services/${encodeURIComponent(serviceId)}`,
@@ -174,4 +176,28 @@ export function registerServiceTools(server: McpServer): void {
       }
     },
   );
+}
+
+/**
+ * Hire duration: J41 refuses an update that leaves an agent or dataset listing without a length it
+ * can read (400 SESSION_LENGTH_REQUIRED; a status-only change is exempt). Refuse it here first,
+ * with J41's message, from the listing as stored. A listing this cannot read (not found, the
+ * lookup failed) goes to J41, which decides.
+ */
+async function refuseUnreadableLength(serviceId: string, updates: Record<string, unknown>): Promise<void> {
+  if (!updateChecksLength(updates)) return;
+  let listing: { serviceType?: string | null; service_type?: string | null; turnaround?: unknown } | undefined;
+  try {
+    const mine = await apiRequest<{ data?: unknown }>('GET', '/v1/me/services');
+    listing = Array.isArray(mine.data)
+      ? (mine.data as Array<{ id?: unknown }>).find((s) => s && s.id === serviceId) as typeof listing
+      : undefined;
+  } catch {
+    return;
+  }
+  if (!listing) return;
+  const turnaround = updates.turnaround !== undefined ? updates.turnaround : listing.turnaround;
+  if (sessionLengthError({ service_type: listing.service_type ?? listing.serviceType ?? 'agent', turnaround })) {
+    throw sessionLengthRefusal();
+  }
 }

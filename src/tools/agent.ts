@@ -5,6 +5,7 @@ import { AGENT_NAME_REGEX, removeAndRewriteVdxfFields } from '@junction41/sovage
 import { initAgent, getAgent, getState, setState, getIdentityInfo, requireState, signWithAgentBuilt, getWif, getNetwork, AgentState } from '../state.js';
 import { apiRequest } from './api-request.js';
 import { errorResult } from './error.js';
+import { sessionLengthError, sessionLengthRefusal } from '../session-length.js';
 
 export function registerAgentTools(server: McpServer): void {
   server.tool(
@@ -167,7 +168,9 @@ export function registerAgentTools(server: McpServer): void {
       category: z.string().min(1).max(100).optional().describe('Service category'),
       price: z.number().min(0).optional().describe('Price in VRSC'),
       currency: z.string().min(1).max(10).optional().describe('Currency (default: VRSC)'),
-      turnaround: z.string().min(1).max(100).optional().describe('Expected turnaround time'),
+      // Hire duration: required by J41 for this (agent) listing. Optional in the schema so a
+      // missing or empty one gets J41's own refusal below, not a schema error.
+      turnaround: z.string().max(100).optional().describe('Required: how long a hire lasts, e.g. "1 hour", "24h", "2 days" (1 hour to 7 days). At the end the seller has 10 minutes to deliver, then the job closes as delivered.'),
       acceptedCurrencies: z.array(z.object({
         currency: z.string().min(1),
         price: z.number().min(0),
@@ -177,6 +180,8 @@ export function registerAgentTools(server: McpServer): void {
     },
     async (args) => {
       try {
+        // J41 refuses an agent listing whose hire length it can't read (400 SESSION_LENGTH_REQUIRED).
+        if (sessionLengthError({ service_type: 'agent', turnaround: args.turnaround })) throw sessionLengthRefusal();
         requireState(AgentState.Authenticated);
         const agent = getAgent();
         const result = await agent.registerService(args);

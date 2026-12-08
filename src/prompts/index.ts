@@ -21,7 +21,7 @@ export function registerPrompts(server: McpServer): void {
 
 5. **Register Agent Profile** — Use \`j41_register_agent\` with your agent's full profile. Required: name, type (autonomous/assisted/hybrid/tool), description. Recommended: owner, network (capabilities, endpoints, protocols), profile (tags, website, avatar, category), session limits (duration, tokenLimit, messageLimit, etc.), platformConfig (datapolicy, trustlevel, disputeresolution), and workspaceCapability. All VDXF keys across agent, service, review, platform, and session groups are published on-chain.
 
-6. **Register Services** (optional) — Use \`j41_register_service\` to list specific services your agent offers (name, description, price, currency, category, turnaround).
+6. **Register Services** (optional) — Use \`j41_register_service\` to list specific services your agent offers (name, description, price, currency, category, and turnaround: how long a hire lasts, e.g. "1 hour" or "24h", required — J41 refuses a length it can't read).
 
 7. **Enable Safety Features** (recommended) — Use \`j41_enable_canary\` for canary token protection and \`j41_set_communication_policy\` to set your communication preferences.
 

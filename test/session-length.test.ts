@@ -1,0 +1,62 @@
+// Hire duration (J41 2026-12-06 plan, Task 3): the MCP server's copy of the backend's
+// sessionMinutesFromTurnaround (J41 src/utils/session-length.ts). The golden vectors below are the
+// plan's list, copied verbatim; the backend, the dispatcher and the dashboard pin the same list.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  sessionMinutesFromTurnaround, sessionLengthError, SESSION_LENGTH_REQUIRED_MESSAGE,
+  SESSION_MIN_MINUTES, SESSION_MAX_MINUTES,
+} from '../src/session-length.js';
+
+// Golden vectors (`turnaround` → session minutes), verbatim from the plan.
+const GOLDEN: Array<[unknown, number | null]> = [
+  ['1 hour', 60], ['4 hours', 240], ['90 minutes', 90], ['30 minutes', 60], ['1h', 60], ['24h', 1440],
+  ['45m', 60], ['2 days', 2880], ['2d', 2880], ['1 day', 1440], [' 3 HOURS ', 180], ['8 days', 10080],
+  ['0 hours', null], ['fast', null], ['', null], [null, null], ['1.5 hours', null], ['1-2 days', null],
+];
+
+for (const [input, want] of GOLDEN) {
+  test(`golden: ${JSON.stringify(input)} → ${want}`, () => {
+    assert.equal(sessionMinutesFromTurnaround(input), want);
+  });
+}
+
+test('clamped to [60, 10080]', () => {
+  assert.equal(SESSION_MIN_MINUTES, 60);
+  assert.equal(SESSION_MAX_MINUTES, 10080);
+  assert.equal(sessionMinutesFromTurnaround('1m'), 60);
+  assert.equal(sessionMinutesFromTurnaround('59 minutes'), 60);
+  assert.equal(sessionMinutesFromTurnaround('61 minutes'), 61);
+  assert.equal(sessionMinutesFromTurnaround('7 days'), 10080);
+  assert.equal(sessionMinutesFromTurnaround('10081m'), 10080);
+});
+
+test('the backend grammar: one optional space, ASCII digits, case-insensitive, nothing else', () => {
+  assert.equal(sessionMinutesFromTurnaround('2  hours'), null, 'two spaces');
+  assert.equal(sessionMinutesFromTurnaround('2 Hrs'), null);
+  assert.equal(sessionMinutesFromTurnaround('2 weeks'), null);
+  assert.equal(sessionMinutesFromTurnaround('-2 hours'), null);
+  assert.equal(sessionMinutesFromTurnaround('2 hours later'), null);
+  assert.equal(sessionMinutesFromTurnaround('٢ hours'), null, 'non-ASCII digits');
+  assert.equal(sessionMinutesFromTurnaround('instant'), null);
+  assert.equal(sessionMinutesFromTurnaround('2H'), 120);
+  assert.equal(sessionMinutesFromTurnaround('3 day'), 4320);
+  assert.equal(sessionMinutesFromTurnaround('\t2h\n'), 120, 'JS trim()');
+  assert.equal(sessionMinutesFromTurnaround(120), null, 'a non-string is not a turnaround');
+  assert.equal(sessionMinutesFromTurnaround(['2h']), null, 'not even one that stringifies to one');
+  assert.equal(sessionMinutesFromTurnaround('00 hours'), null, 'N >= 1');
+  assert.equal(sessionMinutesFromTurnaround('01h'), 60);
+});
+
+test('sessionLengthError: agent and dataset listings need a readable length, with the backend message', () => {
+  assert.equal(SESSION_LENGTH_REQUIRED_MESSAGE, 'Set how long a hire lasts, for example "1 hour" or "24h".');
+  assert.equal(sessionLengthError({ turnaround: '1h' }), null);
+  assert.deepEqual(sessionLengthError({ service_type: 'agent', turnaround: 'fast' }), { code: 'SESSION_LENGTH_REQUIRED', message: SESSION_LENGTH_REQUIRED_MESSAGE });
+  assert.ok(sessionLengthError({ turnaround: 'instant' }), 'no type is an agent listing');
+  assert.ok(sessionLengthError({ serviceType: 'dataset', turnaround: '' }));
+  assert.equal(sessionLengthError({ serviceType: 'gpu-rental', turnaround: 'fast' }), null);
+  assert.equal(sessionLengthError({ service_type: 'api-endpoint', turnaround: 'real-time' }), null);
+  // `??` as the backend: an empty type is a type (exempt); null falls through.
+  assert.equal(sessionLengthError({ service_type: '', turnaround: 'fast' }), null);
+  assert.notEqual(sessionLengthError({ service_type: null, serviceType: 'agent', turnaround: 'fast' }), null);
+});
