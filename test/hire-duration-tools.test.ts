@@ -48,10 +48,20 @@ describe('listing tools need a hire length J41 can read', () => {
     globalThis.fetch = (async (url: string, init: any = {}) => {
       const method = init.method || 'GET';
       calls.push({ url: String(url), method, body: init.body ? JSON.parse(init.body) : undefined });
-      const body = method === 'GET' && /\/v1\/me\/services(\?|$)/.test(String(url))
-        ? { data: listings, meta: { total: listings.length } }
-        : { data: { id: 'svc-1', ok: true } };
-      return new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
+      const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+      // Fix round 1 (M5): the owner's one-listing endpoint (GET /v1/me/services/:id, owner-checked)
+      // returns J41's owner view (transformService: serviceType = service_type || 'agent'). The
+      // list endpoint returns nothing here, so a lookup through the first page finds nothing.
+      const one = method === 'GET' ? /\/v1\/me\/services\/([^/?]+)$/.exec(String(url)) : null;
+      if (one) {
+        const id = decodeURIComponent(one[1]);
+        if (id === 'svc-broken') return json(500, { error: { code: 'INTERNAL', message: 'boom' } });
+        if (id === 'svc-empty') return json(200, { data: null });
+        const found = listings.find((l) => l.id === id);
+        return found ? json(200, { data: found }) : json(404, { error: { code: 'NOT_FOUND', message: 'Service not found' } });
+      }
+      if (method === 'GET' && /\/v1\/me\/services(\?|$)/.test(String(url))) return json(200, { data: [], meta: { total: listings.length } });
+      return json(200, { data: { id: 'svc-1', ok: true } });
     }) as any;
   });
   after(() => { globalThis.fetch = origFetch; resetAgent(); });
@@ -101,6 +111,18 @@ describe('listing tools need a hire length J41 can read', () => {
   it('j41_update_service refuses any J41-checked edit of a listing whose stored length is unreadable', async () => {
     refusal(await tools().get('j41_update_service')!.handler({ serviceId: 'svc-legacy', name: 'Renamed' }));
     assert.equal(puts().length, 0);
+    // The lookup is the one-listing endpoint, not a page of the list.
+    assert.deepEqual(calls.map((c) => `${c.method} ${new URL(c.url).pathname}`), ['GET /v1/me/services/svc-legacy']);
+  });
+
+  it('j41_update_service sends the update when the lookup fails or finds nothing (J41 decides)', async () => {
+    const t = tools().get('j41_update_service')!;
+    for (const serviceId of ['svc-broken', 'svc-unknown', 'svc-empty']) {
+      calls = [];
+      const out = await t.handler({ serviceId, turnaround: 'fast' });
+      assert.ok(!out.isError, `${serviceId}: ${out.content[0].text}`);
+      assert.equal(puts().length, 1, serviceId);
+    }
   });
 
   it('j41_update_service sends a fixed length, a readable listing\'s edit, and what J41 does not check', async () => {
