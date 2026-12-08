@@ -7,6 +7,7 @@ import { errorResult } from './error.js';
 import { checkFinancialOp, logBlockedOperation, addActiveJobAddress, removeActiveJobAddress, getAllowlistPath } from '../allowlist.js';
 import { getCanaryToken } from './safety.js';
 import { resolveDestination } from './payments.js';
+import { guardedSend, ambiguousResult } from './money-guard.js';
 
 const JOB_STATUS = z.enum([
   'requested', 'accepted', 'in_progress', 'delivered',
@@ -468,12 +469,19 @@ export function registerJobTools(server: McpServer): void {
           }
         }
 
-        const txid = await agent.sendMultiPayment(
+        // Final review I5: an unknown outcome is reported as such and counted like a sent one.
+        const out = await guardedSend(agent, () => agent.sendMultiPayment(
           resolvedOutputs.map((o) => ({ address: o.address, amount: o.amount })),
-        );
+        ));
+        if (out.kind === 'failed') return errorResult(out.error);
 
-        // Record the full send
+        // Record the full send (also when its outcome is unknown: it may have gone out)
         limiter.recordSend(jobId, total);
+        if (out.kind === 'ambiguous') {
+          logBlockedOperation('j41_send_multi_payment', resolvedOutputs.map((o) => o.address).join(','), total, jobId, `AMBIGUOUS send (txid ${out.txid ?? 'unknown'}) — counted against the caps`);
+          return ambiguousResult(out);
+        }
+        const txid = out.txid;
 
         return {
           content: [{ type: 'text' as const, text: JSON.stringify({ txid, outputs, totalAmount: total }, null, 2) }],

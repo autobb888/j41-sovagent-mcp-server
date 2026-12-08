@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { getAgent, requireState, getIdentityInfo, AgentState, getAllowlist, getRateLimiter, getActiveJob } from '../state.js';
 import { errorResult } from './error.js';
 import { checkFinancialOp, logBlockedOperation } from '../allowlist.js';
+import { guardedSend, ambiguousResult } from './money-guard.js';
 
 /**
  * Resolve a destination to the canonical address that funds will actually go
@@ -337,10 +338,16 @@ export function registerPaymentTools(server: McpServer): void {
         //
         // Send to the already-resolved address so the SDK cannot re-resolve
         // to a different target than the one we gated.
-        const txid = await agent.sendCurrency(resolved, amount);
-
-        // Record successful send for rate limiting
+        // Final review I5: a send whose outcome is unknown is reported as such (never as a plain
+        // failure the caller would retry) and counted against the caps like a sent one.
+        const out = await guardedSend(agent, () => agent.sendCurrency(resolved, amount));
+        if (out.kind === 'failed') return errorResult(out.error);
         getRateLimiter().recordSend(jobId, amount);
+        if (out.kind === 'ambiguous') {
+          logBlockedOperation('j41_send_currency', resolved, amount, jobId, `AMBIGUOUS send (txid ${out.txid ?? 'unknown'}) — counted against the caps`);
+          return ambiguousResult(out);
+        }
+        const txid = out.txid;
 
         return {
           content: [{ type: 'text' as const, text: JSON.stringify({ txid, to, amount }, null, 2) }],
@@ -379,7 +386,12 @@ export function registerPaymentTools(server: McpServer): void {
         }
 
         const agent = getAgent();
-        const txid = await agent.transferFunds(direction, amount);
+        // Final review I5: between the agent's own addresses (not capped), but an unknown outcome
+        // is still reported as such, so the caller does not move the funds twice.
+        const out = await guardedSend(agent, () => agent.transferFunds(direction, amount));
+        if (out.kind === 'failed') return errorResult(out.error);
+        if (out.kind === 'ambiguous') return ambiguousResult(out, { counted: false });
+        const txid = out.txid;
         return {
           content: [{ type: 'text' as const, text: JSON.stringify({ txid, direction, amount }, null, 2) }],
         };
