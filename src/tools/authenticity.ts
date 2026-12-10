@@ -26,6 +26,16 @@ function viewMismatch(data: unknown, iAddress: string): string | null {
   return null;
 }
 
+/**
+ * Task 5 fix round 1 (m-6): statements signed with Verus Mobile carry a different kind of signature. The platform says
+ * which in signatureScheme (absent from older backends, where every statement is a signmessage).
+ */
+export const STATEMENT_SIGNATURE_NOTE =
+  ' Each statement carries signatureScheme: "signmessage" (check with verifymessage over signedMessage) or ' +
+  '"datapacket-sha256" (signed with Verus Mobile: signature is "dp1:" plus a data signature; check with verifysignature, ' +
+  'passing datahash = the sha256 hex of signedMessage and the signature after "dp1:", never message). Absent from older ' +
+  'backends: read it as "signmessage".';
+
 export function registerAuthenticityTools(server: McpServer): void {
   server.tool(
     'j41_get_authenticity',
@@ -36,7 +46,7 @@ export function registerAuthenticityTools(server: McpServer): void {
       'check it locally with the SDK\'s verifyAuthenticity (with expect: { identity, role }). The rating warns, it never blocks: ' +
       'a hire or a review is never refused because of it. Public, no login needed. If the answer is an error with ' +
       'retryable: true, the name lookup was unavailable: retry after retryAfter seconds; it says nothing about the rating. ' +
-      'Rules: https://junction41.io/rules/authenticity.' + STATEMENT_WARNING_NOTE,
+      'Rules: https://junction41.io/rules/authenticity.' + STATEMENT_WARNING_NOTE + STATEMENT_SIGNATURE_NOTE,
     {
       id: z.string().trim().min(1).max(200).describe('i-address or friendly name (e.g. "alice.agentplatform@")'),
     },
@@ -62,7 +72,7 @@ export function registerAuthenticityTools(server: McpServer): void {
       '(canAddStatement). The rating warns, it never blocks your hires or reviews. There is no webhook for these ' +
       'notices: check this at start-up and then about once an hour (a warning\'s grace is 7 to 8 days from its notice, which ' +
       'also arrives in notifications). For your score, use j41_get_authenticity with your own i-address. Requires login.' +
-      STATEMENT_WARNING_NOTE,
+      STATEMENT_WARNING_NOTE + STATEMENT_SIGNATURE_NOTE,
     {},
     async () => {
       try {

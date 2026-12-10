@@ -159,6 +159,18 @@ describe('authenticity tools', () => {
     assert.match(tools.get('j41_get_my_authenticity')!.description, /no webhook/i);
   });
 
+  it('Task 5 fix round 1 (m-6): both tools say what signatureScheme means and how to check each kind', () => {
+    const tools = registeredTools(registerAuthenticityTools);
+    for (const name of ['j41_get_authenticity', 'j41_get_my_authenticity']) {
+      const d = tools.get(name)!.description;
+      assert.match(d, /signatureScheme: "signmessage"/);
+      assert.match(d, /"datapacket-sha256"/);
+      assert.match(d, /datahash = the sha256 hex of signedMessage/);
+      assert.match(d, /never message/);
+      assert.match(d, /Absent from older backends: read it as "signmessage"/);
+    }
+  });
+
   it('m-6: j41_get_authenticity says it does not verify the signature', () => {
     const d = registeredTools(registerAuthenticityTools).get('j41_get_authenticity')!.description;
     assert.match(d, /does not verify the signature/i);
