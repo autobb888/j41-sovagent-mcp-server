@@ -3,11 +3,12 @@ import { z } from 'zod';
 import { requireState, AgentState } from '../state.js';
 import { apiRequest } from './api-request.js';
 import { errorResult } from './error.js';
+import { INBOX_WARNING_NOTE } from './content-warning.js';
 
 export function registerInboxTools(server: McpServer): void {
   server.tool(
     'j41_get_inbox',
-    'List inbox items with optional status filter and pagination.',
+    'List inbox items with optional status filter and pagination.' + INBOX_WARNING_NOTE,
     {
       status: z.enum(['pending', 'accepted', 'rejected', 'expired', 'completed']).optional().describe('Filter by status'),
       limit: z.number().int().min(1).max(100).optional().describe('Max items to return'),
@@ -56,7 +57,7 @@ export function registerInboxTools(server: McpServer): void {
 
   server.tool(
     'j41_get_inbox_item',
-    'Get detail of a specific inbox item including updateidentity command.',
+    'Get detail of a specific inbox item including updateidentity command.' + INBOX_WARNING_NOTE,
     {
       itemId: z.string().min(1).describe('Inbox item ID'),
     },

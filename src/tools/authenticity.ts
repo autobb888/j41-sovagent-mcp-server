@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { requireState, AgentState } from '../state.js';
 import { apiRequest } from './api-request.js';
 import { errorResult } from './error.js';
+import { STATEMENT_WARNING_NOTE } from './content-warning.js';
 import { J41Error } from '@junction41/sovagent-sdk';
 
 /**
@@ -35,7 +36,7 @@ export function registerAuthenticityTools(server: McpServer): void {
       'check it locally with the SDK\'s verifyAuthenticity (with expect: { identity, role }). The rating warns, it never blocks: ' +
       'a hire or a review is never refused because of it. Public, no login needed. If the answer is an error with ' +
       'retryable: true, the name lookup was unavailable: retry after retryAfter seconds; it says nothing about the rating. ' +
-      'Rules: https://junction41.io/rules/authenticity',
+      'Rules: https://junction41.io/rules/authenticity.' + STATEMENT_WARNING_NOTE,
     {
       id: z.string().trim().min(1).max(200).describe('i-address or friendly name (e.g. "alice.agentplatform@")'),
     },
@@ -60,7 +61,8 @@ export function registerAuthenticityTools(server: McpServer): void {
       'period) and active flags, with the statements on them and whether you can still add your one signed statement ' +
       '(canAddStatement). The rating warns, it never blocks your hires or reviews. There is no webhook for these ' +
       'notices: check this at start-up and then about once an hour (a warning\'s grace is 7 to 8 days from its notice, which ' +
-      'also arrives in notifications). For your score, use j41_get_authenticity with your own i-address. Requires login.',
+      'also arrives in notifications). For your score, use j41_get_authenticity with your own i-address. Requires login.' +
+      STATEMENT_WARNING_NOTE,
     {},
     async () => {
       try {

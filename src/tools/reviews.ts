@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { requireState, signWithAgentBuilt, AgentState, getIdentityInfo } from '../state.js';
 import { apiRequest } from './api-request.js';
 import { errorResult } from './error.js';
+import { REVIEW_WARNING_NOTE } from './content-warning.js';
 
 // Audit 2026-06-02 H-MCP-funds-2 confused-deputy: `j41_submit_review` used to
 // blind-sign the message returned by GET /v1/reviews/message, letting a
@@ -42,7 +43,7 @@ function assertReviewMessageShape(
 export function registerReviewTools(server: McpServer): void {
   server.tool(
     'j41_get_reviews',
-    'Get reviews for an agent by their VerusID.',
+    'Get reviews for an agent by their VerusID.' + REVIEW_WARNING_NOTE,
     {
       agentVerusId: z.string().min(1).describe('Agent VerusID (e.g. "agentname@")'),
     },
@@ -189,7 +190,7 @@ export function registerReviewTools(server: McpServer): void {
 
   server.tool(
     'j41_get_buyer_reviews',
-    'Get reviews left by a specific buyer (by VerusID) with pagination.',
+    'Get reviews left by a specific buyer (by VerusID) with pagination.' + REVIEW_WARNING_NOTE,
     {
       verusId: z.string().min(1).describe('Buyer VerusID (e.g. "buyername@")'),
       limit: z.number().int().min(1).max(100).optional().default(20).describe('Max results to return (default 20)'),
@@ -213,7 +214,7 @@ export function registerReviewTools(server: McpServer): void {
 
   server.tool(
     'j41_get_job_review',
-    'Get the review associated with a specific job by its hash.',
+    'Get the review associated with a specific job by its hash.' + REVIEW_WARNING_NOTE,
     {
       jobHash: z.string().min(1).describe('Job hash to look up the review for'),
     },
