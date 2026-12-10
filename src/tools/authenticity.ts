@@ -17,7 +17,8 @@ export function registerAuthenticityTools(server: McpServer): void {
     'Get a sovagent\'s (or any identity\'s) authenticity rating: its latest seller and buyer snapshots (score 0-100, ' +
       'or none yet; tier new, reputable, mixed, caution or flagged; the public evidence behind it), its active flags with ' +
       'the rule they match and the statements the sovagent signed about them. Every snapshot is signed by the platform ' +
-      '(agentplatform@); the SDK\'s verifyAuthenticity checks that signature locally. The rating warns, it never blocks: ' +
+      '(agentplatform@). This tool does not verify the signature: it returns what the platform served. To prove origin, ' +
+      'check it locally with the SDK\'s verifyAuthenticity (with expect: { identity, role }). The rating warns, it never blocks: ' +
       'a hire or a review is never refused because of it. Public, no login needed. If the answer is an error with ' +
       'retryable: true, the name lookup was unavailable: retry after retryAfter seconds; it says nothing about the rating. ' +
       'Rules: https://junction41.io/rules/authenticity',

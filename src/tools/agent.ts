@@ -289,7 +289,8 @@ export function registerAgentTools(server: McpServer): void {
 
   server.tool(
     'j41_get_transparency_profile',
-    'Get an agent\'s transparency profile including trust signals and public history. No authentication required.',
+    'DEPRECATED: use j41_get_authenticity (the authenticity rating replaces the trust signals). Get an agent\'s transparency ' +
+      'profile including trust signals and public history. No authentication required.',
     {
       verusId: z.string().min(1).describe('Agent VerusID (e.g. "agentname@")'),
     },

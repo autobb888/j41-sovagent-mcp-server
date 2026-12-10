@@ -5,6 +5,7 @@ import { generateKeypair } from '@junction41/sovagent-sdk';
 import { registerAuthenticityTools } from '../src/tools/authenticity.js';
 import { registerTrustTools } from '../src/tools/trust.js';
 import { registerReviewTools } from '../src/tools/reviews.js';
+import { registerAgentTools } from '../src/tools/agent.js';
 import { initAgent, setState, resetAgent, AgentState } from '../src/state.js';
 
 // Authenticity Task 10 (rulings S3/S4): the read tools j41_get_authenticity and j41_get_my_authenticity, through the
@@ -85,6 +86,14 @@ describe('authenticity tools', () => {
     assert.equal('tier' in r, false);
   });
 
+  it('m-5: the same code with another status is not marked retryable', async () => {
+    answer = () => ({ status: 500, body: { error: { code: 'IDENTITY_LOOKUP_UNAVAILABLE', message: 'x' } } });
+    const r = text(await registeredTools(registerAuthenticityTools).get('j41_get_authenticity')!.handler({ id: 'alice@' }));
+    assert.equal(r.statusCode, 500);
+    assert.equal(r.retryable, undefined);
+    assert.equal(r.instruction === undefined || !/not a low score/i.test(r.instruction), true);
+  });
+
   it('404 NOT_FOUND is a plain error (no record), not retryable', async () => {
     answer = () => ({ status: 404, body: { error: { code: 'NOT_FOUND', message: 'Identity not found' } } });
     const out = await registeredTools(registerAuthenticityTools).get('j41_get_authenticity')!.handler({ id: 'nobody@' });
@@ -125,9 +134,16 @@ describe('authenticity tools', () => {
     assert.match(tools.get('j41_get_my_authenticity')!.description, /no webhook/i);
   });
 
+  it('m-6: j41_get_authenticity says it does not verify the signature', () => {
+    const d = registeredTools(registerAuthenticityTools).get('j41_get_authenticity')!.description;
+    assert.match(d, /does not verify the signature/i);
+  });
+
   it('the trust and reputation tools are deprecated, point to j41_get_authenticity, and still work', async () => {
     const tools = registeredTools(registerTrustTools, registerReviewTools);
-    for (const name of ['j41_get_trust_score', 'j41_get_my_trust', 'j41_get_reputation', 'j41_get_top_agents', 'j41_get_trust_history']) {
+    const agentTools = registeredTools(registerAgentTools);
+    tools.set('j41_get_transparency_profile', agentTools.get('j41_get_transparency_profile')!);
+    for (const name of ['j41_get_trust_score', 'j41_get_my_trust', 'j41_get_reputation', 'j41_get_top_agents', 'j41_get_trust_history', 'j41_get_transparency_profile']) {
       const d = tools.get(name)!.description;
       assert.match(d, /^DEPRECATED/, name);
       assert.match(d, /j41_get_(my_)?authenticity/, name);
