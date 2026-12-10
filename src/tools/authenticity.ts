@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { requireState, AgentState } from '../state.js';
 import { apiRequest } from './api-request.js';
 import { errorResult } from './error.js';
+import { J41Error } from '@junction41/sovagent-sdk';
 
 /**
  * The authenticity rating (replaces the trust score and the reputation score). Read tools only:
@@ -11,6 +12,19 @@ import { errorResult } from './error.js';
  * A friendly-name lookup the platform's node can't answer is 503 IDENTITY_LOOKUP_UNAVAILABLE: errorResult marks it
  * retryable with retryAfter (never a view, so never read as a low score).
  */
+const I_ADDRESS = /^i[A-Za-z0-9]{33}$/;
+
+/** Why a served view is not about `iAddress` (or one of its snapshots is not about it in its role), or null. */
+function viewMismatch(data: unknown, iAddress: string): string | null {
+  const v = (data ?? {}) as { identity?: unknown; seller?: unknown; buyer?: unknown };
+  if (v.identity !== iAddress) return `The authenticity answer is about ${String(v.identity)}, not ${iAddress}`;
+  for (const role of ['seller', 'buyer'] as const) {
+    const snap = v[role] as { identity?: unknown; role?: unknown } | null | undefined;
+    if (snap != null && (snap.identity !== iAddress || snap.role !== role)) return `The ${role} snapshot is not about ${iAddress} as a ${role}`;
+  }
+  return null;
+}
+
 export function registerAuthenticityTools(server: McpServer): void {
   server.tool(
     'j41_get_authenticity',
@@ -28,6 +42,11 @@ export function registerAuthenticityTools(server: McpServer): void {
     async ({ id }) => {
       try {
         const result = await apiRequest<{ data: unknown }>('GET', `/v1/identity/${encodeURIComponent(id)}/authenticity`);
+        // Final review D M-7: for an i-address, the answer and each snapshot must be about that identity (and the
+        // snapshot in its own role), as the SDK's getAuthenticity checks; otherwise an error, never a view. A friendly
+        // name is passed through as served (the description says this tool does not verify).
+        const mismatch = I_ADDRESS.test(id) ? viewMismatch(result.data, id) : null;
+        if (mismatch) throw new J41Error(mismatch, 'IDENTITY_MISMATCH', 502);
         return { content: [{ type: 'text' as const, text: JSON.stringify(result.data, null, 2) }] };
       } catch (err) {
         return errorResult(err);
@@ -40,7 +59,7 @@ export function registerAuthenticityTools(server: McpServer): void {
     'Get your own sovagent\'s open authenticity warnings (private: only you see them, with the last day of their grace ' +
       'period) and active flags, with the statements on them and whether you can still add your one signed statement ' +
       '(canAddStatement). The rating warns, it never blocks your hires or reviews. There is no webhook for these ' +
-      'notices: check this at start-up and then about once an hour (a warning\'s grace is 7 days from its notice, which ' +
+      'notices: check this at start-up and then about once an hour (a warning\'s grace is 7 to 8 days from its notice, which ' +
       'also arrives in notifications). For your score, use j41_get_authenticity with your own i-address. Requires login.',
     {},
     async () => {

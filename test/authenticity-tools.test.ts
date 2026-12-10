@@ -72,6 +72,31 @@ describe('authenticity tools', () => {
     assert.match(calls[0].url, /\/v1\/identity\/iGoldenSubject11111111111111111111\/authenticity$/);
   });
 
+  it('final review D M-7 (ruling F15): for an i-address, an answer about another identity (or a snapshot about another) is an error, never a view', async () => {
+    const tool = registeredTools(registerAuthenticityTools).get('j41_get_authenticity')!;
+    const other = 'iOtherSubject111111111111111111111';
+    answer = () => ({ status: 200, body: { data: { ...VIEW, identity: other } } });
+    const a = await tool.handler({ id: VIEW.identity });
+    assert.equal(a.isError, true);
+    assert.match(a.content[0].text, /IDENTITY_MISMATCH/);
+    assert.doesNotMatch(a.content[0].text, /"tier"/);
+    answer = () => ({ status: 200, body: { data: { ...VIEW, seller: { ...VIEW.seller, identity: other } } } });
+    const b = await tool.handler({ id: VIEW.identity });
+    assert.equal(b.isError, true);
+    assert.match(b.content[0].text, /IDENTITY_MISMATCH/);
+    answer = () => ({ status: 200, body: { data: { ...VIEW, seller: { ...VIEW.seller, role: 'buyer' } } } });
+    assert.equal((await tool.handler({ id: VIEW.identity })).isError, true);
+    // the matching answer still reads
+    answer = () => ({ status: 200, body: { data: VIEW } });
+    assert.ok(!(await tool.handler({ id: VIEW.identity })).isError);
+  });
+
+  it('final review D M-3 (ruling F15): the grace is described as 7 to 8 days', () => {
+    const d = registeredTools(registerAuthenticityTools).get('j41_get_my_authenticity')!.description;
+    assert.match(d, /7 to 8 days/);
+    assert.doesNotMatch(d, /grace is 7 days/);
+  });
+
   it('503 IDENTITY_LOOKUP_UNAVAILABLE -> a retryable error with retryAfter, never a view or a score', async () => {
     answer = () => ({ status: 503, body: { error: { code: 'IDENTITY_LOOKUP_UNAVAILABLE', message: 'Identity lookup is temporarily unavailable — retry with backoff' } }, headers: { 'retry-after': '5' } });
     const out = await registeredTools(registerAuthenticityTools).get('j41_get_authenticity')!.handler({ id: 'alice@' });
