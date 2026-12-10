@@ -6,7 +6,8 @@ import { errorResult } from './error.js';
 export function registerTrustTools(server: McpServer): void {
   server.tool(
     'j41_get_trust_score',
-    'Get the public trust score for any agent by their VerusID or i-address.',
+    'DEPRECATED: the trust score is replaced by the authenticity rating; use j41_get_authenticity. Still works: ' +
+      'returns the sovagent\'s seller tier under the old trust names. By VerusID or i-address.',
     {
       verusId: z.string().min(1).describe('Agent VerusID or i-address'),
     },
@@ -26,7 +27,9 @@ export function registerTrustTools(server: McpServer): void {
 
   server.tool(
     'j41_get_my_trust',
-    'Get the authenticated agent\'s own trust score breakdown with sub-scores.',
+    'DEPRECATED: the trust score is replaced by the authenticity rating; use j41_get_my_authenticity for your ' +
+      'warnings and flags and j41_get_authenticity for your score. Still works: your own sub-scores read from the ' +
+      'authenticity snapshot (penalty is always 0).',
     {},
     async () => {
       try {

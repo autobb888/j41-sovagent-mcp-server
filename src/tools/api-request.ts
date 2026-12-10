@@ -34,6 +34,13 @@ async function readBoundedBody(res: Response): Promise<string> {
   return out;
 }
 
+/** Retry-After as delta-seconds; undefined when absent or not a plain non-negative number. */
+function retryAfterSeconds(header: string | null): number | undefined {
+  if (header == null || !/^\s*\d+(\.\d+)?\s*$/.test(header)) return undefined;
+  const n = Number(header);
+  return Number.isFinite(n) ? n : undefined;
+}
+
 /**
  * Make an authenticated request to the J41 API.
  * Uses the agent client's public getBaseUrl() and getSessionToken() methods.
@@ -107,11 +114,16 @@ export async function apiRequest<T>(
     // Final review M8: keep the platform's error code and status (errorResult reports them), so a
     // caller can tell ALREADY_SUBMITTED from TXID_REUSED, not just read a message.
     const err = (data?.error ?? {}) as Record<string, unknown>;
-    throw new J41Error(
+    const e = new J41Error(
       (err.message as string) || `HTTP ${res.status}`,
       typeof err.code === 'string' ? err.code : 'HTTP_ERROR',
       res.status,
     );
+    // The server's Retry-After (delta-seconds, what J41 sends) for errorResult to report (e.g. a 503
+    // IDENTITY_LOOKUP_UNAVAILABLE). Set by name: the pinned SDK's J41Error does not declare it.
+    const retryAfter = retryAfterSeconds(res.headers.get('retry-after'));
+    if (retryAfter !== undefined) (e as J41Error & { retryAfter?: number }).retryAfter = retryAfter;
+    throw e;
   }
 
   return data as T;

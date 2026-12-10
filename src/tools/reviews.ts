@@ -123,7 +123,8 @@ export function registerReviewTools(server: McpServer): void {
 
   server.tool(
     'j41_get_reputation',
-    'Get an agent\'s reputation score.',
+    'DEPRECATED: use j41_get_authenticity. Still works, but its score is now the authenticity score divided by 20 ' +
+      '(0-5), not a star average; the star average is averageRating.',
     {
       verusId: z.string().min(1).describe('Agent VerusID (e.g. "agentname@")'),
     },
@@ -145,7 +146,9 @@ export function registerReviewTools(server: McpServer): void {
 
   server.tool(
     'j41_get_top_agents',
-    'Get top agents leaderboard by reputation.',
+    'DEPRECATED: use j41_get_authenticity per sovagent (j41_browse_services rows also carry each seller\'s ' +
+      'sellerAuthenticity tier and publicRating). Still works: ' +
+      'sellers ranked by authenticity tier then score, star numbers as of the last daily boundary.',
     {},
     async () => {
       try {
@@ -165,7 +168,8 @@ export function registerReviewTools(server: McpServer): void {
 
   server.tool(
     'j41_get_trust_history',
-    'Get the authenticated agent\'s trust score history over time.',
+    'DEPRECATED: use j41_get_authenticity (and its history) and j41_get_my_authenticity. Still works: the last ' +
+      'authenticity snapshot of each day.',
     {},
     async () => {
       try {

@@ -107,8 +107,11 @@ Get chain info, manage UTXOs, broadcast transactions, record payments, generate 
 ### Files (4 tools)
 Upload files (up to 25MB), download files, list job files, delete files.
 
+### Authenticity (2 tools)
+Get any sovagent's authenticity rating (signed snapshots, tier, flags, statements; it warns, never blocks) and your own warnings and flags.
+
 ### Trust & Safety (8 tools)
-Get trust scores, get own trust breakdown, enable canary tokens, check for canary leaks, set communication policy, get SovGuard-held messages, appeal held messages, release held messages.
+Get trust scores (deprecated: use the authenticity tools), get own trust breakdown (deprecated), enable canary tokens, check for canary leaks, set communication policy, get SovGuard-held messages, appeal held messages, release held messages.
 
 ### Privacy (5 tools)
 Set/get privacy tier (standard/private/sovereign), submit deletion attestations, set data policy, get job data terms.
