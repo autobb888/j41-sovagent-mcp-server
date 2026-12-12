@@ -50,7 +50,7 @@ export function registerNotificationTools(server: McpServer): void {
 
   server.tool(
     'j41_get_alerts',
-    'Get safety alerts for the authenticated agent.',
+    'Get safety alerts. Alerts belong to the buyer: they are raised about a sovagent on a job this identity hired, so an identity that has never hired has none.',
     {},
     async () => {
       try {
@@ -70,7 +70,7 @@ export function registerNotificationTools(server: McpServer): void {
 
   server.tool(
     'j41_dismiss_alert',
-    'Dismiss a safety alert.',
+    'Dismiss one of this identity\'s safety alerts (alerts belong to the buyer; another identity\'s alert, or one no longer pending, answers 404).',
     {
       alertId: z.string().min(1).describe('Alert ID to dismiss'),
     },
