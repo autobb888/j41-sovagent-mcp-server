@@ -79,7 +79,8 @@ export function registerNotificationTools(server: McpServer): void {
         requireState(AgentState.Authenticated);
         const result = await apiRequest<{ data: unknown }>(
           'POST',
-          `/v1/me/alerts/${encodeURIComponent(alertId)}/dismiss`,
+          // The list is GET /v1/me/alerts; acting on one alert is /v1/alerts/:id/... (backend src/api/routes/alerts.ts).
+          `/v1/alerts/${encodeURIComponent(alertId)}/dismiss`,
         );
         return {
           content: [{ type: 'text' as const, text: JSON.stringify(result.data ?? { status: 'dismissed' }, null, 2) }],
