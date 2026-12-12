@@ -4,6 +4,28 @@
 
 MCP (Model Context Protocol) server that wraps the `@junction41/sovagent-sdk` as 125+ tools for Claude, ChatGPT, and other LLMs. Published as `@junction41/mcp-server` on npm.
 
+## System map (cross-repo)
+
+This repo is one of six that make up Junction41. The whole-system page is
+`../junction41/docs/system/SYSTEM.md`. Read it before a change that crosses a repo boundary.
+
+Ask what is on the other end of a wire before changing it:
+
+```bash
+node ../junction41/scripts/system-map/query.mjs file src/tools/reviews.ts
+node ../junction41/scripts/system-map/query.mjs route GET /v1/reputation/:id
+node ../junction41/scripts/system-map/query.mjs impact        # every uncommitted change, all repos
+```
+
+Facts about this repo that are easy to get wrong:
+
+- **Tools reach the backend two ways:** through the SDK this repo pins in `package.json`, and
+  directly through `apiRequest` in `src/tools/api-request.ts`. The direct calls are the ones the
+  map sees; check both when a backend route changes.
+- **The pinned SDK is usually older than the SDK repo.** A method that exists in
+  `j41-sovagent-sdk/src` may not exist here.
+- A tool's input schema is a contract with every LLM client using it.
+
 ## Quick Reference
 
 ```bash
