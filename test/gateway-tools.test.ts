@@ -92,6 +92,33 @@ describe('gateway tools (mock gateway on loopback)', () => {
     assert.equal(seen.length, 1);
   });
 
+  it('a POST whose connection drops after it was sent is outcome_unknown naming the key, one request, no retry', async () => {
+    const hits: number[] = [];
+    const dropper = http.createServer((req, res) => { req.on('data', () => {}); req.on('end', () => { hits.push(1); req.socket.destroy(); }); });
+    await new Promise<void>((r) => dropper.listen(0, '127.0.0.1', r));
+    process.env.J41_GATEWAY_URL = `http://127.0.0.1:${(dropper.address() as AddressInfo).port}`;
+    try {
+      const out = await registeredTools().get('gateway_request')!.handler(reqArgs);
+      assert.equal(out.isError, true);
+      const p = payload(out);
+      assert.equal(p.code, 'outcome_unknown');
+      assert.equal(p.idempotencyKey, 'k1');
+      assert.ok(p.error.includes('"k1"') && /SAME idempotencyKey/.test(p.error));
+      assert.equal(hits.length, 1);
+    } finally { await new Promise((r) => dropper.close(r)); }
+  });
+
+  it('a refused connection is gateway_unreachable, not outcome_unknown', async () => {
+    const tmp = http.createServer();
+    await new Promise<void>((r) => tmp.listen(0, '127.0.0.1', r));
+    const port = (tmp.address() as AddressInfo).port;
+    await new Promise((r) => tmp.close(r));
+    process.env.J41_GATEWAY_URL = `http://127.0.0.1:${port}`;
+    const out = await registeredTools().get('gateway_request')!.handler(reqArgs);
+    assert.equal(out.isError, true);
+    assert.equal(payload(out).code, 'gateway_unreachable');
+  });
+
   it('refuses without a harness token, and makes no call', async () => {
     delete process.env.J41_HARNESS_TOKEN;
     const out = await registeredTools().get('gateway_catalog')!.handler({});

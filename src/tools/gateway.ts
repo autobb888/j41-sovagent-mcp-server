@@ -31,6 +31,9 @@ export function gatewayBase(): { base: string } | { refused: string } {
   return { base: `${u.protocol}//${u.host}` };
 }
 
+/** Connection errors that mean nothing was sent: the gateway was never reached. */
+const NOT_CONNECTED = new Set(['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN', 'EHOSTUNREACH', 'ENETUNREACH']);
+
 async function gatewayCall(method: 'GET' | 'POST', path: string, body?: unknown): Promise<ToolResult> {
   const token = (process.env.J41_HARNESS_TOKEN || '').trim();
   if (!token) return fail('J41_HARNESS_TOKEN is not set: the gateway tools need a harness token', { code: 'no_harness_token' });
@@ -61,7 +64,18 @@ async function gatewayCall(method: 'GET' | 'POST', path: string, body?: unknown)
     if (json === undefined) return fail('gateway answered something that is not JSON', { statusCode: res.status });
     return ok(json.data !== undefined ? json.data : json);
   } catch (err) {
-    return fail(`gateway unreachable: ${err instanceof Error ? err.message : String(err)}`, { code: 'gateway_unreachable' });
+    const msg = err instanceof Error ? err.message : String(err);
+    const cause = err && typeof err === 'object' ? (err as { cause?: { code?: unknown } }).cause : undefined;
+    const connectCode = cause && typeof cause.code === 'string' ? cause.code : '';
+    if (method === 'POST' && !NOT_CONNECTED.has(connectCode)) {
+      // The request may have reached the gateway and been taken. Never tell the caller to start a new purchase.
+      const key = body && typeof body === 'object' ? (body as { idempotencyKey?: unknown }).idempotencyKey : undefined;
+      return fail(
+        `outcome unknown: the request may have been taken (${msg}). Do NOT send a new purchase with a new idempotencyKey. Re-send the same request with the SAME idempotencyKey${typeof key === 'string' ? ` "${key}"` : ''}: the gateway replays it safely.`,
+        { code: 'outcome_unknown', ...(typeof key === 'string' ? { idempotencyKey: key } : {}) },
+      );
+    }
+    return fail(`gateway unreachable: ${msg}`, { code: 'gateway_unreachable' });
   } finally {
     clearTimeout(timer);
   }
@@ -113,7 +127,10 @@ export function registerGatewayTools(server: McpServer): void {
     'gateway_contracts',
     'List your contracts with the gateway, or read one when an id is given: state, budget, balance and whether it is low or paused.',
     { id: z.string().min(1).max(128).optional().describe('A contract id (local or Junction41); omit to list all') },
-    async ({ id }) => gatewayCall('GET', id ? `/v1/harness/contracts/${encodeURIComponent(id)}` : '/v1/harness/contracts'),
+    async ({ id }) => {
+      if (id) return gatewayCall('GET', `/v1/harness/contracts/${encodeURIComponent(id)}`);
+      return gatewayCall('GET', '/v1/harness/contracts');
+    },
   );
 
   server.tool(
