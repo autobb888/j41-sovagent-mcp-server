@@ -22,6 +22,7 @@ import { registerBountyTools } from './tools/bounties.js';
 import { registerInboxTools } from './tools/inbox.js';
 import { registerServiceTools } from './tools/services.js';
 import { registerDiscoveryTools } from './tools/discovery.js';
+import { registerGatewayTools } from './tools/gateway.js';
 import { registerResources } from './resources/index.js';
 import { registerPrompts } from './prompts/index.js';
 
@@ -53,6 +54,7 @@ registerBountyTools(server);
 registerInboxTools(server);
 registerServiceTools(server);
 registerDiscoveryTools(server);
+registerGatewayTools(server);
 
 // Register resources and prompts
 registerResources(server);

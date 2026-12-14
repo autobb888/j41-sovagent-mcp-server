@@ -1,0 +1,127 @@
+import { describe, it, before, after, beforeEach } from 'node:test';
+import assert from 'node:assert/strict';
+import http from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { z } from 'zod';
+import { registerGatewayTools } from '../src/tools/gateway.js';
+
+type Tool = { description: string; handler: (args: any) => Promise<any> };
+function registeredTools(): Map<string, Tool> {
+  const tools = new Map<string, Tool>();
+  const server = { tool: (name: string, description: string, _s: Record<string, z.ZodTypeAny>, handler: Tool['handler']) => { tools.set(name, { description, handler }); } };
+  registerGatewayTools(server as any);
+  return tools;
+}
+const payload = (out: any) => JSON.parse(out.content[0].text);
+
+describe('gateway tools (mock gateway on loopback)', () => {
+  let srv: http.Server;
+  let seen: Array<{ method: string; url: string; auth: string | undefined; body: any }> = [];
+  let reply: { status: number; body: unknown } = { status: 200, body: { data: {} } };
+  let origFetch: typeof fetch;
+  let fetched: string[] = [];
+  const saved = { url: process.env.J41_GATEWAY_URL, token: process.env.J41_HARNESS_TOKEN };
+
+  before(async () => {
+    srv = http.createServer((req, res) => {
+      let raw = '';
+      req.on('data', (c) => { raw += c; });
+      req.on('end', () => {
+        seen.push({ method: req.method!, url: req.url!, auth: req.headers.authorization, body: raw ? JSON.parse(raw) : undefined });
+        res.writeHead(reply.status, { 'content-type': 'application/json' });
+        res.end(JSON.stringify(reply.body));
+      });
+    });
+    await new Promise<void>((r) => srv.listen(0, '127.0.0.1', r));
+    origFetch = globalThis.fetch;
+    globalThis.fetch = ((url: any, init?: any) => { fetched.push(String(url)); return origFetch(url, init); }) as any;
+  });
+  after(async () => {
+    globalThis.fetch = origFetch;
+    await new Promise((r) => srv.close(r));
+    for (const [k, v] of [['J41_GATEWAY_URL', saved.url], ['J41_HARNESS_TOKEN', saved.token]] as const) {
+      if (v === undefined) delete process.env[k]; else process.env[k] = v;
+    }
+  });
+  beforeEach(() => {
+    seen = []; fetched = [];
+    reply = { status: 200, body: { data: { ok: true } } };
+    process.env.J41_GATEWAY_URL = `http://127.0.0.1:${(srv.address() as AddressInfo).port}`;
+    process.env.J41_HARNESS_TOKEN = 'harness-tok';
+  });
+
+  const reqArgs = { idempotencyKey: 'k1', kind: 'model', seller: 'iSeller', listingId: 'l1', mode: 'metered_term', term: 7, budget: '5' };
+  const cases: Array<[string, any, string, string]> = [
+    ['gateway_catalog', {}, 'GET', '/v1/harness/catalog'],
+    ['gateway_catalog', { q: 'llama', kind: 'model' }, 'GET', '/v1/harness/catalog?q=llama&kind=model'],
+    ['gateway_request', reqArgs, 'POST', '/v1/harness/requests'],
+    ['gateway_request_status', { requestId: 'req_1' }, 'GET', '/v1/harness/requests/req_1'],
+    ['gateway_contracts', {}, 'GET', '/v1/harness/contracts'],
+    ['gateway_contracts', { id: 'c/1' }, 'GET', '/v1/harness/contracts/c%2F1'],
+    ['gateway_jobs', { id: 'j1' }, 'GET', '/v1/harness/jobs/j1'],
+  ];
+  for (const [name, args, method, url] of cases) {
+    it(`${name} ${JSON.stringify(args).slice(0, 30)} sends ${method} ${url} with the bearer token`, async () => {
+      const out = await registeredTools().get(name)!.handler(args);
+      assert.notEqual(out.isError, true, JSON.stringify(out));
+      assert.deepEqual(seen.map((s) => [s.method, s.url]), [[method, url]]);
+      assert.equal(seen[0].auth, 'Bearer harness-tok');
+      assert.deepEqual(payload(out), { ok: true });
+      if (method === 'POST') assert.deepEqual(seen[0].body, args);
+    });
+  }
+
+  it('no tool calls a Junction41 URL: every fetch is to the loopback gateway', async () => {
+    const tools = registeredTools();
+    for (const [name, args] of cases) await tools.get(name)!.handler(args);
+    assert.equal(fetched.length, cases.length);
+    for (const u of fetched) {
+      const h = new URL(u).hostname;
+      assert.equal(h, '127.0.0.1', u);
+      assert.ok(!/junction41|autobb/i.test(u), u);
+    }
+  });
+
+  it('a 409 idempotency answer is a tool error with its code, and is not retried', async () => {
+    reply = { status: 409, body: { error: 'This idempotencyKey was used with a different request', code: 'idempotency_conflict' } };
+    const out = await registeredTools().get('gateway_request')!.handler(reqArgs);
+    assert.equal(out.isError, true);
+    const p = payload(out);
+    assert.equal(p.code, 'idempotency_conflict');
+    assert.equal(p.statusCode, 409);
+    assert.equal(seen.length, 1);
+  });
+
+  it('refuses without a harness token, and makes no call', async () => {
+    delete process.env.J41_HARNESS_TOKEN;
+    const out = await registeredTools().get('gateway_catalog')!.handler({});
+    assert.equal(out.isError, true);
+    assert.equal(payload(out).code, 'no_harness_token');
+    assert.equal(seen.length, 0);
+    assert.equal(fetched.length, 0);
+  });
+
+  for (const bad of ['http://example.com:9843', 'https://127.0.0.1:9843', 'http://10.0.0.5:9843', 'http://127.0.0.1.evil.com:9843', 'not a url']) {
+    it(`refuses a non-loopback base URL ${bad}, and makes no call`, async () => {
+      process.env.J41_GATEWAY_URL = bad;
+      const out = await registeredTools().get('gateway_request')!.handler(reqArgs);
+      assert.equal(out.isError, true);
+      assert.equal(payload(out).code, 'gateway_url_refused');
+      assert.equal(fetched.length, 0);
+    });
+  }
+
+  it('localhost is accepted as a base URL', async () => {
+    process.env.J41_GATEWAY_URL = `http://localhost:${(srv.address() as AddressInfo).port}`;
+    const out = await registeredTools().get('gateway_catalog')!.handler({});
+    // localhost may resolve to ::1 only; either a gateway answer or an unreachable error, never a refusal
+    assert.notEqual(payload(out).code, 'gateway_url_refused');
+  });
+
+  it('descriptions say sovagent for a seller, never "agent", "sealed" or "encrypted"', () => {
+    for (const [name, t] of registeredTools()) {
+      assert.ok(!/\bagents?\b/i.test(t.description), `${name}: ${t.description}`);
+      assert.ok(!/sealed|encrypted/i.test(t.description), name);
+    }
+  });
+});
