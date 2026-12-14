@@ -119,6 +119,22 @@ describe('gateway tools (mock gateway on loopback)', () => {
     assert.equal(payload(out).code, 'gateway_unreachable');
   });
 
+  it('a 5xx answer to the POST is outcome_unknown naming the key, one request; a 4xx stays a plain error', async () => {
+    reply = { status: 500, body: { error: 'internal' } };
+    const out = await registeredTools().get('gateway_request')!.handler(reqArgs);
+    assert.equal(out.isError, true);
+    const p = payload(out);
+    assert.equal(p.code, 'outcome_unknown');
+    assert.equal(p.idempotencyKey, 'k1');
+    assert.ok(p.error.includes('"k1"'));
+    assert.equal(seen.length, 1);
+    seen = [];
+    reply = { status: 400, body: { error: 'bad', code: 'bad_request' } };
+    const p4 = payload(await registeredTools().get('gateway_request')!.handler(reqArgs));
+    assert.equal(p4.code, 'bad_request');
+    assert.equal(seen.length, 1);
+  });
+
   it('refuses without a harness token, and makes no call', async () => {
     delete process.env.J41_HARNESS_TOKEN;
     const out = await registeredTools().get('gateway_catalog')!.handler({});

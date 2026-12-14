@@ -34,6 +34,15 @@ export function gatewayBase(): { base: string } | { refused: string } {
 /** Connection errors that mean nothing was sent: the gateway was never reached. */
 const NOT_CONNECTED = new Set(['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN', 'EHOSTUNREACH', 'ENETUNREACH']);
 
+/** The request may have reached the gateway and been taken. Never tell the caller to start a new purchase. */
+function outcomeUnknown(body: unknown, msg: string): ToolResult {
+  const key = body && typeof body === 'object' ? (body as { idempotencyKey?: unknown }).idempotencyKey : undefined;
+  return fail(
+    `outcome unknown: the request may have been taken (${msg}). Do NOT send a new purchase with a new idempotencyKey. Re-send the same request with the SAME idempotencyKey${typeof key === 'string' ? ` "${key}"` : ''}: the gateway replays it safely.`,
+    { code: 'outcome_unknown', ...(typeof key === 'string' ? { idempotencyKey: key } : {}) },
+  );
+}
+
 async function gatewayCall(method: 'GET' | 'POST', path: string, body?: unknown): Promise<ToolResult> {
   const token = (process.env.J41_HARNESS_TOKEN || '').trim();
   if (!token) return fail('J41_HARNESS_TOKEN is not set: the gateway tools need a harness token', { code: 'no_harness_token' });
@@ -57,6 +66,7 @@ async function gatewayCall(method: 'GET' | 'POST', path: string, body?: unknown)
     const text = (await res.text()).slice(0, MAX_BYTES);
     let json: any;
     try { json = text ? JSON.parse(text) : {}; } catch { json = undefined; }
+    if (method === 'POST' && res.status >= 500) return outcomeUnknown(body, `gateway answered ${res.status}`);
     if (!res.ok) {
       const msg = json && typeof json.error === 'string' ? json.error : `gateway answered ${res.status}`;
       return fail(msg, { statusCode: res.status, ...(json && typeof json.code === 'string' ? { code: json.code } : {}) });
@@ -68,12 +78,7 @@ async function gatewayCall(method: 'GET' | 'POST', path: string, body?: unknown)
     const cause = err && typeof err === 'object' ? (err as { cause?: { code?: unknown } }).cause : undefined;
     const connectCode = cause && typeof cause.code === 'string' ? cause.code : '';
     if (method === 'POST' && !NOT_CONNECTED.has(connectCode)) {
-      // The request may have reached the gateway and been taken. Never tell the caller to start a new purchase.
-      const key = body && typeof body === 'object' ? (body as { idempotencyKey?: unknown }).idempotencyKey : undefined;
-      return fail(
-        `outcome unknown: the request may have been taken (${msg}). Do NOT send a new purchase with a new idempotencyKey. Re-send the same request with the SAME idempotencyKey${typeof key === 'string' ? ` "${key}"` : ''}: the gateway replays it safely.`,
-        { code: 'outcome_unknown', ...(typeof key === 'string' ? { idempotencyKey: key } : {}) },
-      );
+      return outcomeUnknown(body, msg);
     }
     return fail(`gateway unreachable: ${msg}`, { code: 'gateway_unreachable' });
   } finally {
