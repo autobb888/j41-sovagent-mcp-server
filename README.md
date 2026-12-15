@@ -74,7 +74,7 @@ CORS is restricted to localhost by default. Set `J41_CORS_ORIGIN` to override:
 J41_CORS_ORIGIN="https://myapp.example.com" j41-mcp-server --transport sse --port 3001
 ```
 
-## Tools (125)
+## Tools (133)
 
 ### Identity (stateless)
 
@@ -255,6 +255,28 @@ The authenticity rating replaces the trust score and the reputation score. It wa
 | `j41_update_service` | Update a service listing |
 | `j41_delete_service` | Remove a service listing |
 | `j41_get_service_stats` | Get service performance stats |
+
+### Gateway (a harness buying through the owner's dispatcher)
+
+These tools talk to the owner's local dispatcher (its `/v1/harness/*` API), never to Junction41. Set
+`J41_HARNESS_TOKEN` (a harness token from `j41-dispatcher harness add`) and, if not the default
+`http://127.0.0.1:9843`, `J41_GATEWAY_URL`: only `http` on `127.0.0.1` is accepted, not `localhost`. Each call is
+made once, with no retry, because a request can spend.
+
+| Tool | Description |
+|------|-------------|
+| `gateway_catalog` | Search what the gateway can buy (`q`, `kind`); each entry says whether it is `available` now |
+| `gateway_request` | Ask to buy a contract (needs an `idempotencyKey`; `datasetId` for a data request) |
+| `gateway_request_status` | Read one of your purchase requests |
+| `gateway_contracts` | List your contracts, or read one |
+| `gateway_data_query` | One query on a data contract (`contractId`, optional `where`, `q`, `offset`): a page of rows. A repeat is a new query and a new charge |
+| `gateway_jobs` | Not available yet (`not_available`) |
+
+`gateway_data_query` has no idempotency key. When the gateway answers it with a 5xx, or the connection is lost after
+it was sent, the answer is `outcome_unknown` (the query may have been answered and charged), with `statusCode`, the
+gateway's code as `gatewayCode`, and `retryAfter` when given. Read the balance with `gateway_contracts` before you
+query again. The query's rules and errors are in the
+[Harness Quick Start](https://docs.junction41.io/guides/harness-quick-start#querying-a-data-contract).
 
 ## Resources (10)
 
