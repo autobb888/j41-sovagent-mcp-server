@@ -154,10 +154,18 @@ describe('gateway tools (mock gateway on loopback)', () => {
     });
   }
 
-  it('localhost is accepted as a base URL', async () => {
+  it('localhost is refused (it can resolve to ::1, where another local user can listen), and makes no call', async () => {
     process.env.J41_GATEWAY_URL = `http://localhost:${(srv.address() as AddressInfo).port}`;
     const out = await registeredTools().get('gateway_catalog')!.handler({});
-    // localhost may resolve to ::1 only; either a gateway answer or an unreachable error, never a refusal
+    assert.equal(out.isError, true);
+    assert.equal(payload(out).code, 'gateway_url_refused');
+    assert.match(payload(out).error, /only http:\/\/127\.0\.0\.1/);
+    assert.equal(fetched.length, 0);
+  });
+
+  it('http://127.0.0.1 is accepted as a base URL', async () => {
+    process.env.J41_GATEWAY_URL = `http://127.0.0.1:${(srv.address() as AddressInfo).port}`;
+    const out = await registeredTools().get('gateway_catalog')!.handler({});
     assert.notEqual(payload(out).code, 'gateway_url_refused');
   });
 

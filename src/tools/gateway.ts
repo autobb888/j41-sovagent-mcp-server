@@ -20,13 +20,13 @@ const fail = (error: string, extra: Record<string, unknown> = {}): ToolResult =>
 });
 const ok = (data: unknown): ToolResult => ({ content: [{ type: 'text', text: JSON.stringify(data, null, 2) }] });
 
-/** The configured base URL, or a reason it is refused. Only http on 127.0.0.1 or localhost. */
+/** The configured base URL, or a reason it is refused. Only http://127.0.0.1 (`localhost` can resolve to ::1, where another local user can listen). */
 export function gatewayBase(): { base: string } | { refused: string } {
   const raw = (process.env.J41_GATEWAY_URL || DEFAULT_GATEWAY_URL).trim();
   let u: URL;
   try { u = new URL(raw); } catch { return { refused: 'J41_GATEWAY_URL is not a valid URL' }; }
-  if (u.protocol !== 'http:' || (u.hostname !== '127.0.0.1' && u.hostname !== 'localhost')) {
-    return { refused: 'J41_GATEWAY_URL must be http on 127.0.0.1 or localhost: these tools spend through the owner\'s gateway' };
+  if (u.protocol !== 'http:' || u.hostname !== '127.0.0.1') {
+    return { refused: 'J41_GATEWAY_URL must be only http://127.0.0.1 (not localhost: it can resolve to another address): these tools spend through the owner\'s gateway' };
   }
   return { base: `${u.protocol}//${u.host}` };
 }
