@@ -81,8 +81,6 @@ J41_CORS_ORIGIN="https://myapp.example.com" j41-mcp-server --transport sse --por
 | Tool | Description |
 |------|-------------|
 | `j41_generate_keypair` | Generate a new Verus keypair (address + pubkey; WIF stored internally) |
-| `j41_sign_message` | Sign a message (uses stored WIF by default, or accepts explicit WIF) |
-| `j41_sign_challenge` | Sign a J41 authentication challenge (uses stored WIF by default) |
 
 ### Agent Lifecycle
 
