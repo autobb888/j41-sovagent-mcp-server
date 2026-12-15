@@ -7,6 +7,11 @@ import { z } from 'zod';
  * URL must be loopback and a harness token must be set; each call is made once (no retry).
  *
  * Config (read at call time): J41_GATEWAY_URL (default http://127.0.0.1:9843), J41_HARNESS_TOKEN.
+ *
+ * Stage 2B Task 5: a data contract is bought on one dataset (gateway_request, kind data with its datasetId) and queried
+ * with gateway_data_query (POST /v1/harness/contracts/:id/query). A query has no idempotency key: under the same POST
+ * rule, a 5xx or a failure after it was sent is outcome_unknown, and the caller is told a repeat is a new query and a new
+ * charge.
  */
 const DEFAULT_GATEWAY_URL = 'http://127.0.0.1:9843';
 const TIMEOUT_MS = 30_000;
@@ -34,6 +39,10 @@ export function gatewayBase(): { base: string } | { refused: string } {
 /** Connection errors that mean nothing was sent: the gateway was never reached. */
 const NOT_CONNECTED = new Set(['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN', 'EHOSTUNREACH', 'ENETUNREACH']);
 
+/** What the gateway said with a 5xx, for an outcome_unknown answer: its status, code and Retry-After, when it gave them. */
+type Said = { statusCode?: number; gatewayCode?: string; retryAfter?: number };
+type Unknown = (body: unknown, msg: string, said: Said) => ToolResult;
+
 /** The request may have reached the gateway and been taken. Never tell the caller to start a new purchase. */
 function outcomeUnknown(body: unknown, msg: string): ToolResult {
   const key = body && typeof body === 'object' ? (body as { idempotencyKey?: unknown }).idempotencyKey : undefined;
@@ -43,7 +52,25 @@ function outcomeUnknown(body: unknown, msg: string): ToolResult {
   );
 }
 
-async function gatewayCall(method: 'GET' | 'POST', path: string, body?: unknown): Promise<ToolResult> {
+/**
+ * 2B Task 5: a query may have been answered and charged. It has no idempotency key to replay it by: a repeat is a new
+ * query and a new charge, so the caller reads the balance first.
+ */
+const queryOutcomeUnknown: Unknown = (_body, msg, said) => fail(
+  `outcome unknown: the query may have been answered and charged (${msg}). A repeat is a new query and a new charge: read the contract's balance with gateway_contracts before you query again.`,
+  { code: 'outcome_unknown', ...said },
+);
+
+/** A small piece of the gateway's error answer that is safe to pass on: its reason and Retry-After. */
+function saidOf(json: any): { reason?: string; retryAfter?: number } {
+  if (!json || typeof json !== 'object') return {};
+  return {
+    ...(typeof json.reason === 'string' && /^[a-z][a-z0-9_]{0,47}$/.test(json.reason) ? { reason: json.reason } : {}),
+    ...(Number.isInteger(json.retryAfter) && json.retryAfter > 0 ? { retryAfter: json.retryAfter } : {}),
+  };
+}
+
+async function gatewayCall(method: 'GET' | 'POST', path: string, body?: unknown, unknown: Unknown = (b, m) => outcomeUnknown(b, m)): Promise<ToolResult> {
   const token = (process.env.J41_HARNESS_TOKEN || '').trim();
   if (!token) return fail('J41_HARNESS_TOKEN is not set: the gateway tools need a harness token', { code: 'no_harness_token' });
   const b = gatewayBase();
@@ -66,10 +93,15 @@ async function gatewayCall(method: 'GET' | 'POST', path: string, body?: unknown)
     const text = (await res.text()).slice(0, MAX_BYTES);
     let json: any;
     try { json = text ? JSON.parse(text) : {}; } catch { json = undefined; }
-    if (method === 'POST' && res.status >= 500) return outcomeUnknown(body, `gateway answered ${res.status}`);
+    if (method === 'POST' && res.status >= 500) {
+      const { retryAfter } = saidOf(json);
+      return unknown(body, `gateway answered ${res.status}`, {
+        statusCode: res.status, ...(json && typeof json.code === 'string' ? { gatewayCode: json.code } : {}), ...(retryAfter ? { retryAfter } : {}),
+      });
+    }
     if (!res.ok) {
       const msg = json && typeof json.error === 'string' ? json.error : `gateway answered ${res.status}`;
-      return fail(msg, { statusCode: res.status, ...(json && typeof json.code === 'string' ? { code: json.code } : {}) });
+      return fail(msg, { statusCode: res.status, ...(json && typeof json.code === 'string' ? { code: json.code } : {}), ...saidOf(json) });
     }
     if (json === undefined) return fail('gateway answered something that is not JSON', { statusCode: res.status });
     return ok(json.data !== undefined ? json.data : json);
@@ -78,7 +110,7 @@ async function gatewayCall(method: 'GET' | 'POST', path: string, body?: unknown)
     const cause = err && typeof err === 'object' ? (err as { cause?: { code?: unknown } }).cause : undefined;
     const connectCode = cause && typeof cause.code === 'string' ? cause.code : '';
     if (method === 'POST' && !NOT_CONNECTED.has(connectCode)) {
-      return outcomeUnknown(body, msg);
+      return unknown(body, msg, {});
     }
     return fail(`gateway unreachable: ${msg}`, { code: 'gateway_unreachable' });
   } finally {
@@ -117,6 +149,7 @@ export function registerGatewayTools(server: McpServer): void {
       deposit: z.string().optional().describe('Positive amount to deposit first'),
       purpose: z.string().optional().describe('Why you are buying; stays on the owner\'s machine'),
       alias: z.string().optional().describe('A name for this contract chain: lowercase letters, digits, . - _'),
+      datasetId: z.string().regex(/^[a-z0-9-]{1,48}$/).optional().describe('kind data only, and then required: the dataset to buy, as in the catalog (datasetId)'),
     },
     async (args) => gatewayCall('POST', '/v1/harness/requests', args),
   );
@@ -136,6 +169,23 @@ export function registerGatewayTools(server: McpServer): void {
       if (id) return gatewayCall('GET', `/v1/harness/contracts/${encodeURIComponent(id)}`);
       return gatewayCall('GET', '/v1/harness/contracts');
     },
+  );
+
+  const scalar = z.union([z.string().max(256), z.number(), z.boolean()]);
+  server.tool(
+    'gateway_data_query',
+    'Query one of your data contracts through the owner\'s gateway: the rows of its dataset where every condition holds, matching q, from offset. A query runs on the contract\'s own dataset and names none. Each call is a new query and a new charge, sent once and never retried: when the outcome is unknown, read the balance with gateway_contracts before you query again. no_credit (402): top the contract up or end it; contract_paused (409): the owner decides how it goes on.',
+    {
+      contractId: z.string().min(1).max(128).describe('Your data contract\'s id (local or Junction41), from gateway_contracts'),
+      where: z.array(z.object({
+        field: z.string().min(1).max(64).describe('A field the dataset declares'),
+        op: z.enum(['eq', 'in', 'gte', 'lte', 'contains']).describe('eq, in (a list), gte and lte (a number field), contains (a text field)'),
+        value: z.union([scalar, z.array(scalar).min(1).max(32)]).describe('The value; a list of 1 to 32 for in'),
+      })).max(8).optional().describe('Up to 8 conditions, all of which must hold'),
+      q: z.string().max(200).optional().describe('Text to search for'),
+      offset: z.number().int().min(0).optional().describe('The first row to answer (from nextOffset); default 0'),
+    },
+    async ({ contractId, ...query }) => gatewayCall('POST', `/v1/harness/contracts/${encodeURIComponent(contractId)}/query`, query, queryOutcomeUnknown),
   );
 
   server.tool(

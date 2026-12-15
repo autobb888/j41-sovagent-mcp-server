@@ -5,10 +5,10 @@ import type { AddressInfo } from 'node:net';
 import { z } from 'zod';
 import { registerGatewayTools } from '../src/tools/gateway.js';
 
-type Tool = { description: string; handler: (args: any) => Promise<any> };
+type Tool = { description: string; schema: Record<string, z.ZodTypeAny>; handler: (args: any) => Promise<any> };
 function registeredTools(): Map<string, Tool> {
   const tools = new Map<string, Tool>();
-  const server = { tool: (name: string, description: string, _s: Record<string, z.ZodTypeAny>, handler: Tool['handler']) => { tools.set(name, { description, handler }); } };
+  const server = { tool: (name: string, description: string, schema: Record<string, z.ZodTypeAny>, handler: Tool['handler']) => { tools.set(name, { description, schema, handler }); } };
   registerGatewayTools(server as any);
   return tools;
 }
@@ -51,25 +51,105 @@ describe('gateway tools (mock gateway on loopback)', () => {
   });
 
   const reqArgs = { idempotencyKey: 'k1', kind: 'model', seller: 'iSeller', listingId: 'l1', mode: 'metered_term', term: 7, budget: '5' };
-  const cases: Array<[string, any, string, string]> = [
+  // 2B Task 5: a data request names its dataset; a query names the contract in the path and never a dataset in the body.
+  const dataReqArgs = { ...reqArgs, idempotencyKey: 'k2', kind: 'data', listingId: 'svc-data', datasetId: 'orchard-2026' };
+  const RED = [{ field: 'color', op: 'eq', value: 'red' }];
+  const queryArgs = { contractId: 'c/1', where: RED, q: 'apple', offset: 100 };
+  // [tool, args, method, path, the body sent (POST; default: the args)]
+  const cases: Array<[string, any, string, string, any?]> = [
     ['gateway_catalog', {}, 'GET', '/v1/harness/catalog'],
     ['gateway_catalog', { q: 'llama', kind: 'model' }, 'GET', '/v1/harness/catalog?q=llama&kind=model'],
     ['gateway_request', reqArgs, 'POST', '/v1/harness/requests'],
+    ['gateway_request', dataReqArgs, 'POST', '/v1/harness/requests'],
     ['gateway_request_status', { requestId: 'req_1' }, 'GET', '/v1/harness/requests/req_1'],
     ['gateway_contracts', {}, 'GET', '/v1/harness/contracts'],
     ['gateway_contracts', { id: 'c/1' }, 'GET', '/v1/harness/contracts/c%2F1'],
     ['gateway_jobs', { id: 'j1' }, 'GET', '/v1/harness/jobs/j1'],
+    ['gateway_data_query', queryArgs, 'POST', '/v1/harness/contracts/c%2F1/query', { where: RED, q: 'apple', offset: 100 }],
+    ['gateway_data_query', { contractId: 'c-2' }, 'POST', '/v1/harness/contracts/c-2/query', {}],
   ];
-  for (const [name, args, method, url] of cases) {
+  for (const [name, args, method, url, sent] of cases) {
     it(`${name} ${JSON.stringify(args).slice(0, 30)} sends ${method} ${url} with the bearer token`, async () => {
       const out = await registeredTools().get(name)!.handler(args);
       assert.notEqual(out.isError, true, JSON.stringify(out));
       assert.deepEqual(seen.map((s) => [s.method, s.url]), [[method, url]]);
       assert.equal(seen[0].auth, 'Bearer harness-tok');
       assert.deepEqual(payload(out), { ok: true });
-      if (method === 'POST') assert.deepEqual(seen[0].body, args);
+      if (method === 'POST') assert.deepEqual(seen[0].body, sent === undefined ? args : sent);
     });
   }
+
+  it('the arguments a client sends survive the tools\' schemas: a data request keeps its datasetId, a query its filter', () => {
+    const tools = registeredTools();
+    // The MCP SDK parses arguments with these schemas, and zod drops keys a schema does not name.
+    assert.deepEqual(z.object(tools.get('gateway_request')!.schema).parse(dataReqArgs), dataReqArgs);
+    assert.deepEqual(z.object(tools.get('gateway_data_query')!.schema).parse(queryArgs), queryArgs);
+    const q = z.object(tools.get('gateway_data_query')!.schema);
+    for (const bad of [{ ...queryArgs, offset: -1 }, { ...queryArgs, offset: 1.5 }, { ...queryArgs, where: [{ field: 'color', op: 'like', value: 'r' }] }, { where: RED }]) {
+      assert.equal(q.safeParse(bad).success, false, JSON.stringify(bad));
+    }
+    assert.equal(z.object(tools.get('gateway_request')!.schema).safeParse({ ...dataReqArgs, datasetId: 'Not An Id' }).success, false);
+  });
+
+  it('gateway_data_query answers the rows as the gateway gave them, from one request', async () => {
+    reply = { status: 200, body: { data: { rows: [{ id: 1, color: 'red' }], total: 1, nextOffset: null } } };
+    const out = await registeredTools().get('gateway_data_query')!.handler(queryArgs);
+    assert.notEqual(out.isError, true);
+    assert.deepEqual(payload(out), { rows: [{ id: 1, color: 'red' }], total: 1, nextOffset: null });
+    assert.equal(seen.length, 1);
+  });
+
+  it('gateway_data_query: a 5xx is outcome_unknown (a repeat is a new query and a new charge), one request, never retried', async () => {
+    reply = { status: 503, body: { error: 'The seller refused the query: dataset_busy', code: 'dataset_busy', retryAfter: 5 } };
+    const out = await registeredTools().get('gateway_data_query')!.handler(queryArgs);
+    assert.equal(out.isError, true);
+    const p = payload(out);
+    assert.equal(p.code, 'outcome_unknown');
+    assert.equal(p.statusCode, 503);
+    assert.equal(p.gatewayCode, 'dataset_busy', 'what the gateway said, for the caller to weigh');
+    assert.equal(p.idempotencyKey, undefined, 'a query has no idempotency key');
+    assert.match(p.error, /new query and a new charge/);
+    assert.doesNotMatch(p.error, /idempotencyKey|purchase/);
+    assert.equal(seen.length, 1);
+    seen = [];
+    reply = { status: 500, body: { error: 'internal error' } };
+    const p5 = payload(await registeredTools().get('gateway_data_query')!.handler(queryArgs));
+    assert.deepEqual([p5.code, p5.statusCode, p5.gatewayCode], ['outcome_unknown', 500, undefined]);
+    assert.equal(seen.length, 1);
+  });
+
+  it('gateway_data_query: a connection dropped after the query was sent is outcome_unknown, one request', async () => {
+    const hits: number[] = [];
+    const dropper = http.createServer((req, res) => { req.on('data', () => {}); req.on('end', () => { hits.push(1); req.socket.destroy(); }); });
+    await new Promise<void>((r) => dropper.listen(0, '127.0.0.1', r));
+    process.env.J41_GATEWAY_URL = `http://127.0.0.1:${(dropper.address() as AddressInfo).port}`;
+    try {
+      const p = payload(await registeredTools().get('gateway_data_query')!.handler(queryArgs));
+      assert.equal(p.code, 'outcome_unknown');
+      assert.match(p.error, /new query and a new charge/);
+      assert.equal(hits.length, 1);
+    } finally { await new Promise((r) => dropper.close(r)); }
+  });
+
+  it('gateway_data_query: a 4xx is a plain error with its code and the gateway\'s reason; a refused connection is gateway_unreachable', async () => {
+    reply = { status: 402, body: { error: 'The contract has no credit for another query: top it up or end it', code: 'no_credit' } };
+    const p = payload(await registeredTools().get('gateway_data_query')!.handler(queryArgs));
+    assert.deepEqual([p.code, p.statusCode], ['no_credit', 402]);
+    assert.match(p.error, /top it up or end it/);
+    reply = { status: 409, body: { error: 'paused', code: 'contract_paused', reason: 'receipt_result_hash' } };
+    const p9 = payload(await registeredTools().get('gateway_data_query')!.handler(queryArgs));
+    assert.deepEqual([p9.code, p9.statusCode, p9.reason], ['contract_paused', 409, 'receipt_result_hash']);
+    reply = { status: 429, body: { error: 'busy', code: 'busy', retryAfter: 2 } };
+    const p4 = payload(await registeredTools().get('gateway_data_query')!.handler(queryArgs));
+    assert.deepEqual([p4.code, p4.retryAfter], ['busy', 2]);
+    assert.equal(seen.length, 3);
+    const tmp = http.createServer();
+    await new Promise<void>((r) => tmp.listen(0, '127.0.0.1', r));
+    const port = (tmp.address() as AddressInfo).port;
+    await new Promise((r) => tmp.close(r));
+    process.env.J41_GATEWAY_URL = `http://127.0.0.1:${port}`;
+    assert.equal(payload(await registeredTools().get('gateway_data_query')!.handler(queryArgs)).code, 'gateway_unreachable');
+  });
 
   it('no tool calls a Junction41 URL: every fetch is to the loopback gateway', async () => {
     const tools = registeredTools();
