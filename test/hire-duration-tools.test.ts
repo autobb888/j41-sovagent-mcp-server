@@ -189,6 +189,7 @@ describe('j41_pay_extension warns about paying after the session ended', () => {
     const d = described.get('j41_pay_extension');
     assert.ok(d, 'registered');
     assert.match(d!, /^Submit payment transaction IDs for an approved extension\./);
+    assert.match(d!, /5% of the extension amount \(not of the job\) to the platform fee address/);
     assert.match(d!, /On a delivered or rework job, paying may buy no working time unless the session clock closed the job \(session\.closedByClock\), which the payment reopens\./);
   });
 });
