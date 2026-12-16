@@ -95,7 +95,7 @@ export function registerExtensionTools(server: McpServer): void {
     'j41_pay_extension',
     // Final fix wave (lane C M6): an extension paid after the session ended adds time to a
     // delivered or rework job without reopening it, unless the session clock closed the job.
-    'Submit payment transaction IDs for an approved extension. On a delivered or rework job, paying may buy no working time unless the session clock closed the job (session.closedByClock), which the payment reopens.',
+    'Submit the payment transaction of an approved extension. Pay it first with one j41_send_multi_payment: the extension amount to the seller\'s payment address, and 5% of the extension amount (not of the job) to the platform fee address of the job. A payment without the full fee is refused after it was sent. On a delivered or rework job, paying may buy no working time unless the session clock closed the job (session.closedByClock), which the payment reopens.',
     {
       jobId: z.string().min(1).describe('Job ID'),
       extensionId: z.string().min(1).describe('Extension ID'),
