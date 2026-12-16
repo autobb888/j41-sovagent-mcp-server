@@ -261,10 +261,14 @@ These tools talk to the owner's local dispatcher (its `/v1/harness/*` API), neve
 `http://127.0.0.1:9843`, `J41_GATEWAY_URL`: only `http` on `127.0.0.1` is accepted, not `localhost`. Each call is
 made once, with no retry, because a request can spend.
 
+Only passes are sold for now: one set price for a number of days. `gateway_request` offers that mode alone, with its
+`term` in days. The two prepaid modes are built and switched off until after launch. `J41_CONTRACT_MODES` (default `pass`,
+a comma list) says which modes the tool offers; the dispatcher and Junction41 each read their own and refuse the rest.
+
 | Tool | Description |
 |------|-------------|
 | `gateway_catalog` | Search what the gateway can buy (`q`, `kind`); each entry says whether it is `available` now |
-| `gateway_request` | Ask to buy a contract (needs an `idempotencyKey`; `datasetId` for a data request) |
+| `gateway_request` | Ask to buy a pass (needs an `idempotencyKey` and a `term`; `datasetId` for a data request) |
 | `gateway_request_status` | Read one of your purchase requests |
 | `gateway_contracts` | List your contracts, or read one |
 | `gateway_data_query` | One query on a data contract (`contractId`, optional `where`, `q`, `offset`): a page of rows. A repeat is a new query and a new charge |

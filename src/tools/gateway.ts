@@ -12,12 +12,29 @@ import { z } from 'zod';
  * with gateway_data_query (POST /v1/harness/contracts/:id/query). A query has no idempotency key: under the same POST
  * rule, a 5xx or a failure after it was sent is outcome_unknown, and the caller is told a repeat is a new query and a new
  * charge.
+ *
+ * Only the contract modes on sale are offered (J41_CONTRACT_MODES, read when the tools are registered). The gateway and
+ * Junction41 refuse the others themselves.
  */
 const DEFAULT_GATEWAY_URL = 'http://127.0.0.1:9843';
 const TIMEOUT_MS = 30_000;
 const MAX_BYTES = 2 * 1024 * 1024;
 
 type ToolResult = { content: { type: 'text'; text: string }[]; isError?: true };
+
+const MODES = {
+  pass: 'pass: one set price for a number of days',
+  metered_term: 'metered_term: a deposit that each call draws down, for a number of days',
+  per_request: 'per_request: a deposit that each call draws down, with no end date',
+};
+type Mode = keyof typeof MODES;
+
+/** The contract modes on sale: the list Junction41 and the dispatcher read too. Unknown names are ignored; none named is `pass`. */
+function soldModes(): [Mode, ...Mode[]] {
+  const named = (process.env.J41_CONTRACT_MODES ?? '').split(',').map((s) => s.trim());
+  const [first, ...rest] = (Object.keys(MODES) as Mode[]).filter((m) => named.includes(m));
+  return first ? [first, ...rest] : ['pass'];
+}
 
 const fail = (error: string, extra: Record<string, unknown> = {}): ToolResult => ({
   content: [{ type: 'text', text: JSON.stringify({ error, ...extra }) }],
@@ -119,6 +136,8 @@ async function gatewayCall(method: 'GET' | 'POST', path: string, body?: unknown,
 }
 
 export function registerGatewayTools(server: McpServer): void {
+  const sold = soldModes();
+  const term = z.number().int().min(1).max(365);
   server.tool(
     'gateway_catalog',
     'Search the listings your owner\'s local gateway can buy from. Each entry says which kind it is, its terms and price, and whether the gateway can buy it now (available). Answers only about this harness.',
@@ -143,10 +162,12 @@ export function registerGatewayTools(server: McpServer): void {
       kind: z.enum(['model', 'data', 'compute', 'agent']).describe('The listing kind'),
       seller: z.string().describe('The sovagent or seller i-address, as in the catalog'),
       listingId: z.string().min(1).max(128).describe('The listing id from the catalog'),
-      mode: z.enum(['per_request', 'metered_term', 'pass']).describe('How the contract is paid'),
-      term: z.number().int().min(1).max(365).optional().describe('Days; required unless mode is per_request'),
+      mode: z.enum(sold).describe(`How the contract is paid. ${sold.map((m) => MODES[m]).join('; ')}`),
+      term: sold.includes('per_request')
+        ? term.optional().describe('Days, one of the terms in the catalog entry; required unless mode is per_request')
+        : term.describe('Days, one of the terms in the catalog entry'),
       budget: z.string().describe('Positive amount the contract may spend'),
-      deposit: z.string().optional().describe('Positive amount to deposit first'),
+      ...(sold.some((m) => m !== 'pass') ? { deposit: z.string().optional().describe('Positive amount to deposit first; not for a pass') } : {}),
       purpose: z.string().optional().describe('Why you are buying; stays on the owner\'s machine'),
       alias: z.string().optional().describe('A name for this contract chain: lowercase letters, digits, . - _'),
       datasetId: z.string().regex(/^[a-z0-9-]{1,48}$/).optional().describe('kind data only, and then required: the dataset to buy, as in the catalog (datasetId)'),
@@ -174,7 +195,7 @@ export function registerGatewayTools(server: McpServer): void {
   const scalar = z.union([z.string().max(256), z.number(), z.boolean()]);
   server.tool(
     'gateway_data_query',
-    'Query one of your data contracts through the owner\'s gateway: the rows of its dataset where every condition holds, matching q, from offset. A query runs on the contract\'s own dataset and names none. Each call is a new query and a new charge, sent once and never retried: when the outcome is unknown, read the balance with gateway_contracts before you query again. no_credit (402): top the contract up or end it; contract_paused (409): the owner decides how it goes on.',
+    'Query one of your data contracts through the owner\'s gateway: the rows of its dataset where every condition holds, matching q, from offset. A query runs on the contract\'s own dataset and names none. Each call is a new query and a new charge (on a pass, one more of the day\'s queries), sent once and never retried: when the outcome is unknown, read the balance with gateway_contracts before you query again. no_credit (402, a prepaid contract only): top the contract up or end it; contract_paused (409): the owner decides how it goes on.',
     {
       contractId: z.string().min(1).max(128).describe('Your data contract\'s id (local or Junction41), from gateway_contracts'),
       where: z.array(z.object({

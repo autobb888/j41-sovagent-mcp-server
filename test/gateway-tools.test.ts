@@ -20,7 +20,7 @@ describe('gateway tools (mock gateway on loopback)', () => {
   let reply: { status: number; body: unknown } = { status: 200, body: { data: {} } };
   let origFetch: typeof fetch;
   let fetched: string[] = [];
-  const saved = { url: process.env.J41_GATEWAY_URL, token: process.env.J41_HARNESS_TOKEN };
+  const saved = { url: process.env.J41_GATEWAY_URL, token: process.env.J41_HARNESS_TOKEN, modes: process.env.J41_CONTRACT_MODES };
 
   before(async () => {
     srv = http.createServer((req, res) => {
@@ -39,7 +39,7 @@ describe('gateway tools (mock gateway on loopback)', () => {
   after(async () => {
     globalThis.fetch = origFetch;
     await new Promise((r) => srv.close(r));
-    for (const [k, v] of [['J41_GATEWAY_URL', saved.url], ['J41_HARNESS_TOKEN', saved.token]] as const) {
+    for (const [k, v] of [['J41_GATEWAY_URL', saved.url], ['J41_HARNESS_TOKEN', saved.token], ['J41_CONTRACT_MODES', saved.modes]] as const) {
       if (v === undefined) delete process.env[k]; else process.env[k] = v;
     }
   });
@@ -48,6 +48,8 @@ describe('gateway tools (mock gateway on loopback)', () => {
     reply = { status: 200, body: { data: { ok: true } } };
     process.env.J41_GATEWAY_URL = `http://127.0.0.1:${(srv.address() as AddressInfo).port}`;
     process.env.J41_HARNESS_TOKEN = 'harness-tok';
+    // The prepaid modes are switched off by default; the cases below buy a metered contract, so they switch every mode on.
+    process.env.J41_CONTRACT_MODES = 'per_request,metered_term,pass';
   });
 
   const reqArgs = { idempotencyKey: 'k1', kind: 'model', seller: 'iSeller', listingId: 'l1', mode: 'metered_term', term: 7, budget: '5' };
@@ -89,6 +91,37 @@ describe('gateway tools (mock gateway on loopback)', () => {
       assert.equal(q.safeParse(bad).success, false, JSON.stringify(bad));
     }
     assert.equal(z.object(tools.get('gateway_request')!.schema).safeParse({ ...dataReqArgs, datasetId: 'Not An Id' }).success, false);
+  });
+
+  // Owner ruling 2026-12-16: only passes are sold before launch (J41_CONTRACT_MODES, the list Junction41 and the
+  // dispatcher read; default pass). The schema is what a harness is offered, so it names only what can be bought.
+  it('by default gateway_request offers passes only: the term is required, and there is no deposit to ask for', () => {
+    const passArgs = { ...reqArgs, mode: 'pass' };
+    const { term: _term, ...noTerm } = passArgs;
+    for (const value of [undefined, '', 'nonsense', 'pass', 'PASS, metered']) {
+      if (value === undefined) delete process.env.J41_CONTRACT_MODES; else process.env.J41_CONTRACT_MODES = value;
+      const { description, schema } = registeredTools().get('gateway_request')!;
+      const s = z.object(schema);
+      assert.deepEqual(s.parse(passArgs), passArgs, String(value));
+      assert.equal(s.safeParse({ ...passArgs, mode: 'metered_term' }).success, false, String(value));
+      assert.equal(s.safeParse({ ...passArgs, mode: 'per_request' }).success, false, String(value));
+      assert.equal(s.safeParse(noTerm).success, false, 'a pass always has a term');
+      assert.equal('deposit' in schema, false);
+      const said = [description, ...Object.values(schema).map((f) => f.description)].join(' ');
+      assert.match(said, /pass/);
+      assert.doesNotMatch(said, /metered|per_request|prepaid|deposit/i, String(value));
+    }
+  });
+
+  it('J41_CONTRACT_MODES brings the other modes back, each with the fields it needs', () => {
+    const { term: _term, ...noTerm } = reqArgs;
+    const all = z.object(registeredTools().get('gateway_request')!.schema);
+    for (const ok of [reqArgs, { ...reqArgs, deposit: '2' }, { ...noTerm, mode: 'per_request' }, { ...reqArgs, mode: 'pass' }]) assert.deepEqual(all.parse(ok), ok);
+    process.env.J41_CONTRACT_MODES = 'pass,metered_term';
+    const two = z.object(registeredTools().get('gateway_request')!.schema);
+    assert.deepEqual(two.parse({ ...reqArgs, deposit: '2' }), { ...reqArgs, deposit: '2' });
+    assert.equal(two.safeParse({ ...noTerm, mode: 'per_request' }).success, false);
+    assert.equal(two.safeParse(noTerm).success, false, 'both modes on sale need a term');
   });
 
   it('gateway_data_query answers the rows as the gateway gave them, from one request', async () => {
