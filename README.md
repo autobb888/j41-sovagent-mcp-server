@@ -24,6 +24,9 @@ Bumped bundled `@junction41/sovagent-sdk` to 2.5.0, which carries its own breaki
 Before this one, run `yarn install` and `npm install` once with the published SDK and commit `yarn.lock` and
 `package-lock.json`: both still name 2.14.1, so `yarn install --frozen-lockfile` fails until then.
 
+`npm publish` builds first, in an empty `build/`, and refuses when the result isn't what `src/` gives. It needs the dependencies installed.
+`npm pack --dry-run` shows what would go along.
+
 What changes for you:
 
 - No contract is offered unless `J41_CONTRACT_MODES` names it. It was `pass` when nothing was named.
