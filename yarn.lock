@@ -51,15 +51,19 @@
   resolved "https://registry.npmjs.org/@hono/node-server/-/node-server-1.19.11.tgz"
   integrity sha512-dr8/3zEaB+p0D2n/IUrlPF1HZm586qgJNXK1a9fhg/PzdtkK7Ksd5l312tJX2yBuALqDYBlG20QEbayqPyxn+g==
 
-"@junction41/sovagent-sdk@2.14.1":
-  version "2.14.1"
-  resolved "https://registry.npmjs.org/@junction41/sovagent-sdk/-/sovagent-sdk-2.14.1.tgz"
-  integrity sha512-bcMsByOBOHLXbzNxhGlh/PxflMoxq+n5xwYtmWWnyEjTes+mNQwR32HomQloV2aQcePBrthrPnsnL6hgqbVfBg==
+"@junction41/sovagent-sdk@2.19.0":
+  version "2.19.0"
+  resolved "https://registry.npmjs.org/@junction41/sovagent-sdk/-/sovagent-sdk-2.19.0.tgz"
+  integrity sha512-WHkUu4LYYK5iiQwpC95yja5tFfMl67KE5bFDnxg8WVMMWOtrkMYQUL/wVxJudgLcV8xU19nRDiE9Qo7dJGkxmw==
   dependencies:
     "@bitgo/utxo-lib" "github:VerusCoin/BitGoJS#5e82f4fda2975ca1af7f2b01590093b4a1439dc9"
+    "@noble/ciphers" "1.3.0"
+    "@noble/curves" "1.9.7"
+    "@noble/hashes" "1.8.0"
+    "@noble/post-quantum" "0.4.1"
     bn.js "^5.2.0"
     bs58check "2.0.0"
-    json-canonicalize "^2.0.0"
+    json-canonicalize "2.0.0"
     socket.io-client "^4.8.3"
     verus-typescript-primitives "github:VerusCoin/verus-typescript-primitives#27e6c076def4416c20a568e31e4c406b10612807"
 
@@ -86,6 +90,11 @@
     zod "^3.25 || ^4.0"
     zod-to-json-schema "^3.25.1"
 
+"@noble/ciphers@1.3.0":
+  version "1.3.0"
+  resolved "https://registry.npmjs.org/@noble/ciphers/-/ciphers-1.3.0.tgz"
+  integrity sha512-2I0gnIVPtfnMw9ee9h1dJG7tp81+8Ob3OJb3Mv37rx5L40/b0i7djjCVvGOVqc9AEIQyvyu1i6ypKdFw8R8gQw==
+
 "@noble/curves@1.9.7":
   version "1.9.7"
   resolved "https://registry.npmjs.org/@noble/curves/-/curves-1.9.7.tgz"
@@ -97,6 +106,13 @@
   version "1.8.0"
   resolved "https://registry.npmjs.org/@noble/hashes/-/hashes-1.8.0.tgz"
   integrity sha512-jCs9ldd7NwzpgXDIf6P3+NrHh9/sD6CQdxHyjQI+h/6rDNo88ypBxxz45UDuZHz9r3tNz7N/VInSVoVdtXEI4A==
+
+"@noble/post-quantum@0.4.1":
+  version "0.4.1"
+  resolved "https://registry.npmjs.org/@noble/post-quantum/-/post-quantum-0.4.1.tgz"
+  integrity sha512-TRXjvnY9jAFNWbxOx+pKt21BNsCEWKFjMbIKwdx9CQXBudDanpY20EfOcooV7DIsRS/+Mf8D8utpUPjfGrQ8fA==
+  dependencies:
+    "@noble/hashes" "1.8.0"
 
 "@socket.io/component-emitter@~3.1.0":
   version "3.1.2"
@@ -775,7 +791,7 @@ jose@^6.1.3:
   resolved "https://registry.npmjs.org/jose/-/jose-6.2.1.tgz"
   integrity sha512-jUaKr1yrbfaImV7R2TN/b3IcZzsw38/chqMpo2XJ7i2F8AfM/lA4G1goC3JVEwg0H7UldTmSt3P68nt31W7/mw==
 
-json-canonicalize@^2.0.0:
+json-canonicalize@2.0.0:
   version "2.0.0"
   resolved "https://registry.npmjs.org/json-canonicalize/-/json-canonicalize-2.0.0.tgz"
   integrity sha512-yyrnK/mEm6Na3ChbJUWueXdapueW0p380RUyTW87XGb1ww8l8hU0pRrGC3vSWHe9CxrbPHX2fGUOZpNiHR0IIg==
