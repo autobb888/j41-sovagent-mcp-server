@@ -37,7 +37,7 @@ describe('j41_send_multi_payment and j41_transfer_funds through their handlers',
     process.env.NODE_ENV = 'test';
     tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'j41-mcp-guard2-'));
     process.env.J41_ALLOWLIST_PATH = path.join(tmp, 'financial-allowlist.json');
-    fs.writeFileSync(process.env.J41_ALLOWLIST_PATH, JSON.stringify({ permanent: [{ address: dest, label: 'test' }], operator: [], active_jobs: [] }));
+    fs.writeFileSync(process.env.J41_ALLOWLIST_PATH, JSON.stringify({ permanent: [{ address: dest, label: 'test' }], operator: [{ address: 'iJhCezBExJHvtyH3fGhNnt2NhU4Ztkf2yq', label: 'mine' }], active_jobs: [] }));
     stateMod = await import('../src/state.js');
     const { registerPaymentTools } = await import('../src/tools/payments.js');
     const { registerJobTools } = await import('../src/tools/jobs.js');

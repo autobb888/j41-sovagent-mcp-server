@@ -55,6 +55,9 @@ function charge(list: FinancialAllowlist, outputs: PaymentOutput[]): { charges: 
   return { charges, hiresOnly };
 }
 
+/** Is it an address that you put on the list yourself (`permanent`, `operator`)? */
+export const isOwnersEntry = (address: string): boolean => isAddressAllowed({ ...loadAllowlist(), active_jobs: [] }, address);
+
 /** The most that one payment without a job may be. */
 function standaloneMax(): number {
   const max = Number(process.env.J41_MCP_STANDALONE_MAX_VRSC ?? '10');

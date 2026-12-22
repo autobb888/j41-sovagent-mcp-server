@@ -249,6 +249,23 @@ describe('the limits', () => {
   });
 });
 
+describe('j41_transfer_funds', () => {
+  const I = 'iJhCezBExJHvtyH3fGhNnt2NhU4Ztkf2yq'; // what j41_init_agent was told: sign-in proves the name, not this
+  const move = (direction: string) => call('j41_transfer_funds', { direction, amount: 60 });
+  it('to the identity only when its address is yours by the list, then without limits', async () => {
+    await hire(8);
+    (state.getAgent() as any).createJob = async () => ({ id: 'job-3', payment: { address: I } });
+    await hire(100);
+    blocked(await move('to-identity'), new RegExp(`${I}.*operator`));
+    assert.equal(sent.length, 0);
+    put({ operator: [{ address: I, label: 'me' }] });
+    assert.equal((await move('to-identity')).txid, TXID);
+  });
+  it('to your own key\'s address always', async () => {
+    assert.equal((await move('to-r-address')).txid, TXID);
+  });
+});
+
 describe('when a hire is over', () => {
   for (const [tool, method] of [['j41_complete_job', 'completeJob'], ['j41_cancel_job', 'cancelJob']]) {
     it(`${tool} takes both entries away`, async () => {

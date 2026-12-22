@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { getAgent, requireState, getIdentityInfo, AgentState, getRateLimiter, getActiveJob } from '../state.js';
 import { errorResult } from './error.js';
 import { logBlockedOperation } from '../allowlist.js';
-import { reservePayment } from '../spend-gate.js';
+import { isOwnersEntry, reservePayment } from '../spend-gate.js';
 import { guardedSend, ambiguousResult } from './money-guard.js';
 
 /**
@@ -334,7 +334,8 @@ export function registerPaymentTools(server: McpServer): void {
 
   server.tool(
     'j41_transfer_funds',
-    'Transfer funds between the agent\'s R-address and i-address. Use "to-identity" to move R→i or "to-r-address" to move i→R.',
+    'Transfer funds between the agent\'s R-address and i-address. Use "to-identity" to move R→i or "to-r-address" to move i→R. ' +
+    'To the i-address only when your owner has put it on the payment list.',
     {
       direction: z.enum(['to-identity', 'to-r-address']).describe('"to-identity" = R→i, "to-r-address" = i→R'),
       amount: z.coerce.number().positive().describe('Amount in VRSC to transfer'),
@@ -360,6 +361,15 @@ export function registerPaymentTools(server: McpServer): void {
         }
 
         const agent = getAgent();
+        // The R-address is the key's own. The i-address is only what j41_init_agent was told: signing in proves the name, not
+        // this address, so without the owner's word for it an agent could name any payee there.
+        const iAddress = (agent as unknown as { iAddress: string | null }).iAddress;
+        if (direction === 'to-identity' && iAddress && !isOwnersEntry(iAddress)) {
+          return blockedResult('j41_transfer_funds', iAddress, {
+            jobId: '_transfer', total: amount,
+            reason: `BLOCKED: nothing shows that ${iAddress} is yours. If it is, your owner adds it under "operator" in financial-allowlist.json, once.`,
+          });
+        }
         // Final review I5: between the agent's own addresses (not capped), but an unknown outcome
         // is still reported as such, so the caller does not move the funds twice.
         const out = await guardedSend(agent, () => agent.transferFunds(direction, amount));
