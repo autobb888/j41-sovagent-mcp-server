@@ -58,22 +58,16 @@ describe('VerusID-aware allowlist matching (HIGH-2)', () => {
     active_jobs: [{ address: 'iSellerResolved', jobId: 'j1', added: '' }],
   };
 
-  it('matches a VerusID case-insensitively', () => {
-    assert.ok(isAddressAllowed(list, 'alice@'));
-    assert.ok(isAddressAllowed(list, 'ALICE@'));
+  it('an entry that is a name stands for its i-address, in capital letters or not', () => {
+    assert.ok(isAddressAllowed(list, 'i5f5njYtso65186mo5WHMkRme9YG6hrZE2', 'verustest'));
   });
 
   it('keeps base58 R-/i-address matching case-sensitive', () => {
-    assert.equal(isAddressAllowed(list, 'rplatformexact'), false);
-    assert.ok(isAddressAllowed(list, 'RPlatformExact'));
+    assert.equal(isAddressAllowed(list, 'rplatformexact', 'verustest'), false);
+    assert.ok(isAddressAllowed(list, 'RPlatformExact', 'verustest'));
   });
 
-  it('allows when ANY candidate form matches (resolved address + friendly id)', () => {
-    // Simulates resolving "bob@" -> "iSellerResolved" before the check.
-    assert.ok(isAddressAllowed(list, ['iSellerResolved', 'bob@']));
-  });
-
-  it('blocks when no candidate form matches', () => {
-    assert.equal(isAddressAllowed(list, ['iAttacker', 'mallory@']), false);
+  it('blocks what is not on it', () => {
+    assert.equal(isAddressAllowed(list, 'iAttacker', 'verustest'), false);
   });
 });

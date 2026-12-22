@@ -4,13 +4,14 @@ import {
   addressMatches, changeAllowlist, hireOf, isAddressAllowed, loadAllowlist, toSats, STANDALONE,
   type ActiveJobEntry, type FinancialAllowlist, type RateLimiter,
 } from './allowlist.js';
+import { getNetwork } from './state.js';
 
 export interface PaymentOutput {
   /** Where the money goes. */
   address: string;
   amount: number;
-  /** The address and the name it came from: one of them has to be on the list. */
-  candidates: string[];
+  /** The name it was worked out from, if the payment gave one. */
+  name?: string;
 }
 
 export type Reservation =
@@ -30,13 +31,17 @@ const sameEntry = (a: ActiveJobEntry, b: ActiveJobEntry): boolean => a.jobId ===
  */
 function charge(list: FinancialAllowlist, outputs: PaymentOutput[]): { charges: Charge[]; hiresOnly: boolean } | { reason: string } {
   const own = { ...list, active_jobs: [] };
+  const network = getNetwork();
   const charges: Charge[] = [];
   let hiresOnly = true;
   for (const o of outputs) {
-    if (isAddressAllowed(own, o.candidates)) { hiresOnly = false; continue; }
-    const entries = list.active_jobs.filter((e) => o.candidates.some((c) => addressMatches(e.address, c)));
+    if (isAddressAllowed(own, o.address, network)) { hiresOnly = false; continue; }
+    const entries = list.active_jobs.filter((e) => addressMatches(e.address, o.address, network));
     if (entries.length === 0) {
-      return { reason: `BLOCKED: Address ${o.candidates.join(' / ')} is not in the financial allowlist. Only pre-approved addresses can receive funds.` };
+      return {
+        reason: `BLOCKED: Address ${o.address}${o.name ? ` (${o.name})` : ''} is not in the financial allowlist. Only pre-approved addresses can receive funds.` +
+          (o.name ? ' If this is for a hire, pay the address of its invoice, not a name.' : ''),
+      };
     }
     const sats = toSats(o.amount);
     const limited = entries.filter((e) => e.amount !== undefined);
@@ -56,7 +61,7 @@ function charge(list: FinancialAllowlist, outputs: PaymentOutput[]): { charges: 
 }
 
 /** Is it an address that you put on the list yourself (`permanent`, `operator`)? */
-export const isOwnersEntry = (address: string): boolean => isAddressAllowed({ ...loadAllowlist(), active_jobs: [] }, address);
+export const isOwnersEntry = (address: string): boolean => isAddressAllowed({ ...loadAllowlist(), active_jobs: [] }, address, getNetwork());
 
 /** The most that one payment without a job may be. */
 function standaloneMax(): number {

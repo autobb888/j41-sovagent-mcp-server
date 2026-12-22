@@ -1,34 +1,46 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
-import { getAgent, requireState, getIdentityInfo, AgentState, getRateLimiter, getActiveJob } from '../state.js';
+import { J41Error } from '@junction41/sovagent-sdk';
+import { getAgent, requireState, getIdentityInfo, getNetwork, AgentState, getRateLimiter, getActiveJob } from '../state.js';
+import { apiRequest } from './api-request.js';
+import { fullName, iAddressOf, isName } from '../names.js';
 import { errorResult } from './error.js';
 import { logBlockedOperation } from '../allowlist.js';
 import { isOwnersEntry, reservePayment } from '../spend-gate.js';
 import { guardedSend, ambiguousResult } from './money-guard.js';
 
 /**
- * Resolve a destination to the canonical address that funds will actually go
- * to, BEFORE the allowlist gate runs. R-/i-addresses are already canonical;
- * VerusIDs (containing '@' or '.') are resolved via the trusted platform.
- *
- * Returns the resolved address (to hand to the SDK so it does not re-resolve
- * to a different value) plus all equivalent candidate forms to check against
- * the allowlist. Throws (fail-closed) if a VerusID cannot be resolved — an
- * unverifiable destination must never be sent to.
+ * Where the money of a payment goes. An address that is written out: there. A name: to its i-address, which is worked out
+ * here, so Junction41 has no say in it. It is only asked whether that identity exists and is active: coins that are sent to a
+ * name with a typing mistake are lost. Its answer can stop a payment and never lead it elsewhere, so it needs no signature of
+ * the platform (the SDK's getIdentityKeys refuses to ask api.junction41.io without a pinned signer). Throws when anything is in doubt.
  */
-export async function resolveDestination(
-  agent: { client: { getAgentPaymentAddress(id: string): Promise<{ address?: string }> } },
-  to: string,
-): Promise<{ resolved: string; candidates: string[] }> {
-  if (!to.includes('@') && !to.includes('.')) {
-    return { resolved: to, candidates: [to] };
+export async function resolveDestination(to: string): Promise<{ address: string; name?: string }> {
+  if (!isName(to)) return { address: to };
+  const no = (why: string, code: string, status: number) => new J41Error(`Nothing was sent: ${why}`, code, status);
+  const name = fullName(to);
+  const address = name && iAddressOf(name, getNetwork());
+  if (!name || !address) {
+    throw no(`${JSON.stringify(to)} isn't clearly one full name. Give it as friend@ or friend.agentplatform@.`, 'NAME_UNREADABLE', 400);
   }
-  const payInfo = await agent.client.getAgentPaymentAddress(to);
-  const resolved = payInfo?.address;
-  if (!resolved) {
-    throw new Error(`Could not resolve destination "${to}" to a pay address — refusing to send to an unverifiable target`);
+
+  let there: unknown;
+  try {
+    const answer = await apiRequest<{ data?: { iaddress?: unknown } } | null>('GET', `/v1/identity/${encodeURIComponent(name)}/keys`);
+    there = answer?.data?.iaddress;
+    if (typeof there !== 'string' || !there) throw new Error('the answer names no i-address');
+  } catch (err) {
+    const { statusCode, code, message } = err as { statusCode?: unknown; code?: unknown; message?: unknown };
+    if (statusCode === 404 && code === 'NOT_FOUND') {
+      throw no(`Junction41 finds no identity with the name ${name}. What is sent to a name that nobody has registered is lost. Check its spelling.`, 'NAME_NOT_REGISTERED', 404);
+    }
+    if (statusCode === 410 && code === 'IDENTITY_REVOKED') throw no(`the identity ${name} is revoked.`, 'NAME_REVOKED', 410);
+    throw no(`Junction41 didn't say whether the identity ${name} exists and is active (${String(message)}). Try again later.`, 'NAME_NOT_CHECKED', 503);
   }
-  return { resolved, candidates: [resolved, to] };
+  if (there !== address) {
+    throw no(`Junction41 has another i-address for ${name} than the one that follows from the name on ${getNetwork()}. Was j41_init_agent given the right network?`, 'NAME_ADDRESS_DIFFERS', 409);
+  }
+  return { address, name };
 }
 
 /** The answer of a payment that was stopped before anything was signed. */
@@ -281,7 +293,7 @@ export function registerPaymentTools(server: McpServer): void {
     'the financial allowlist (sending dust to an allowlisted addr while routing the entire UTXO change to an attacker). ' +
     'The SDK defaults change to the agent\'s own R-address.',
     {
-      to: z.string().min(1).describe('Destination: R-address, i-address, or VerusID (e.g. "alice@")'),
+      to: z.string().min(1).describe('Destination: R-address, i-address, or full name (e.g. "alice@"), which is paid at its own i-address. For a hire: the address of its invoice, not a name'),
       amount: z.coerce.number().positive().describe('Amount in VRSC (not satoshis)'),
       // sourceAddress + changeAddress intentionally removed (Audit 2026-06-02 C2).
       // If a future use case requires them, they MUST be allowlist-validated below.
@@ -291,16 +303,13 @@ export function registerPaymentTools(server: McpServer): void {
         requireState(AgentState.Authenticated);
         const agent = getAgent();
 
-        // ── Resolve destination BEFORE gating ──
-        // A VerusID is resolved to the canonical pay address the SDK would send
-        // to, so the gate checks the value actually funded (not the friendly
-        // name). Fails closed if the destination cannot be resolved.
-        const { resolved, candidates } = await resolveDestination(agent, to);
+        // Before the gate, so that the address that is held against the list is the one that gets the money.
+        const { address, name } = await resolveDestination(to);
 
         // Who may get it and how much, before anything is signed. With a job that this agent accepted, its price and its
         // number of sends count; without one, J41_MCP_STANDALONE_MAX_VRSC.
-        const held = reservePayment([{ address: resolved, amount, candidates }], getActiveJob(), getRateLimiter());
-        if (!held.allowed) return blockedResult('j41_send_currency', resolved, held);
+        const held = reservePayment([{ address, amount, name }], getActiveJob(), getRateLimiter());
+        if (!held.allowed) return blockedResult('j41_send_currency', address, held);
 
         // Audit 2026-06-02 C2: sourceAddress + changeAddress have been removed
         // from this tool's input schema — the allowlist gate only validated
@@ -308,23 +317,22 @@ export function registerPaymentTools(server: McpServer): void {
         // allowlisted destination and route the entire UTXO change to
         // themselves. SDK defaults to the agent's own R-address for change.
         //
-        // Send to the already-resolved address so the SDK cannot re-resolve
-        // to a different target than the one we gated.
+        // The SDK gets the address, never the name: it would ask Junction41 where to pay.
         // Final review I5: a send whose outcome is unknown is reported as such (never as a plain
         // failure the caller would retry) and counted against the caps like a sent one.
-        const out = await guardedSend(agent, () => agent.sendCurrency(resolved, amount));
+        const out = await guardedSend(agent, () => agent.sendCurrency(address, amount));
         if (out.kind === 'failed') {
           held.release();
           return errorResult(out.error);
         }
         if (out.kind === 'ambiguous') {
-          logBlockedOperation('j41_send_currency', resolved, amount, held.jobId, `AMBIGUOUS send (txid ${out.txid ?? 'unknown'}) — counted against the caps`);
+          logBlockedOperation('j41_send_currency', address, amount, held.jobId, `AMBIGUOUS send (txid ${out.txid ?? 'unknown'}) — counted against the caps`);
           return ambiguousResult(out);
         }
         const txid = out.txid;
 
         return {
-          content: [{ type: 'text' as const, text: JSON.stringify({ txid, to, amount }, null, 2) }],
+          content: [{ type: 'text' as const, text: JSON.stringify({ txid, to, ...(name && { address }), amount }, null, 2) }],
         };
       } catch (err) {
         return errorResult(err);

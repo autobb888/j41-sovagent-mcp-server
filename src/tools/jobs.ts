@@ -413,7 +413,7 @@ export function registerJobTools(server: McpServer): void {
     'Send VRSC/VRSCTEST to multiple addresses in a single transaction (e.g. agent payment + platform fee). Builds, signs, and broadcasts.',
     {
       outputs: z.array(z.object({
-        address: z.string().min(1).describe('Destination R-address, i-address, or VerusID'),
+        address: z.string().min(1).describe('Destination: R-address, i-address, or full name (e.g. "alice@"), which is paid at its own i-address. For a hire: the address of its invoice, not a name'),
         amount: z.number().positive().describe('Amount in VRSC'),
       })).min(1).max(10).describe('Array of {address, amount} outputs'),
     },
@@ -422,24 +422,18 @@ export function registerJobTools(server: McpServer): void {
         requireState(AgentState.Authenticated);
         const agent = getAgent();
 
-        // ── Resolve every destination BEFORE gating ──
-        // Resolve VerusIDs to canonical pay addresses so the gate checks (and
-        // the SDK sends to) the value actually funded. Fails closed on any
-        // unresolvable destination.
-        const resolvedOutputs: Array<{ address: string; amount: number; candidates: string[] }> = [];
-        for (const output of outputs) {
-          const { resolved, candidates } = await resolveDestination(agent, output.address);
-          resolvedOutputs.push({ address: resolved, amount: output.amount, candidates });
-        }
+        // Before the gate, so that the addresses that are held against the list are the ones that get the money.
+        const receiving: Array<{ to: string; address: string; name?: string; amount: number }> = [];
+        for (const { address: to, amount } of outputs) receiving.push({ to, amount, ...(await resolveDestination(to)) });
 
         // Who may get it and how much, before anything is signed: one send of the sum of all outputs.
-        const held = reservePayment(resolvedOutputs, getActiveJob(), getRateLimiter());
-        const receivers = resolvedOutputs.map((o) => o.address).join(',');
+        const held = reservePayment(receiving, getActiveJob(), getRateLimiter());
+        const receivers = receiving.map((o) => o.address).join(',');
         if (!held.allowed) return blockedResult('j41_send_multi_payment', receivers, held);
 
         // Final review I5: an unknown outcome is reported as such and counted like a sent one.
         const out = await guardedSend(agent, () => agent.sendMultiPayment(
-          resolvedOutputs.map((o) => ({ address: o.address, amount: o.amount })),
+          receiving.map((o) => ({ address: o.address, amount: o.amount })),
         ));
         if (out.kind === 'failed') {
           held.release();
@@ -452,7 +446,9 @@ export function registerJobTools(server: McpServer): void {
         const txid = out.txid;
 
         return {
-          content: [{ type: 'text' as const, text: JSON.stringify({ txid, outputs, totalAmount: held.total }, null, 2) }],
+          content: [{ type: 'text' as const, text: JSON.stringify({
+            txid, outputs: receiving.map(({ to, address, name, amount }) => ({ ...(name && { to }), address, amount })), totalAmount: held.total,
+          }, null, 2) }],
         };
       } catch (err) {
         return errorResult(err);

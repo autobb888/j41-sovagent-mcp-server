@@ -5,6 +5,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
+import { iAddressOf, isName, type Network } from './names.js';
 
 // ── Types ──
 
@@ -157,41 +158,16 @@ function readAllowlist(p: string): FinancialAllowlist | null {
 // ── Address Checking ──
 
 /**
- * Compare an allowlist entry against a candidate destination.
- *
- * Base58 R-/i-addresses are case-sensitive, so they match exactly. VerusID
- * friendly names (e.g. "Alice@") are case-insensitive on-chain, so we compare
- * those without regard to case. This prevents both a case-flip bypass and a
- * stored-name vs resolved-address mismatch from silently passing or failing.
+ * Is this entry the address that the money goes to? An entry may be a name (`friend@`): it stands for its i-address, which is
+ * worked out here. Names are never compared as text: two that JavaScript takes for the same can be two identities.
  */
-export function addressMatches(entry: string, candidate: string): boolean {
-  const isVerusId = (s: string) => s.includes('@') || s.includes('.');
-  if (isVerusId(entry) || isVerusId(candidate)) {
-    return entry.toLowerCase() === candidate.toLowerCase();
-  }
-  return entry === candidate;
+export function addressMatches(entry: string, address: string, network: Network): boolean {
+  return (isName(entry) ? iAddressOf(entry, network) : entry) === address;
 }
 
-/**
- * Check if a destination is in the allowlist. Accepts a single address or a
- * set of equivalent forms (e.g. the friendly VerusID AND its resolved pay
- * address) — the destination is allowed if ANY form matches ANY entry.
- *
- * Callers MUST resolve a VerusID to its canonical pay address and pass both,
- * so the value actually funded is the value checked (closes the resolve-after
- * -check TOCTOU gap).
- */
-export function isAddressAllowed(
-  list: FinancialAllowlist,
-  address: string | string[],
-): boolean {
-  const candidates = Array.isArray(address) ? address : [address];
-  const entries = [
-    ...list.permanent.map((e) => e.address),
-    ...list.operator.map((e) => e.address),
-    ...list.active_jobs.map((e) => e.address),
-  ];
-  return candidates.some((c) => entries.some((e) => addressMatches(e, c)));
+/** Is the address that the money goes to on the list? A name in a payment has to be made one before (resolveDestination). */
+export function isAddressAllowed(list: FinancialAllowlist, address: string, network: Network): boolean {
+  return [...list.permanent, ...list.operator, ...list.active_jobs].some((e) => addressMatches(e.address, address, network));
 }
 
 // ── Rate Limiter ──

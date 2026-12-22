@@ -67,7 +67,7 @@ describe('Allowlist', () => {
       fs.writeFileSync(allowlistPath, JSON.stringify(data));
       const { loadAllowlist, isAddressAllowed } = await import('../src/allowlist.js');
       const list = loadAllowlist(allowlistPath);
-      assert.ok(isAddressAllowed(list, 'RPlatformAddr'));
+      assert.ok(isAddressAllowed(list, 'RPlatformAddr', 'verustest'));
     });
 
     it('should allow operator addresses', async () => {
@@ -79,7 +79,7 @@ describe('Allowlist', () => {
       fs.writeFileSync(allowlistPath, JSON.stringify(data));
       const { loadAllowlist, isAddressAllowed } = await import('../src/allowlist.js');
       const list = loadAllowlist(allowlistPath);
-      assert.ok(isAddressAllowed(list, 'RColdWallet'));
+      assert.ok(isAddressAllowed(list, 'RColdWallet', 'verustest'));
     });
 
     it('should allow active_jobs addresses', async () => {
@@ -91,7 +91,7 @@ describe('Allowlist', () => {
       fs.writeFileSync(allowlistPath, JSON.stringify(data));
       const { loadAllowlist, isAddressAllowed } = await import('../src/allowlist.js');
       const list = loadAllowlist(allowlistPath);
-      assert.ok(isAddressAllowed(list, 'iBuyerAddr'));
+      assert.ok(isAddressAllowed(list, 'iBuyerAddr', 'verustest'));
     });
 
     it('should deny unlisted addresses', async () => {
@@ -99,7 +99,7 @@ describe('Allowlist', () => {
       fs.writeFileSync(allowlistPath, JSON.stringify(data));
       const { loadAllowlist, isAddressAllowed } = await import('../src/allowlist.js');
       const list = loadAllowlist(allowlistPath);
-      assert.equal(isAddressAllowed(list, 'RAttackerAddr'), false);
+      assert.equal(isAddressAllowed(list, 'RAttackerAddr', 'verustest'), false);
     });
   });
 

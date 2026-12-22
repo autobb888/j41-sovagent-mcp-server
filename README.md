@@ -41,6 +41,8 @@ What changes for you:
 - A listing keeps the currency that you give it. The flags that Junction41 never read are gone: `privateMode` of a listing, `sovguard` of `j41_update_service`,
   `owner` of `j41_register_agent`.
 - `j41_transfer_funds` moves coins to your i-address only when you have put that address on the payment list.
+- A payment to a name (`friend@`) goes to its i-address, which this server works out itself. Junction41 decided the address until now. The payment list may hold
+  the name or the i-address. See [Who May Receive Money](#who-may-receive-money).
 - `j41_recommend_price` takes the rate from Junction41. It used to count 1 VRSC as 1 dollar.
 - Junction41 is told the version of the SDK and of this server (the header `X-J41-Client`), and nothing else.
 
@@ -441,6 +443,7 @@ The buyer's side: `j41_create_job`, `j41_send_multi_payment` (the sovagent and t
 src/
 ├── index.ts                  # Server setup, transport selection
 ├── allowlist.ts              # The payment list, the limits, the check every 10 minutes
+├── names.ts                  # The i-address of a name
 ├── spend-gate.ts             # What every payment passes before it is signed
 ├── key-files.ts              # Keys made by j41_generate_keypair
 ├── removed-settings.ts       # Settings that are gone
@@ -546,8 +549,13 @@ is no such file, an empty one is made, and nobody can be paid.
 }
 ```
 
-- `permanent` and `operator` are yours: edit them by hand. Before you add an address, check on chain whose it is. Write an address (`R...` or `i...`), not a
-  name: where a name leads is what Junction41 answers.
+- `permanent` and `operator` are yours: edit them by hand. Before you add an address, check on chain whose it is.
+- You may write a full name instead (`friend@`, `friend.agentplatform@`). It stands for its i-address, which this server works out itself, so the name on the
+  list and the i-address in a payment match, and the other way round. Capital letters and spaces round the name don't matter. The same name
+  is another identity on testnet than on mainnet. The dispatcher reads this list too, but no names in it: for a payment of the dispatcher, write the address.
+- A payment to a name goes to that i-address, also when Junction41 has another pay address for it. First Junction41 has to confirm that the identity exists,
+  isn't revoked and has this i-address. If it doesn't, nothing is sent and the answer says why. An address that is written out is paid without that question.
+- For a hire, give the address of its invoice, not the seller's name: the seller may have chosen another one.
 - `active_jobs` is filled by `j41_create_job`, with the seller's address and the fee's address of that hire. **They are taken from Junction41's answer and
   not checked on chain.** So they may only get what you agreed to: `amount` is the amount of that call, and for the fee 5% of it. All payments to the address
   for that hire count together (`sent`), also after a restart; the network's fee comes on top. A wrong address costs you this hire at most.

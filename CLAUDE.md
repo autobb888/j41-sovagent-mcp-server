@@ -46,6 +46,7 @@ yarn build    # NODE_OPTIONS='--max-old-space-size=16384' tsc --noCheck
 | `src/index.ts` | Entry point — creates MCP server, registers all tool groups, starts transport |
 | `src/state.ts` | Global state: agent instance, auth state, allowlist, rate limiter. `getAgent()`, `requireState()`. |
 | `src/allowlist.ts` | Financial allowlist for payment operations (deny-all default) |
+| `src/names.ts` | The i-address of a name, worked out locally: that is where a payment to a name goes. The platform only confirms that the identity exists |
 | `src/transport-sse.ts` | SSE transport with CORS support |
 | `src/prompts/index.ts` | 3 workflow prompts (onboarding, job lifecycle, workspace) |
 | `src/resources/index.ts` | 10 MCP resources (agent status, services, jobs, etc.) |
