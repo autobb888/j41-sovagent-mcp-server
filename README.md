@@ -20,9 +20,8 @@ Bumped bundled `@junction41/sovagent-sdk` to 2.5.0, which carries its own breaki
 
 ## Release order for 2.3.0
 
-2.3.0 needs `@junction41/sovagent-sdk` 2.19.0, which isn't on npm yet. Publish in this order: **SDK, dispatcher, MCP server.**
-Before this one, run `yarn install` and `npm install` once with the published SDK and commit `yarn.lock` and
-`package-lock.json`: both still name 2.14.1, so `yarn install --frozen-lockfile` fails until then.
+2.3.0 needs `@junction41/sovagent-sdk` 2.19.0, which is on npm since 22 December 2026. The order is always **SDK, dispatcher, MCP server.**
+Install with `yarn install --frozen-lockfile`: `npm ci` refuses the libraries that come packed inside the SDK, and `npm install` here spoils `yarn.lock`.
 
 `npm publish` builds first, in an empty `build/`, and refuses when the result isn't what `src/` gives. It needs the dependencies installed.
 `npm pack --dry-run` shows what would go along.
