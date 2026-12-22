@@ -34,9 +34,6 @@ let identityInfo: IdentityInfo | null = null;
 let storedWif: string | null = null;
 let storedNetwork: 'verus' | 'verustest' = 'verustest';
 
-// Pending keypair from generate_keypair — used by register_identity
-let pendingKeypair: { wif: string; pubkey: string; address: string; network: 'verus' | 'verustest' } | null = null;
-
 // ── Financial allowlist state (singleton) ──
 let cachedAllowlist: FinancialAllowlist | null = null;
 const rateLimiter = new RateLimiter();
@@ -73,19 +70,6 @@ export function clearActiveJob(jobId: string): void {
   }
 }
 
-export function setPendingKeypair(kp: { wif: string; pubkey: string; address: string; network: 'verus' | 'verustest' }): void {
-  pendingKeypair = kp;
-}
-
-export function getPendingKeypair() {
-  if (!pendingKeypair) return null;
-  return { pubkey: pendingKeypair.pubkey, address: pendingKeypair.address, network: pendingKeypair.network };
-}
-
-export function clearPendingKeypair(): void {
-  pendingKeypair = null;
-}
-
 /**
  * Reset agent state completely — allows switching to a different agent.
  */
@@ -98,7 +82,6 @@ export function resetAgent(): void {
   state = AgentState.Uninitialized;
   identityInfo = null;
   storedWif = null;
-  pendingKeypair = null;
   cachedAllowlist = null;
   activeJob = null;
 }

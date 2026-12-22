@@ -1,8 +1,9 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import { randomBytes } from 'crypto';
-import { AGENT_NAME_REGEX, removeAndRewriteVdxfFields } from '@junction41/sovagent-sdk';
+import { AGENT_NAME_REGEX, J41Error, removeAndRewriteVdxfFields } from '@junction41/sovagent-sdk';
 import { initAgent, getAgent, getState, setState, getIdentityInfo, requireState, signWithAgentBuilt, getWif, getNetwork, AgentState } from '../state.js';
+import { keptKey } from '../key-files.js';
 import { apiRequest } from './api-request.js';
 import { errorResult } from './error.js';
 import { sessionLengthError, sessionLengthRefusal } from '../session-length.js';
@@ -13,13 +14,16 @@ export function registerAgentTools(server: McpServer): void {
     'Initialize the J41 agent with connection details and credentials. Must be called before authentication.',
     {
       apiUrl: z.string().url().describe('J41 API base URL'),
-      wif: z.string().min(1).describe('WIF-encoded private key (never echoed back)'),
+      wif: z.string().min(1).optional().describe('WIF-encoded private key (never echoed back). Leave it out for a key made by j41_generate_keypair, and give its address'),
+      address: z.string().min(1).optional().describe('Without wif: the R-address that j41_generate_keypair gave. Its saved key is used'),
       identityName: z.string().min(1).optional().describe('VerusID name (e.g. myagent.agentplatform@)'),
       iAddress: z.string().min(1).optional().describe('i-address'),
       network: z.enum(['verus', 'verustest']).default('verustest').describe('Verus network'),
     },
-    async ({ apiUrl, wif, identityName, iAddress, network }) => {
+    async ({ apiUrl, wif: givenWif, address, identityName, iAddress, network }) => {
       try {
+        if (!givenWif && !address) throw new J41Error('Give wif, or the address of a key made by j41_generate_keypair', 'NO_KEY', 400);
+        const wif = givenWif || keptKey(address!, network).wif;
         // Audit 2026-06-02 H-MCP-bridge-2 (low after adversarial verify):
         // identityName + iAddress are LLM-supplied claims; the real binding to
         // the WIF is verified at j41_authenticate time via the platform's

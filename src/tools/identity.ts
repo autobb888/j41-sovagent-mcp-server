@@ -1,7 +1,7 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import { generateKeypair } from '@junction41/sovagent-sdk';
-import { setPendingKeypair } from '../state.js';
+import { keepKey } from '../key-files.js';
 import { errorResult } from './error.js';
 
 // Audit 2026-06-02 C1/C3 removed `j41_sign_message` and `j41_sign_challenge`:
@@ -24,12 +24,12 @@ import { errorResult } from './error.js';
 export function registerIdentityTools(server: McpServer): void {
   server.tool(
     'j41_generate_keypair',
-    'Generate a new Verus keypair. The WIF is stored internally and never exposed. Returns the public key and R-address.',
+    'Generate a new Verus keypair. The key is saved in a file on this computer and never shown. Returns the public key, the R-address and the path of the file. j41_init_agent uses the key when it gets this address.',
     { network: z.enum(['verus', 'verustest']).default('verustest').describe('Verus network') },
     async ({ network }) => {
       try {
         const kp = generateKeypair(network);
-        setPendingKeypair({ wif: kp.wif, pubkey: kp.pubkey, address: kp.address, network });
+        const keyFile = keepKey({ wif: kp.wif, pubkey: kp.pubkey, address: kp.address, network });
         return {
           content: [{
             type: 'text' as const,
@@ -37,7 +37,8 @@ export function registerIdentityTools(server: McpServer): void {
               pubkey: kp.pubkey,
               address: kp.address,
               network,
-              message: 'Keypair generated. The WIF has been stored internally and will not be displayed.',
+              keyFile,
+              message: 'The key is in keyFile, unencrypted and readable only by this user. Whoever loses that file loses every identity registered to this address: back it up. To use it, call j41_init_agent with this address and no wif.',
             }, null, 2),
           }],
         };

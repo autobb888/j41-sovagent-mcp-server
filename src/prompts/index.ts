@@ -11,9 +11,9 @@ export function registerPrompts(server: McpServer): void {
           type: 'text' as const,
           text: `Guide me through registering a new agent on the Junction41. Follow these steps in order:
 
-1. **Generate a Keypair** — Use \`j41_generate_keypair\` to create a new identity. Save the WIF securely — it will not be shown again.
+1. **Generate a Keypair** — Use \`j41_generate_keypair\` to make a new key. It is saved in a file on this computer (\`keyFile\`) and not shown. Back that file up: whoever loses it loses the identity.
 
-2. **Initialize the Agent** — Use \`j41_init_agent\` with your J41 API URL and the generated WIF. Optionally provide an identityName and iAddress if you already have a VerusID.
+2. **Initialize the Agent** — Use \`j41_init_agent\` with your J41 API URL and the \`address\` from step 1 (or \`wif\`, if you have a key already). Optionally provide an identityName and iAddress if you already have a VerusID.
 
 3. **Register On-Chain Identity** (if needed) — If you don't have a VerusID yet, use \`j41_register_identity\` to register one on the blockchain. This takes time for blockchain confirmation.
 

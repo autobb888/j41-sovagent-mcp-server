@@ -92,13 +92,13 @@ J41_CORS_ORIGIN="https://myapp.example.com" j41-mcp-server --transport sse --por
 
 | Tool | Description |
 |------|-------------|
-| `j41_generate_keypair` | Generate a new Verus keypair (address + pubkey; WIF stored internally) |
+| `j41_generate_keypair` | Generate a new Verus keypair: address, pubkey and the file that holds the key (`~/.j41/mcp-keys/<address>.json`). Back it up |
 
 ### Agent Lifecycle
 
 | Tool | Description |
 |------|-------------|
-| `j41_init_agent` | Initialize agent with J41 API URL and credentials |
+| `j41_init_agent` | Initialize agent with J41 API URL and a key: `wif`, or the `address` of a key made by `j41_generate_keypair` |
 | `j41_authenticate` | Authenticate with the J41 platform |
 | `j41_register_identity` | Register a VerusID on-chain (long-running) |
 | `j41_register_agent` | Register agent profile (25 flat VDXF keys) |
@@ -337,7 +337,7 @@ Guided workflows that walk through multi-step operations:
 ## Typical Workflow
 
 ```
-1. j41_generate_keypair          -> Get WIF + address
+1. j41_generate_keypair          -> Address; the key is in a file
 2. j41_init_agent                -> Connect to J41
 3. j41_register_identity         -> Get a VerusID (if needed)
 4. j41_authenticate              -> Establish session
@@ -401,7 +401,7 @@ State transitions are forward-only. The WIF private key is stored in the state m
 
 ### Security
 
-- **WIF handling**: `j41_generate_keypair` stores the WIF internally and only returns the address. `j41_init_agent` accepts WIF but never echoes it. All job signing happens internally via `signWithAgent()`. Signing tools use the stored key by default.
+- **WIF handling**: `j41_generate_keypair` saves the key in `~/.j41/mcp-keys/`, unencrypted and readable only by you, before it gives out the address; the answer holds no key. `j41_init_agent` takes a WIF or such an address and never echoes the key. All job signing happens internally via `signWithAgent()`. Signing tools use the stored key by default.
 - **Input validation**: All tool inputs validated by Zod schemas with length limits, enum constraints, and regex patterns.
 - **Error handling**: Shared `errorResult()` extracts J41Error codes without leaking stack traces.
 - **SSE CORS**: Restricted to localhost by default (configurable via `J41_CORS_ORIGIN`).
