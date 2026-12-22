@@ -20,5 +20,8 @@ jobs:
 
       - run: yarn install --frozen-lockfile
 
+      - name: Build, with the types checked
+        run: yarn build
+
       - name: Tests
         run: yarn test

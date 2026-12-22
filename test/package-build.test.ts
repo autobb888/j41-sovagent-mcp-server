@@ -47,6 +47,19 @@ describe('what is published is what src/ gives', () => {
   it('is what npm runs before it packs or publishes, after a build in an empty folder', () => {
     const { scripts } = JSON.parse(fs.readFileSync(path.join(repo, 'package.json'), 'utf8'));
     assert.match(scripts.prepack, /^npm run build && node scripts\/check-build\.mjs$/);
-    assert.match(scripts.build, /^node -e "fs\.rmSync\('build', .*\)" && .*tsc/);
+    assert.match(scripts.build, /^node -e "fs\.rmSync\('build', .*\)" && tsc$/, 'with the types checked, in the usual memory');
+  });
+
+  it('is made with the one version of the MCP framework that package.json and both lock files name', () => {
+    const read = (f: string) => fs.readFileSync(path.join(repo, f), 'utf8');
+    const name = '@modelcontextprotocol/sdk';
+    const version = JSON.parse(read('package.json')).dependencies[name];
+    assert.match(version, /^\d+\.\d+\.\d+$/);
+    const lock = JSON.parse(read('package-lock.json')).packages;
+    assert.deepEqual({
+      wanted: lock[''].dependencies[name], locked: lock[`node_modules/${name}`].version,
+      yarn: /^"@modelcontextprotocol\/sdk@([^"]+)":\n  version "([^"]+)"/m.exec(read('yarn.lock'))!.slice(1),
+      here: JSON.parse(read(`node_modules/${name}/package.json`)).version,
+    }, { wanted: version, locked: version, yarn: [version, version], here: version });
   });
 });

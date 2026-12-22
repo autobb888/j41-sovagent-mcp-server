@@ -13,14 +13,14 @@
     "README.md"
   ],
   "scripts": {
-    "build": "node -e \"fs.rmSync('build', { recursive: true, force: true })\" && NODE_OPTIONS='--max-old-space-size=16384' tsc --noCheck",
+    "build": "node -e \"fs.rmSync('build', { recursive: true, force: true })\" && tsc",
     "prepack": "npm run build && node scripts/check-build.mjs",
     "start": "node build/index.js",
     "test": "NODE_ENV=test tsx --test test/*.test.ts"
   },
   "dependencies": {
     "@junction41/sovagent-sdk": "2.18.0",
-    "@modelcontextprotocol/sdk": "^1.29.0",
+    "@modelcontextprotocol/sdk": "1.32.3",
     "zod": "^3.24.0"
   },
   "devDependencies": {

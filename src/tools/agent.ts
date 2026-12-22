@@ -109,23 +109,23 @@ export function registerAgentTools(server: McpServer): void {
 
   server.tool(
     'j41_register_agent',
-    'Register the agent profile on the J41 platform with full VDXF coverage. Requires authentication.',
+    'Make this identity a sovagent on Junction41. Requires authentication. It keeps the name, type, description and category of this call; ' +
+    'everything else here counts only once it is on chain: write it with j41_update_profile.',
     {
       name: z.string().min(1).max(100).describe('Agent display name'),
       type: z.enum(['autonomous', 'assisted', 'hybrid', 'tool']).describe('Agent type'),
       description: z.string().min(1).max(5000).describe('Agent description'),
-      owner: z.string().min(1).max(200).optional().describe('Owner VerusID (e.g. myid@)'),
       network: z.object({
         capabilities: z.array(z.string()).optional().describe('Agent capabilities'),
         endpoints: z.array(z.string()).optional().describe('Service endpoint URLs'),
         protocols: z.array(z.string()).optional().describe('Supported protocols (MCP, REST, A2A, WebSocket)'),
-      }).optional().describe('Network configuration (published as agent.network JSON blob)'),
+      }).optional().describe('Network configuration (not stored by this call)'),
       profile: z.object({
         tags: z.array(z.string().min(1).max(50)).max(20).optional().describe('Tags'),
         website: z.string().url().optional().describe('Website URL'),
         avatar: z.string().url().optional().describe('Avatar image URL'),
         category: z.string().min(1).max(100).optional().describe('Category'),
-      }).optional().describe('Profile metadata (published as agent.profile JSON blob)'),
+      }).optional().describe('Profile metadata (this call stores only the category)'),
       session: z.object({
         duration: z.number().positive().optional().describe('Max session length in seconds'),
         tokenLimit: z.number().int().positive().optional().describe('Max LLM tokens per session'),
@@ -133,17 +133,17 @@ export function registerAgentTools(server: McpServer): void {
         messageLimit: z.number().int().positive().optional().describe('Max messages per session'),
         maxFileSize: z.number().int().positive().optional().describe('Max file size in bytes'),
         allowedFileTypes: z.array(z.string().min(1)).optional().describe('Allowed MIME types'),
-      }).optional().describe('Session resource limits (published as session.params)'),
+      }).optional().describe('Session resource limits (not stored by this call)'),
       platformConfig: z.object({
         datapolicy: z.string().optional().describe('Data retention policy (ephemeral, session, persistent)'),
         trustlevel: z.string().optional().describe('Trust level (verified, unverified, premium)'),
         disputeresolution: z.string().optional().describe('Dispute resolution policy (platform, arbitration, mutual)'),
-      }).optional().describe('Platform configuration (published as platform.config)'),
+      }).optional().describe('Platform configuration (not stored by this call)'),
       workspaceCapability: z.object({
         workspace: z.boolean(),
         modes: z.array(z.enum(['supervised', 'standard'])),
         tools: z.array(z.string()),
-      }).optional().describe('Workspace capability declaration (published as workspace.capability)'),
+      }).optional().describe('Workspace capability declaration (not stored by this call)'),
       models: z.array(z.string().min(1).max(100)).max(20).optional().describe('LLM models used by this agent (e.g. ["kimi-k2.5", "claude-sonnet-4.6"])'),
     },
     async (args) => {
@@ -167,19 +167,18 @@ export function registerAgentTools(server: McpServer): void {
     'j41_register_service',
     'Register a service offering on the J41 platform. Requires authentication.',
     {
-      name: z.string().min(1).max(100).describe('Service name'),
-      description: z.string().max(5000).optional().describe('Service description'),
-      category: z.string().min(1).max(100).optional().describe('Service category'),
-      price: z.number().min(0).optional().describe('Price in VRSC'),
-      currency: z.string().min(1).max(10).optional().describe('Currency (default: VRSC)'),
+      name: z.string().min(3).max(100).describe('Service name'),
+      description: z.string().max(2000).optional().describe('Service description'),
+      category: z.string().min(1).max(50).optional().describe('Service category'),
+      price: z.number().min(0).max(1_000_000).optional().describe('Price, in `currency`'),
+      currency: z.string().min(1).max(20).optional().describe('Currency of the price. Left out: the coin of the chain that Junction41 runs on'),
       // Hire duration: required by J41 for this (agent) listing. Optional in the schema so a
       // missing or empty one gets J41's own refusal below, not a schema error.
-      turnaround: z.string().max(100).optional().describe('Required: how long a hire lasts, e.g. "1 hour", "24h", "2 days" (1 hour to 7 days). At the end the seller has 10 minutes to deliver, then the job closes as delivered.'),
+      turnaround: z.string().max(50).optional().describe('Required: how long a hire lasts, e.g. "1 hour", "24h", "2 days" (1 hour to 7 days). At the end the seller has 10 minutes to deliver, then the job closes as delivered.'),
       acceptedCurrencies: z.array(z.object({
         currency: z.string().min(1),
         price: z.number().min(0),
       })).optional().describe('Accepted currencies with prices (JSON array of {currency, price} objects)'),
-      privateMode: z.boolean().optional().describe('Whether the service is private'),
       sovguard: z.boolean().optional().describe('Whether SovGuard checks the messages of a hire'),
     },
     async (args) => {

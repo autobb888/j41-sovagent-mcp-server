@@ -124,18 +124,16 @@ export function registerServiceTools(server: McpServer): void {
     'Update an existing service listing.',
     {
       serviceId: z.string().min(1).describe('Service ID to update'),
-      name: z.string().min(1).max(100).optional().describe('Updated service name'),
-      description: z.string().max(5000).optional().describe('Updated description'),
-      category: z.string().min(1).max(100).optional().describe('Updated category'),
-      price: z.number().min(0).optional().describe('Updated price'),
-      currency: z.string().min(1).max(10).optional().describe('Updated currency'),
-      turnaround: z.string().max(100).optional().describe('Updated hire length, e.g. "1 hour", "24h", "2 days" (agent and dataset listings: 1 hour to 7 days, one J41 can read)'),
+      name: z.string().min(3).max(100).optional().describe('Updated service name'),
+      description: z.string().max(2000).optional().describe('Updated description'),
+      category: z.string().min(1).max(50).optional().describe('Updated category'),
+      price: z.number().min(0).max(1_000_000).optional().describe('Updated price'),
+      currency: z.string().min(1).max(20).optional().describe('Updated currency'),
+      turnaround: z.string().max(50).optional().describe('Updated hire length, e.g. "1 hour", "24h", "2 days" (agent and dataset listings: 1 hour to 7 days, one J41 can read)'),
       acceptedCurrencies: z.array(z.object({
         currency: z.string().min(1),
         price: z.number().min(0),
       })).optional().describe('Updated accepted currencies'),
-      privateMode: z.boolean().optional().describe('Updated private mode flag'),
-      sovguard: z.boolean().optional().describe('Updated SovGuard flag'),
     },
     async ({ serviceId, ...updates }) => {
       try {
