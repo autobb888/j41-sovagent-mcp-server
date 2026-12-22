@@ -1,13 +1,15 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
+import { J41Error } from '@junction41/sovagent-sdk';
 import { getAgent, requireState, AgentState } from '../state.js';
 import { apiRequest } from './api-request.js';
 import { errorResult } from './error.js';
+import { agreedPrice, withRaisedHire } from './agreed-price.js';
 
 export function registerExtensionTools(server: McpServer): void {
   server.tool(
     'j41_request_extension',
-    'Request a payment extension for a job (additional funds for expanded scope).',
+    'Request a payment extension for a job (additional funds for expanded scope). As the buyer you agree to its amount with this call: once the seller has approved it, the hire\'s addresses may be paid that much more, and the fee on it.',
     {
       jobId: z.string().min(1).describe('Job ID'),
       amount: z.number().positive().describe('Extension amount in VRSC'),
@@ -17,7 +19,7 @@ export function registerExtensionTools(server: McpServer): void {
       try {
         requireState(AgentState.Authenticated);
         const agent = getAgent();
-        const result = await agent.client.requestExtension(jobId, amount, reason);
+        const result = await withRaisedHire(jobId, null, amount, () => agent.client.requestExtension(jobId, amount, reason));
         return {
           content: [{ type: 'text' as const, text: JSON.stringify(result, null, 2) }],
         };
@@ -29,16 +31,21 @@ export function registerExtensionTools(server: McpServer): void {
 
   server.tool(
     'j41_approve_extension',
-    'Approve a payment extension request.',
+    'Approve a payment extension request. You name its amount, and when Junction41 has another one, nothing is approved. ' +
+    'As the buyer you then pay it (see j41_pay_extension): the hire\'s addresses may be paid that much more, and the fee on it.',
     {
       jobId: z.string().min(1).describe('Job ID'),
       extensionId: z.string().min(1).describe('Extension ID to approve'),
+      amount: z.number().min(0).optional().describe('The amount you agree to, as j41_list_extensions shows it. Required unless the extension is free'),
     },
-    async ({ jobId, extensionId }) => {
+    async ({ jobId, extensionId, amount }) => {
       try {
         requireState(AgentState.Authenticated);
         const agent = getAgent();
-        const result = await agent.client.approveExtension(jobId, extensionId);
+        const extension = (await agent.client.getExtensions(jobId)).find((e) => e.id === extensionId);
+        if (!extension) throw new J41Error(`Nothing was approved: job ${jobId} has no extension ${extensionId}.`, 'NOT_FOUND', 404);
+        const price = agreedPrice('this extension', 'amount', extension.amount, amount);
+        const result = await withRaisedHire(jobId, `extension-${extensionId}`, price, () => agent.client.approveExtension(jobId, extensionId));
         return {
           content: [{ type: 'text' as const, text: JSON.stringify(result) }],
         };

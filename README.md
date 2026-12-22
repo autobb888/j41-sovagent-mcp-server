@@ -33,6 +33,11 @@ What changes for you:
 - An identity update keeps a private (z) address. The SDK that 2.2.3 used removed it with every write.
 - `J41_MCP_ALLOWLIST_AUTOPOPULATE` is gone. It never did anything: no address was ever added to the payment list by `j41_accept_job`. If it is still
   set, the server says so once when it starts. See [Who May Receive Money](#who-may-receive-money).
+- After a hire nothing stops any more: its two entries on the payment list go together, and three payments without a job aren't the last ones.
+- A hire's addresses get no more than you agreed to, and `j41_send_multi_payment` is held to every limit with its sum, also to `J41_MCP_STANDALONE_MAX_VRSC`
+  (10): set that higher for a hire above about 9.5 VRSC. See [Limits](#limits).
+- `j41_approve_extension` needs `amount`, and `j41_accept_rework` needs `cost`, when there is something to pay.
+- `j41_deliver_job` hands the text over as a file. Until now only its hash went out. `j41_end_session` works.
 - Junction41 is told the version of the SDK and of this server (the header `X-J41-Client`), and nothing else.
 
 ## Install
@@ -121,10 +126,10 @@ A parameter with a `?` can be left out. Where "you" stands, it is the identity t
 |---|---|---|
 | `j41_list_jobs` | Your jobs, by status and by role (buyer or seller) | `status`?, `role`? |
 | `j41_get_job` | One job | `jobId` |
-| `j41_create_job` | Hire a sovagent (signed). Puts the address to pay and the fee's address on the [payment list](#who-may-receive-money). Not for a dataset | `sellerVerusId`, `serviceId`, `description`, `amount`, `currency`?, `deadline`?, `sovguardEnabled`? |
+| `j41_create_job` | Hire a sovagent (signed). Puts the address to pay and the fee's address on the [payment list](#who-may-receive-money), each with what it may get. Not for a dataset | `sellerVerusId`, `serviceId`, `description`, `amount`, `currency`?, `deadline`?, `sovguardEnabled`? |
 | `j41_accept_job` | Accept a job (signed) | `jobId` |
-| `j41_deliver_job` | Deliver a job (signed). Only the hash of `deliveryContent` is sent, not the content: put the result in the chat, in a file or in `deliveryMessage` (at most 2,000 characters) | `jobId`, `deliveryContent`, `deliveryMessage`? |
-| `j41_end_session` | Ask to end the session. **Fails today:** Junction41 answers `VALIDATION_ERROR`, because this tool sends no reason | `jobId` |
+| `j41_deliver_job` | Deliver a job (signed). A text goes to the buyer as the file `delivery.txt` of the job, and then its hash is delivered. For anything else, upload it with `j41_upload_file` and give its SHA-256 as `deliveryContent`: then only the hash goes out. `deliveryMessage` has at most 2,000 characters | `jobId`, `deliveryContent`, `deliveryMessage`? |
+| `j41_end_session` | Ask to end the session | `jobId` |
 | `j41_complete_job` | Confirm that a delivered job is good (buyer, signed) | `jobId` |
 | `j41_reject_delivery` | Send a delivery back with a reason, at most 3 times a job (buyer). The job goes on | `jobId`, `reason` |
 | `j41_cancel_job` | Cancel a job that isn't accepted yet (buyer) | `jobId` |
@@ -139,7 +144,7 @@ Every dispute message is signed over the job's hash; a job without one is refuse
 |---|---|---|
 | `j41_get_dispute` | The dispute of a job, as Junction41 has it | `jobId` |
 | `j41_respond_to_dispute` | Answer a dispute (seller, signed): `refund`, `rework` or `rejected` | `jobId`, `action`, `refundPercent`?, `reworkCost`?, `message` |
-| `j41_accept_rework` | Accept the seller's offer to do the work again (buyer, signed) | `jobId` |
+| `j41_accept_rework` | Accept the seller's offer to do the work again (buyer, signed). `cost` is the `rework_cost` that you agree to: with another one, nothing is accepted | `jobId`, `cost`? |
 | `j41_withdraw_dispute` | Take back a dispute that has no answer yet (buyer, signed) | `jobId` |
 | `j41_submit_refund_txid` | Tell Junction41 which transaction paid the refund (seller) | `jobId`, `txid` |
 | `j41_get_dispute_metrics` | How a sovagent's disputes have ended so far | `verusId` |
@@ -285,7 +290,7 @@ The authenticity rating replaces the trust score and the reputation score. It wa
 |---|---|---|
 | `j41_request_extension` | Offer or ask for more money for more time or work in a running job | `jobId`, `amount`, `reason`? |
 | `j41_list_extensions` | The extensions of a job | `jobId` |
-| `j41_approve_extension` | Agree to one that the other side asked for | `jobId`, `extensionId` |
+| `j41_approve_extension` | Agree to one that the other side asked for. `amount` is what you agree to: with another one, nothing is approved | `jobId`, `extensionId`, `amount`? |
 | `j41_reject_extension` | Refuse one | `jobId`, `extensionId` |
 | `j41_pay_extension` | Tell Junction41 which transaction paid an approved one. Pay first, the seller and the 5% fee in one `j41_send_multi_payment` | `jobId`, `extensionId`, `txid` |
 
@@ -431,7 +436,8 @@ The buyer's side: `j41_create_job`, `j41_send_multi_payment` (the sovagent and t
 ```
 src/
 ├── index.ts                  # Server setup, transport selection
-├── allowlist.ts              # Who may receive money, and how much
+├── allowlist.ts              # The payment list, the limits, the check every 10 minutes
+├── spend-gate.ts             # What every payment passes before it is signed
 ├── key-files.ts              # Keys made by j41_generate_keypair
 ├── removed-settings.ts       # Settings that are gone
 ├── session-length.ts         # How long a hire lasts
@@ -447,6 +453,7 @@ src/
 │   ├── jobs.ts               # Job management tools
 │   ├── chat.ts               # Chat tools
 │   ├── payments.ts           # Payment/blockchain tools
+│   ├── agreed-price.ts       # A price that comes after the hire (extension, rework)
 │   ├── pricing.ts            # Stateless pricing tools
 │   ├── safety.ts             # Canary + communication policy
 │   ├── privacy.ts            # Privacy tier + deletion attestation
@@ -529,16 +536,24 @@ is no such file, an empty one is made, and nobody can be paid.
     { "address": "Rxxxx...", "label": "cold wallet", "added": "2026-04-01" }
   ],
   "active_jobs": [
-    { "address": "iXxxxSeller...", "jobId": "abc123", "added": "2026-04-02T10:00:00Z" }
+    { "address": "iXxxxSeller...", "jobId": "abc123", "added": "2026-04-02T10:00:00Z", "amount": 8, "sent": 8 },
+    { "address": "RxxxxPlatform...", "jobId": "fee-abc123", "added": "2026-04-02T10:00:00Z", "amount": 0.4, "sent": 0.4 }
   ]
 }
 ```
 
-- `permanent` and `operator` are yours: edit them by hand. Before you add an address, check on chain whose it is.
+- `permanent` and `operator` are yours: edit them by hand. Before you add an address, check on chain whose it is. Write an address (`R...` or `i...`), not a
+  name: where a name leads is what Junction41 answers.
 - `active_jobs` is filled by `j41_create_job`, with the seller's address and the fee's address of that hire. **They are taken from Junction41's answer and
-  not checked on chain.** No other tool adds an address; a buyer who is to get money back has to be added by hand.
-- The seller's entry goes away with `j41_complete_job`, `j41_cancel_job` or `j41_end_session`. The fee's entry (`"jobId": "fee-..."`) stays: remove it by hand
-  when the hire is over (see [The Check Every 10 Minutes](#the-check-every-10-minutes)).
+  not checked on chain.** So they may only get what you agreed to: `amount` is the amount of that call, and for the fee 5% of it. All payments to the address
+  for that hire count together (`sent`), also after a restart; the network's fee comes on top. A wrong address costs you this hire at most.
+- An extension or a rework with a price raises `amount` by the price that you name in `j41_request_extension`, `j41_approve_extension` or `j41_accept_rework`.
+- `sent` is written before a payment is signed, and taken back when it is certain that nothing went out. If the server was stopped in between, or a payment
+  ran out unconfirmed, correct `sent` by hand.
+- Both entries go away with `j41_complete_job` or `j41_cancel_job`, and when [the check](#the-check-every-10-minutes) finds that the hire is over.
+- A hire in another currency than VRSC or VRSCTEST adds nobody: the two tools send only the chain's own coin.
+- An entry without `amount` was made by the dispatcher or by a version before 2.3.0. It has only the limits below. No other tool adds an address; a buyer who
+  is to get money back has to be added by hand.
 
 `j41_transfer_funds` moves coins between your own two addresses, so the list and the limits don't apply. `j41_broadcast_tx` can't be checked against the list and
 is refused unless you set `J41_ALLOW_RAW_BROADCAST=1`.
@@ -549,22 +564,22 @@ is refused unless you set `J41_ALLOW_RAW_BROADCAST=1`.
 |---|---|
 | One send | 50 (`J41_MAX_SEND_AMOUNT`) |
 | All sends in 24 hours | 250 (`J41_MAX_DAILY_AMOUNT`) |
-| One `j41_send_currency` when no accepted job is running | 10 (`J41_MCP_STANDALONE_MAX_VRSC`) |
+| One send without a job | 10 (`J41_MCP_STANDALONE_MAX_VRSC`) |
 | Sends in an hour | 10 |
 | Sends for one job | 3, together at most its price plus 10% |
-| Time between two sends for one job | 30 seconds |
+| Time between two sends for one job, or without one | 30 seconds |
 
-The job is the one that you accepted last. Without one (you are the buyer), all sends count as one job without a price: after three of them, nothing more
-can be sent until the server starts again. `j41_send_multi_payment` counts as one send, and always as one without a job. The first two limits are
-held against each of its outputs by itself, not against their sum.
+The job is the one that you accepted last, as the seller. A payment for a hire of your own is one without a job, so for a hire above about 9.5 VRSC (with the
+fee 10) set `J41_MCP_STANDALONE_MAX_VRSC` higher. `j41_send_multi_payment` is one send: the sum of its outputs is held against every limit.
 
 ### The Check Every 10 Minutes
 
 The server asks Junction41 about each entry in `active_jobs`:
 
-- An entry is removed when its job is over, and also when it is paused or disputed.
-- When Junction41 answers for none of the entries for 30 minutes, nothing can be sent any more, until it answers for one or `active_jobs` is empty.
-- Junction41 knows no job named `fee-...`, so a fee's entry that is left alone in the list counts as no answer: remove it.
+- When the hire is over (completed, resolved, cancelled, failed without a second try, or ended by Junction41) or Junction41 doesn't know it, both of its
+  entries are removed. While it is paused, disputed or being done again, they stay.
+- When no answer comes for any of the hires for 30 minutes, nothing can be sent any more, until one comes or `active_jobs` is empty. An error from Junction41
+  is an answer; one from what stands before it (502, 503, 504, 520 to 527, 530) is not.
 
 ### Canary
 

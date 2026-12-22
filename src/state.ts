@@ -6,7 +6,7 @@ import {
   J41Error,
 } from '@junction41/sovagent-sdk';
 import { assertNotProtocolMessage } from './security/protocol-guard.js';
-import { RateLimiter, loadAllowlist, getAllowlistPath, type FinancialAllowlist } from './allowlist.js';
+import { RateLimiter } from './allowlist.js';
 import { disconnectAllWorkspaces } from './tools/workspace.js';
 import { APP } from './version.js';
 
@@ -34,8 +34,6 @@ let identityInfo: IdentityInfo | null = null;
 let storedWif: string | null = null;
 let storedNetwork: 'verus' | 'verustest' = 'verustest';
 
-// ── Financial allowlist state (singleton) ──
-let cachedAllowlist: FinancialAllowlist | null = null;
 const rateLimiter = new RateLimiter();
 
 // ── Active job context ──
@@ -82,7 +80,6 @@ export function resetAgent(): void {
   state = AgentState.Uninitialized;
   identityInfo = null;
   storedWif = null;
-  cachedAllowlist = null;
   activeJob = null;
 }
 
@@ -215,24 +212,6 @@ export function getWif(): string {
     throw new J41Error('No WIF available — call j41_init_agent first', 'NO_WIF', 400);
   }
   return storedWif;
-}
-
-// ── Allowlist accessors ──
-
-/**
- * Get the financial allowlist. Always reads from disk to pick up
- * external edits (operator adding addresses, dispatcher lifecycle).
- */
-export function getAllowlist(): FinancialAllowlist {
-  cachedAllowlist = loadAllowlist();
-  return cachedAllowlist;
-}
-
-/**
- * Force reload the allowlist from disk (after add/remove operations).
- */
-export function reloadAllowlist(): void {
-  cachedAllowlist = loadAllowlist();
 }
 
 /**

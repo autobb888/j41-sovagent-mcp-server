@@ -1,20 +1,25 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import { checkForCanaryLeak, J41Error } from '@junction41/sovagent-sdk';
-import { getAgent, requireState, signWithAgentBuilt, AgentState, getAllowlist, getRateLimiter, reloadAllowlist, setActiveJob, clearActiveJob } from '../state.js';
+import { getAgent, requireState, signWithAgentBuilt, AgentState, getRateLimiter, getActiveJob, setActiveJob, clearActiveJob } from '../state.js';
 import { apiRequest } from './api-request.js';
 import { errorResult } from './error.js';
-import { checkFinancialOp, logBlockedOperation, addActiveJobAddress, removeActiveJobAddress, getAllowlistPath } from '../allowlist.js';
+import { logBlockedOperation, addHire, removeHire } from '../allowlist.js';
+import { reservePayment } from '../spend-gate.js';
 import { getCanaryToken } from './safety.js';
-import { resolveDestination } from './payments.js';
+import { resolveDestination, blockedResult } from './payments.js';
 import { guardedSend, ambiguousResult } from './money-guard.js';
 
 const JOB_STATUS = z.enum([
   'requested', 'accepted', 'in_progress', 'delivered',
   'completed', 'disputed', 'rework', 'resolved', 'resolved_rejected', 'cancelled',
+  'paused', 'defaulted', 'attach_failed', 'failed',
 ]).optional().describe('Filter by job status');
 
 const MAX_CONTENT_LENGTH = 100_000;
+
+/** What the payment tools send: the chain's own coin. */
+const NATIVE = ['VRSC', 'VRSCTEST'];
 
 export function registerJobTools(server: McpServer): void {
   server.tool(
@@ -95,11 +100,13 @@ export function registerJobTools(server: McpServer): void {
 
   server.tool(
     'j41_deliver_job',
-    'Deliver work for a job. The delivery content is hashed and signed internally.',
+    'Deliver work for a job. The content goes to the buyer as a file of the job (delivery.txt), and then its SHA-256 is signed and the job is delivered; ' +
+    'if the file isn\'t taken, nothing is delivered. For anything but text, upload it first with j41_upload_file and give the SHA-256 of the file here: ' +
+    'then only the hash goes out with this call.',
     {
       jobId: z.string().min(1).describe('Job ID'),
-      deliveryContent: z.string().min(1).max(MAX_CONTENT_LENGTH).describe('Delivery content or hash'),
-      deliveryMessage: z.string().max(MAX_CONTENT_LENGTH).optional().describe('Message to include with delivery'),
+      deliveryContent: z.string().min(1).max(MAX_CONTENT_LENGTH).describe('The work itself as text, or the SHA-256 (64 hex characters) of a file of the job'),
+      deliveryMessage: z.string().max(2000).optional().describe('Message to include with delivery, at most 2,000 characters'),
     },
     async ({ jobId, deliveryContent, deliveryMessage }) => {
       try {
@@ -115,14 +122,26 @@ export function registerJobTools(server: McpServer): void {
 
         // Fetch job details to build proper signing message
         const jobDetails = await agent.client.getJob(jobId);
-        const timestamp = Math.floor(Date.now() / 1000);
+
+        // The buyer gets the content first: a delivery holds only its hash.
+        const isHash = /^[0-9a-f]{64}$/i.test(deliveryContent.trim());
         const { createHash } = await import('crypto');
-        const deliveryHash = createHash('sha256').update(deliveryContent).digest('hex');
+        const deliveryHash = isHash ? deliveryContent.trim().toLowerCase() : createHash('sha256').update(deliveryContent).digest('hex');
+        const file = (await agent.listFiles(jobId)).data.find((f) => f.checksum === deliveryHash)
+          ?? (isHash ? null : await agent.uploadFileData(jobId, deliveryContent, 'delivery.txt', 'text/plain'));
+        const content = file
+          ? { sentAs: 'file', fileId: file.id, filename: file.filename, sha256: deliveryHash }
+          : {
+            sentAs: 'nothing', sha256: deliveryHash,
+            next: 'Only this hash went out, and no file of the job has it. Send the buyer the content itself: j41_upload_file, or j41_send_message for a short text.',
+          };
+
+        const timestamp = Math.floor(Date.now() / 1000);
         const message = `J41-DELIVER|Job:${jobDetails.jobHash}|Delivery:${deliveryHash}|Ts:${timestamp}|I have delivered the work for this job.`;
         const signature = signWithAgentBuilt(message);
         const job = await agent.client.deliverJob(jobId, deliveryHash, signature, timestamp, deliveryMessage);
         return {
-          content: [{ type: 'text' as const, text: JSON.stringify(job, null, 2) }],
+          content: [{ type: 'text' as const, text: JSON.stringify({ ...job, content }, null, 2) }],
         };
       } catch (err) {
         return errorResult(err);
@@ -149,11 +168,9 @@ export function registerJobTools(server: McpServer): void {
         // ── Active-job context: clear ──
         clearActiveJob(jobId);
 
-        // ── Allowlist lifecycle: remove buyer address + clear rate limit state ──
-        removeActiveJobAddress(getAllowlistPath(), jobId);
+        // The hire is over: its entries go, and what was sent for the job is forgotten.
+        removeHire(undefined, jobId);
         getRateLimiter().clearJob(jobId);
-        reloadAllowlist();
-        console.error(`[allowlist] Removed buyer address for completed job ${jobId}`);
 
         return {
           content: [{ type: 'text' as const, text: JSON.stringify(job, null, 2) }],
@@ -177,11 +194,9 @@ export function registerJobTools(server: McpServer): void {
         // ── Active-job context: clear ──
         clearActiveJob(jobId);
 
-        // ── Allowlist lifecycle: remove buyer address + clear rate limit state ──
-        removeActiveJobAddress(getAllowlistPath(), jobId);
+        // The hire is over: its entries go, and what was sent for the job is forgotten.
+        removeHire(undefined, jobId);
         getRateLimiter().clearJob(jobId);
-        reloadAllowlist();
-        console.error(`[allowlist] Removed buyer address for cancelled job ${jobId}`);
 
         return {
           content: [{ type: 'text' as const, text: JSON.stringify(job, null, 2) }],
@@ -221,30 +236,18 @@ export function registerJobTools(server: McpServer): void {
           deadline,
           sovguardEnabled,
         });
-        const jobResult = result as any;
 
-        // ── Allowlist lifecycle: add seller payment address + platform fee ──
-        // SECURITY: only ever allowlist addresses returned by the trusted
-        // platform API for this job. The agent-supplied `sellerVerusId` is
-        // NEVER added here — doing so would let a prompt-injected agent
-        // self-authorize an arbitrary payout destination and drain the wallet.
-        // If payment legitimately routes to the seller's identity, the platform
-        // returns that address in `payment.address`.
-        const jobData = jobResult?.data || jobResult;
-        const sellerPayAddr = jobData?.payment?.address;
-        const platformFeeAddr = jobData?.payment?.platformFeeAddress;
-        if (sellerPayAddr) {
-          addActiveJobAddress(getAllowlistPath(), jobData.id || 'unknown', sellerPayAddr);
-        }
-        if (platformFeeAddr) {
-          addActiveJobAddress(getAllowlistPath(), `fee-${jobData.id || 'unknown'}`, platformFeeAddr);
-        }
-        reloadAllowlist();
-        if (sellerPayAddr) {
-          console.error(`[allowlist] Added platform-confirmed seller address ${sellerPayAddr} for job ${jobData.id}`);
-        } else {
-          console.error(`[allowlist] No platform pay address returned for job ${jobData.id} — nothing allowlisted (sends will be blocked until an address is confirmed)`);
-        }
+        // Who may be paid for this hire, and how much. SECURITY: only the addresses in Junction41's answer for this job,
+        // never `sellerVerusId`: a prompt-injected agent could name any payee there. That the address is right is a matter
+        // of trust; what it may get is not: it is the amount of this call. The payment tools send only the chain's own coin,
+        // so for a hire in another currency nobody is added.
+        const job = ((result as any)?.data ?? result) as { id?: string; payment?: { address?: string; platformFeeAddress?: string } };
+        const payable = NATIVE.includes(currency.toUpperCase());
+        const added = payable && job?.id && job.payment?.address
+          && addHire(undefined, job.id, { seller: job.payment.address, fee: job.payment.platformFeeAddress, amount });
+        console.error(added
+          ? `[allowlist] Job ${job.id}: ${job.payment!.address} may get ${amount} ${currency}, and the platform the fee`
+          : `[allowlist] Job ${job?.id}: nobody was added (${payable ? 'no payment address in the answer, or the list can\'t be written' : `it is paid in ${currency}`}), so these tools can't pay it`);
 
         return {
           content: [{ type: 'text' as const, text: JSON.stringify(result, null, 2) }],
@@ -267,16 +270,11 @@ export function registerJobTools(server: McpServer): void {
         const result = await apiRequest<{ data: unknown }>(
           'POST',
           `/v1/jobs/${encodeURIComponent(jobId)}/end-session`,
+          {}, // without a body Junction41 answers 400
         );
 
-        // ── Active-job context: clear ──
+        // The hire isn't over yet: a rework with a price may still have to be paid, so its entries stay.
         clearActiveJob(jobId);
-
-        // ── Allowlist lifecycle: remove buyer address + clear rate limit state ──
-        removeActiveJobAddress(getAllowlistPath(), jobId);
-        getRateLimiter().clearJob(jobId);
-        reloadAllowlist();
-        console.error(`[allowlist] Removed buyer address for ended session ${jobId}`);
 
         return {
           content: [{ type: 'text' as const, text: JSON.stringify(result, null, 2) }],
@@ -434,45 +432,27 @@ export function registerJobTools(server: McpServer): void {
           resolvedOutputs.push({ address: resolved, amount: output.amount, candidates });
         }
 
-        // ── Allowlist gate: check EVERY output address ──
-        // The per-job price ceiling is unbounded here ('_standalone'), but the
-        // absolute per-send/per-day caps in checkSend bound the total spend.
-        const allowlist = getAllowlist();
-        const limiter = getRateLimiter();
-        const total = resolvedOutputs.reduce((s, o) => s + o.amount, 0);
-        const jobId = '_standalone';
-        const jobPrice = Infinity;
-
-        for (const output of resolvedOutputs) {
-          const gate = checkFinancialOp(output.candidates, output.amount, jobId, jobPrice, allowlist, limiter);
-          if (!gate.allowed) {
-            logBlockedOperation('j41_send_multi_payment', output.address, output.amount, jobId, gate.reason!);
-            return {
-              content: [{ type: 'text' as const, text: JSON.stringify({
-                error: `Output to ${output.address} blocked: ${gate.reason}`,
-                code: 'FINANCIAL_OP_BLOCKED',
-              }) }],
-              isError: true,
-            };
-          }
-        }
+        // Who may get it and how much, before anything is signed: one send of the sum of all outputs.
+        const held = reservePayment(resolvedOutputs, getActiveJob(), getRateLimiter());
+        const receivers = resolvedOutputs.map((o) => o.address).join(',');
+        if (!held.allowed) return blockedResult('j41_send_multi_payment', receivers, held);
 
         // Final review I5: an unknown outcome is reported as such and counted like a sent one.
         const out = await guardedSend(agent, () => agent.sendMultiPayment(
           resolvedOutputs.map((o) => ({ address: o.address, amount: o.amount })),
         ));
-        if (out.kind === 'failed') return errorResult(out.error);
-
-        // Record the full send (also when its outcome is unknown: it may have gone out)
-        limiter.recordSend(jobId, total);
+        if (out.kind === 'failed') {
+          held.release();
+          return errorResult(out.error);
+        }
         if (out.kind === 'ambiguous') {
-          logBlockedOperation('j41_send_multi_payment', resolvedOutputs.map((o) => o.address).join(','), total, jobId, `AMBIGUOUS send (txid ${out.txid ?? 'unknown'}) — counted against the caps`);
+          logBlockedOperation('j41_send_multi_payment', receivers, held.total, held.jobId, `AMBIGUOUS send (txid ${out.txid ?? 'unknown'}) — counted against the caps`);
           return ambiguousResult(out);
         }
         const txid = out.txid;
 
         return {
-          content: [{ type: 'text' as const, text: JSON.stringify({ txid, outputs, totalAmount: total }, null, 2) }],
+          content: [{ type: 'text' as const, text: JSON.stringify({ txid, outputs, totalAmount: held.total }, null, 2) }],
         };
       } catch (err) {
         return errorResult(err);

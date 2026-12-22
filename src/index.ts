@@ -24,9 +24,9 @@ registerPrompts(server);
 
 // ── Start financial allowlist sweep timer ──
 import { startSweepTimer, stopSweepTimer } from './allowlist.js';
-import { getRateLimiter } from './state.js';
+import { getRateLimiter, getState, AgentState } from './state.js';
 import { apiRequest } from './tools/api-request.js';
-startSweepTimer(apiRequest, getRateLimiter());
+startSweepTimer(apiRequest, getRateLimiter(), () => getState() !== AgentState.Uninitialized);
 
 // Parse CLI arguments
 const args = process.argv.slice(2);

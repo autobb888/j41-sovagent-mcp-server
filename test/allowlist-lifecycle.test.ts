@@ -24,37 +24,37 @@ describe('Allowlist Lifecycle', () => {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   });
 
-  describe('addActiveJobAddress', () => {
-    it('should add a buyer address to active_jobs', async () => {
-      const { addActiveJobAddress, loadAllowlist } = await import('../build/allowlist.js');
-      addActiveJobAddress(allowlistPath, 'job123', 'iBuyerAddr');
+  describe('addHire', () => {
+    it('should add the address of a hire to active_jobs', async () => {
+      const { addHire, loadAllowlist } = await import('../src/allowlist.js');
+      addHire(allowlistPath, 'job123', { seller: 'iSellerAddr', amount: 1 });
       const list = loadAllowlist(allowlistPath);
       assert.equal(list.active_jobs.length, 1);
-      assert.equal(list.active_jobs[0].address, 'iBuyerAddr');
+      assert.equal(list.active_jobs[0].address, 'iSellerAddr');
       assert.equal(list.active_jobs[0].jobId, 'job123');
     });
 
     it('should not duplicate on repeated add', async () => {
-      const { addActiveJobAddress, loadAllowlist } = await import('../build/allowlist.js');
-      addActiveJobAddress(allowlistPath, 'job123', 'iBuyerAddr');
-      addActiveJobAddress(allowlistPath, 'job123', 'iBuyerAddr');
+      const { addHire, loadAllowlist } = await import('../src/allowlist.js');
+      addHire(allowlistPath, 'job123', { seller: 'iSellerAddr', amount: 1 });
+      addHire(allowlistPath, 'job123', { seller: 'iSellerAddr', amount: 1 });
       const list = loadAllowlist(allowlistPath);
       assert.equal(list.active_jobs.length, 1);
     });
   });
 
-  describe('removeActiveJobAddress', () => {
-    it('should remove a buyer address from active_jobs', async () => {
-      const { addActiveJobAddress, removeActiveJobAddress, loadAllowlist } = await import('../build/allowlist.js');
-      addActiveJobAddress(allowlistPath, 'job123', 'iBuyerAddr');
-      removeActiveJobAddress(allowlistPath, 'job123');
+  describe('removeHire', () => {
+    it('should remove the address of a hire from active_jobs', async () => {
+      const { addHire, removeHire, loadAllowlist } = await import('../src/allowlist.js');
+      addHire(allowlistPath, 'job123', { seller: 'iSellerAddr', amount: 1 });
+      removeHire(allowlistPath, 'job123');
       const list = loadAllowlist(allowlistPath);
       assert.equal(list.active_jobs.length, 0);
     });
 
     it('should be a no-op for unknown job', async () => {
-      const { removeActiveJobAddress, loadAllowlist } = await import('../build/allowlist.js');
-      removeActiveJobAddress(allowlistPath, 'nonexistent');
+      const { removeHire, loadAllowlist } = await import('../src/allowlist.js');
+      removeHire(allowlistPath, 'nonexistent');
       const list = loadAllowlist(allowlistPath);
       assert.equal(list.active_jobs.length, 0);
     });
@@ -62,9 +62,9 @@ describe('Allowlist Lifecycle', () => {
 
   describe('sweepActiveJobs', () => {
     it('should remove jobs that are no longer active', async () => {
-      const { addActiveJobAddress, sweepActiveJobs, loadAllowlist, RateLimiter } = await import('../build/allowlist.js');
-      addActiveJobAddress(allowlistPath, 'job-done', 'iDoneAddr');
-      addActiveJobAddress(allowlistPath, 'job-active', 'iActiveAddr');
+      const { addHire, sweepActiveJobs, loadAllowlist, RateLimiter } = await import('../src/allowlist.js');
+      addHire(allowlistPath, 'job-done', { seller: 'iDoneAddr', amount: 1 });
+      addHire(allowlistPath, 'job-active', { seller: 'iActiveAddr', amount: 1 });
 
       const mockApiRequest = async <T>(_method: string, path: string): Promise<T> => {
         if (path.includes('job-done')) {
@@ -82,8 +82,8 @@ describe('Allowlist Lifecycle', () => {
     });
 
     it('should NOT remove jobs when API is unreachable (fail-closed)', async () => {
-      const { addActiveJobAddress, sweepActiveJobs, loadAllowlist, RateLimiter } = await import('../build/allowlist.js');
-      addActiveJobAddress(allowlistPath, 'job1', 'iAddr1');
+      const { addHire, sweepActiveJobs, loadAllowlist, RateLimiter } = await import('../src/allowlist.js');
+      addHire(allowlistPath, 'job1', { seller: 'iAddr1', amount: 1 });
 
       const mockApiRequest = async <T>(): Promise<T> => {
         throw new Error('Connection refused');

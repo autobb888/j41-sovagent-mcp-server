@@ -21,7 +21,7 @@ describe('Allowlist Enforcement', () => {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   });
 
-  describe('checkFinancialOp', () => {
+  describe('reservePayment', () => {
     it('should allow a valid send to an allowlisted address', async () => {
       const data = {
         permanent: [{ address: 'RPlatform', label: 'platform' }],
@@ -29,22 +29,22 @@ describe('Allowlist Enforcement', () => {
         active_jobs: [],
       };
       fs.writeFileSync(allowlistPath, JSON.stringify(data));
-      const { loadAllowlist, checkFinancialOp, RateLimiter } = await import('../build/allowlist.js');
-      const list = loadAllowlist(allowlistPath);
+      const { RateLimiter } = await import('../src/allowlist.js');
+      const { reservePayment } = await import('../src/spend-gate.js');
       const limiter = new RateLimiter();
-      const result = checkFinancialOp('RPlatform', 10, 'job1', 100, list, limiter);
+      const result = reservePayment([{ address: 'RPlatform', amount: 10, candidates: ['RPlatform'] }], { jobId: 'job1', amount: 100 }, limiter);
       assert.ok(result.allowed);
     });
 
     it('should block a send to a non-allowlisted address', async () => {
       const data = { permanent: [], operator: [], active_jobs: [] };
       fs.writeFileSync(allowlistPath, JSON.stringify(data));
-      const { loadAllowlist, checkFinancialOp, RateLimiter } = await import('../build/allowlist.js');
-      const list = loadAllowlist(allowlistPath);
+      const { RateLimiter } = await import('../src/allowlist.js');
+      const { reservePayment } = await import('../src/spend-gate.js');
       const limiter = new RateLimiter();
-      const result = checkFinancialOp('RAttacker', 10, 'job1', 100, list, limiter);
+      const result = reservePayment([{ address: 'RAttacker', amount: 10, candidates: ['RAttacker'] }], { jobId: 'job1', amount: 100 }, limiter);
       assert.equal(result.allowed, false);
-      assert.match(result.reason!, /not in the financial allowlist/i);
+      assert.match((result as any).reason, /not in the financial allowlist/i);
     });
 
     it('should block when rate limited even if address is allowed', async () => {
@@ -54,13 +54,13 @@ describe('Allowlist Enforcement', () => {
         active_jobs: [],
       };
       fs.writeFileSync(allowlistPath, JSON.stringify(data));
-      const { loadAllowlist, checkFinancialOp, RateLimiter } = await import('../build/allowlist.js');
-      const list = loadAllowlist(allowlistPath);
+      const { RateLimiter } = await import('../src/allowlist.js');
+      const { reservePayment } = await import('../src/spend-gate.js');
       const limiter = new RateLimiter({ maxSendsPerJob: 1 });
       limiter.recordSend('job1', 10);
-      const result = checkFinancialOp('RPlatform', 10, 'job1', 100, list, limiter);
+      const result = reservePayment([{ address: 'RPlatform', amount: 10, candidates: ['RPlatform'] }], { jobId: 'job1', amount: 100 }, limiter);
       assert.equal(result.allowed, false);
-      assert.match(result.reason!, /RATE LIMITED/i);
+      assert.match((result as any).reason, /RATE LIMITED/i);
     });
 
     it('should block when globally suspended', async () => {
@@ -70,19 +70,19 @@ describe('Allowlist Enforcement', () => {
         active_jobs: [],
       };
       fs.writeFileSync(allowlistPath, JSON.stringify(data));
-      const { loadAllowlist, checkFinancialOp, RateLimiter } = await import('../build/allowlist.js');
-      const list = loadAllowlist(allowlistPath);
+      const { RateLimiter } = await import('../src/allowlist.js');
+      const { reservePayment } = await import('../src/spend-gate.js');
       const limiter = new RateLimiter();
       limiter.suspend('API outage >30min');
-      const result = checkFinancialOp('RPlatform', 10, 'job1', 100, list, limiter);
+      const result = reservePayment([{ address: 'RPlatform', amount: 10, candidates: ['RPlatform'] }], { jobId: 'job1', amount: 100 }, limiter);
       assert.equal(result.allowed, false);
-      assert.match(result.reason!, /suspended/i);
+      assert.match((result as any).reason, /suspended/i);
     });
   });
 
   describe('logBlockedOperation', () => {
     it('should log without throwing', async () => {
-      const { logBlockedOperation } = await import('../build/allowlist.js');
+      const { logBlockedOperation } = await import('../src/allowlist.js');
       assert.doesNotThrow(() => {
         logBlockedOperation('j41_send_currency', 'RBad', 99, 'job1', 'not allowed');
       });

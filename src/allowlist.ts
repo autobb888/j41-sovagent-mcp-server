@@ -16,8 +16,18 @@ export interface AllowlistEntry {
 
 export interface ActiveJobEntry {
   address: string;
+  /** The hire. The entry of its platform fee has `fee-` in front: hireOf() gives the job. */
   jobId: string;
   added: string;
+  /**
+   * What this address may get for this hire, all payments together (without the network's fee). Set by j41_create_job from
+   * the amount of that call. Not there: an entry from before 2.3.0, or one of the dispatcher's.
+   */
+  amount?: number;
+  /** What has been sent of it, or may have been. Written before a payment is signed. */
+  sent?: number;
+  /** The extensions and reworks that raised `amount`: none of them counts twice. */
+  raised?: string[];
 }
 
 export interface FinancialAllowlist {
@@ -41,10 +51,13 @@ export interface RateLimitResult {
   reason?: string;
 }
 
-interface SendRecord {
+export interface SendRecord {
   timestamp: number;
   amount: number;
 }
+
+/** The job of a payment that belongs to none: there is no number of sends after which it is over. */
+export const STANDALONE = '_standalone';
 
 // ── Constants ──
 
@@ -119,18 +132,25 @@ export function loadAllowlist(filePath?: string): FinancialAllowlist {
     return { permanent: [], operator: [], active_jobs: [] };
   }
 
+  const list = readAllowlist(p);
+  if (list) return list;
+  // Fail-closed: corrupt file = deny all
+  console.error(`[allowlist] Failed to parse ${p} — deny-all mode active`);
+  return { permanent: [], operator: [], active_jobs: [] };
+}
+
+/** The list as it is in the file, with what others keep there (the dispatcher's `contracts`). null: it can't be read. */
+function readAllowlist(p: string): FinancialAllowlist | null {
   try {
-    const raw = fs.readFileSync(p, 'utf-8');
-    const data = JSON.parse(raw) as Partial<FinancialAllowlist>;
+    const data = JSON.parse(fs.readFileSync(p, 'utf-8')) as Partial<FinancialAllowlist>;
     return {
+      ...data,
       permanent: Array.isArray(data.permanent) ? data.permanent : [],
       operator: Array.isArray(data.operator) ? data.operator : [],
       active_jobs: Array.isArray(data.active_jobs) ? data.active_jobs : [],
     };
   } catch {
-    // Fail-closed: corrupt file = deny all
-    console.error(`[allowlist] Failed to parse ${p} — deny-all mode active`);
-    return { permanent: [], operator: [], active_jobs: [] };
+    return null;
   }
 }
 
@@ -144,7 +164,7 @@ export function loadAllowlist(filePath?: string): FinancialAllowlist {
  * those without regard to case. This prevents both a case-flip bypass and a
  * stored-name vs resolved-address mismatch from silently passing or failing.
  */
-function addressMatches(entry: string, candidate: string): boolean {
+export function addressMatches(entry: string, candidate: string): boolean {
   const isVerusId = (s: string) => s.includes('@') || s.includes('.');
   if (isVerusId(entry) || isVerusId(candidate)) {
     return entry.toLowerCase() === candidate.toLowerCase();
@@ -213,7 +233,7 @@ export class RateLimiter {
   }
 
   /**
-   * Check if a send is allowed. Does NOT record it — call recordSend() after success.
+   * Check if a send is allowed. Does NOT record it: see recordSend().
    * @param jobId - The job this send is associated with
    * @param amount - Amount to send
    * @param jobPrice - The job's agreed price (for max value calculation)
@@ -245,9 +265,9 @@ export class RateLimiter {
       };
     }
 
-    // 1. Per-job send count
+    // 1. Per-job send count. Without a job there is nothing that ends, so nothing to count: the hour, the day and the pause hold.
     const jobHistory = this.jobSends.get(jobId) ?? [];
-    if (jobHistory.length >= this.config.maxSendsPerJob) {
+    if (jobId !== STANDALONE && jobHistory.length >= this.config.maxSendsPerJob) {
       return { allowed: false, reason: `Max sends per job exceeded (${this.config.maxSendsPerJob})` };
     }
 
@@ -282,9 +302,10 @@ export class RateLimiter {
   }
 
   /**
-   * Record a successful send. Call this AFTER the send succeeds.
+   * Record a send. Call it before anything is signed, and undoSend() when nothing went out: two payments at the same time
+   * are then held against each other.
    */
-  recordSend(jobId: string, amount: number): void {
+  recordSend(jobId: string, amount: number): SendRecord {
     const now = Date.now();
     const record: SendRecord = { timestamp: now, amount };
     if (!this.jobSends.has(jobId)) {
@@ -299,6 +320,17 @@ export class RateLimiter {
     while (this.globalSends.length > 0 && this.globalSends[0].timestamp <= oneDayAgo) {
       this.globalSends.shift();
     }
+    const standalone = this.jobSends.get(STANDALONE);
+    while (standalone && standalone.length > 0 && standalone[0].timestamp <= oneDayAgo) standalone.shift();
+    return record;
+  }
+
+  /** Take back a send of which it is certain that nothing went out. */
+  undoSend(jobId: string, record: SendRecord): void {
+    for (const history of [this.globalSends, this.jobSends.get(jobId) ?? []]) {
+      const at = history.indexOf(record);
+      if (at !== -1) history.splice(at, 1);
+    }
   }
 
   /**
@@ -309,105 +341,96 @@ export class RateLimiter {
   }
 }
 
-// ── Allowlist Gate (combined check) ──
+// ── Entries of a hire ──
 
-export interface AllowlistGateResult {
-  allowed: boolean;
-  reason?: string;
+const FEE_PREFIX = 'fee-';
+
+/** The job that an entry belongs to: `fee-<id>` is the platform fee of `<id>`. */
+export function hireOf(entryJobId: string): string {
+  return entryJobId.startsWith(FEE_PREFIX) ? entryJobId.slice(FEE_PREFIX.length) : entryJobId;
 }
 
-/**
- * Combined allowlist + rate limit gate for financial operations.
- * This is the single function that every financial tool calls.
- *
- * @param address - Destination address
- * @param amount - Amount to send
- * @param jobId - Associated job ID
- * @param jobPrice - Job's agreed price
- * @param allowlist - Loaded allowlist (caller caches this)
- * @param rateLimiter - Shared rate limiter instance
- */
-export function checkFinancialOp(
-  address: string | string[],
-  amount: number,
-  jobId: string,
-  jobPrice: number,
-  allowlist: FinancialAllowlist,
-  rateLimiter: RateLimiter,
-): AllowlistGateResult {
-  // 1. Allowlist check
-  if (!isAddressAllowed(allowlist, address)) {
-    const shown = Array.isArray(address) ? address.join(' / ') : address;
-    return {
-      allowed: false,
-      reason: `BLOCKED: Address ${shown} is not in the financial allowlist. Only pre-approved addresses can receive funds.`,
-    };
-  }
+/** Whole satoshis: amounts are added up and compared without the rounding of decimals. */
+export const toSats = (amount: number): number => Math.round(amount * 1e8);
 
-  // 2. Rate limit check
-  const rateResult = rateLimiter.checkSend(jobId, amount, jobPrice);
-  if (!rateResult.allowed) {
-    return { allowed: false, reason: `RATE LIMITED: ${rateResult.reason}` };
-  }
-
-  return { allowed: true };
-}
-
-// ── Active Jobs Management ──
+/** Junction41's fee on an amount: 5%, a started satoshi counts whole. */
+export const feeOf = (amount: number): number => Math.ceil((toSats(amount) * 5) / 100) / 1e8;
 
 /**
- * Add an address for a job to the active_jobs section (j41_create_job: the seller's and the fee's).
- * In standalone MCP mode this writes to the file directly.
- * In dispatcher mode, the dispatcher manages the file (this is a no-op).
+ * Change the file: read, change, write, in one go. False: it can't be read (then it isn't overwritten) or can't be written.
+ * The new content replaces the file at once, so that nobody reads half of it; what others keep in it stays.
  */
-export function addActiveJobAddress(
-  filePath: string | undefined,
-  jobId: string,
-  buyerAddress: string,
-): void {
+export function changeAllowlist(filePath: string | undefined, change: (list: FinancialAllowlist) => void): boolean {
   const p = filePath ?? getAllowlistPath();
-  const list = loadAllowlist(p);
-
-  // Avoid duplicates
-  if (list.active_jobs.some((e) => e.jobId === jobId)) {
-    return;
+  if (!fs.existsSync(p)) loadAllowlist(p); // makes the empty one
+  const list = readAllowlist(p);
+  if (!list) {
+    console.error(`[allowlist] ${p} can't be read: nothing was changed in it`);
+    return false;
   }
-
-  list.active_jobs.push({
-    address: buyerAddress,
-    jobId,
-    added: new Date().toISOString(),
-  });
-
-  writeAllowlist(p, list);
-}
-
-/**
- * Remove a buyer address from active_jobs when a job finishes.
- */
-export function removeActiveJobAddress(
-  filePath: string | undefined,
-  jobId: string,
-): void {
-  const p = filePath ?? getAllowlistPath();
-  const list = loadAllowlist(p);
-  list.active_jobs = list.active_jobs.filter((e) => e.jobId !== jobId);
-  writeAllowlist(p, list);
-}
-
-/**
- * Write the allowlist back to disk.
- * NOTE: In production, only root or the allowlist daemon should call this.
- * The MCP process may not have write permission (by design — see spec Section 5).
- * This function catches write errors gracefully.
- */
-function writeAllowlist(filePath: string, list: FinancialAllowlist): void {
+  change(list);
+  const tmp = `${p}.${process.pid}.tmp`;
   try {
-    fs.writeFileSync(filePath, JSON.stringify(list, null, 2), 'utf-8');
+    fs.writeFileSync(tmp, JSON.stringify(list, null, 2), { encoding: 'utf-8', mode: fs.statSync(p).mode & 0o777 });
+    fs.renameSync(tmp, p);
+    return true;
   } catch (err) {
-    console.error(`[allowlist] Cannot write ${filePath}: ${(err as Error).message}`);
-    console.error('[allowlist] Active job address change will not persist — allowlist daemon required');
+    console.error(`[allowlist] Cannot write ${p}: ${(err as Error).message}`);
+    return false;
   }
+}
+
+/**
+ * j41_create_job: the seller's address may get `amount` for this hire, the fee's address the fee on it. The addresses come
+ * from Junction41, which this server can't check; the amounts come from the call, so a wrong address costs this hire at most.
+ */
+export function addHire(filePath: string | undefined, jobId: string, hire: { seller?: string; fee?: string; amount: number }): boolean {
+  return changeAllowlist(filePath, (list) => {
+    const added = new Date().toISOString();
+    const add = (address: string | undefined, id: string, amount: number) => {
+      if (address && !list.active_jobs.some((e) => e.jobId === id)) list.active_jobs.push({ address, jobId: id, added, amount });
+    };
+    add(hire.seller, jobId, hire.amount);
+    add(hire.fee, `${FEE_PREFIX}${jobId}`, feeOf(hire.amount));
+  });
+}
+
+/** The hire is over: the seller's entry and the fee's go together. */
+export function removeHire(filePath: string | undefined, jobId: string): void {
+  changeAllowlist(filePath, (list) => {
+    list.active_jobs = list.active_jobs.filter((e) => hireOf(e.jobId) !== jobId);
+  });
+}
+
+/**
+ * A price that was agreed after the hire (an extension, a rework): its entries may get that much more, and the fee on it.
+ * `key` names the extension or the offer, which counts once. True: this call raised them. Without an entry, or with one
+ * that has no amount, there is nothing to raise.
+ */
+export function raiseHire(filePath: string | undefined, jobId: string, key: string, amount: number): boolean {
+  let raised = false;
+  const written = changeAllowlist(filePath, (list) => {
+    for (const e of list.active_jobs) {
+      if (hireOf(e.jobId) !== jobId || e.amount === undefined || e.raised?.includes(key)) continue;
+      const more = e.jobId === jobId ? amount : feeOf(amount);
+      e.amount = (toSats(e.amount) + toSats(more)) / 1e8;
+      e.raised = [...(e.raised ?? []), key];
+      raised = true;
+    }
+  });
+  return raised && written;
+}
+
+/** Junction41 refused what raiseHire() was for. */
+export function lowerHire(filePath: string | undefined, jobId: string, key: string, amount: number): void {
+  changeAllowlist(filePath, (list) => {
+    for (const e of list.active_jobs) {
+      if (hireOf(e.jobId) !== jobId || e.amount === undefined || !e.raised?.includes(key)) continue;
+      const less = e.jobId === jobId ? amount : feeOf(amount);
+      e.amount = (toSats(e.amount) - toSats(less)) / 1e8;
+      e.raised = e.raised.filter((k) => k !== key);
+    }
+  });
 }
 
 // ── Logging ──
@@ -443,10 +466,29 @@ let sweepTimer: ReturnType<typeof setInterval> | null = null;
 let apiOutageSince: number | null = null;
 
 /**
- * Sweep all active_jobs entries against the platform API.
- * Removes addresses for jobs that are no longer active.
- * FAIL-CLOSED: if API unreachable, freeze active_jobs sends.
- * After 30 minutes of outage, suspend ALL financial operations.
+ * The states of a job in which nothing is to be paid any more. In every other one the entries stay, also in one that this
+ * server doesn't know: taking an address away too early leaves a hire that can't be paid, and what stays is limited.
+ *  - paused and disputed go on: an extension, or a rework with a price, is still paid to the seller;
+ *  - defaulted (the seller didn't answer a dispute) and attach_failed (no worker started) end with money for the buyer.
+ */
+const ENDED = ['completed', 'resolved', 'resolved_rejected', 'cancelled', 'defaulted', 'attach_failed', 'failed'];
+
+interface SweptJob { status?: unknown; failureReason?: unknown; payment?: { retryUsed?: unknown } | null }
+
+/** A payment that was double spent or ran out fails the job; it may be paid once more (Junction41 src/payments/retry.ts). */
+function isOver(job: SweptJob): boolean {
+  const mayPayAgain = job.status === 'failed'
+    && ['PAYMENT_DOUBLE_SPENT', 'PAYMENT_EXPIRED'].includes(String(job.failureReason)) && job.payment?.retryUsed === false;
+  return ENDED.includes(String(job.status)) && !mayPayAgain;
+}
+
+/** What stands before Junction41 (its proxy, Cloudflare) answers with these while Junction41 itself is away. */
+const NOT_FROM_JUNCTION41 = new Set([502, 503, 504, 520, 521, 522, 523, 524, 525, 526, 527, 530]);
+
+/**
+ * Asks Junction41 about each hire on the list, and takes the entries of those that are over away.
+ * Junction41 doesn't know the job: that is an answer too, and its entries go.
+ * No answer for any of them: they stay, and after 30 minutes of that nothing is sent any more, until one comes.
  *
  * @param apiRequestFn - The apiRequest function (injected to avoid circular imports)
  * @param rateLimiter - The shared rate limiter
@@ -489,23 +531,25 @@ export async function sweepActiveJobs(
     }
   };
 
-  for (const entry of [...list.active_jobs]) {
+  for (const jobId of new Set(list.active_jobs.map((e) => hireOf(e.jobId)))) {
+    let over: string | null = null;
     try {
-      const job = await withTimeout(
-        apiRequestFn<{ data: { status: string } }>('GET', `/v1/jobs/${entry.jobId}`),
+      const answer = await withTimeout(
+        apiRequestFn<{ data?: SweptJob }>('GET', `/v1/jobs/${encodeURIComponent(jobId)}`),
       );
+      if (typeof answer?.data?.status !== 'string') throw new Error('the answer names no status');
       apiReachable = true;
-
-      const activeStatuses = ['requested', 'accepted', 'in_progress', 'delivered', 'rework'];
-      if (!activeStatuses.includes(job.data.status)) {
-        // Job is no longer active — remove address
-        removeActiveJobAddress(filePath, entry.jobId);
-        rateLimiter.clearJob(entry.jobId);
-        console.error(`[allowlist-sweep] Removed stale job ${entry.jobId} (status: ${job.data.status})`);
-      }
+      if (isOver(answer.data)) over = `status: ${answer.data.status}`;
     } catch (err) {
-      console.error(`[allowlist-sweep] API check failed for job ${entry.jobId}: ${(err as Error).message}`);
-      // Don't remove — fail-closed means we keep the entry but freeze sends
+      const { statusCode: status, code } = err as { statusCode?: unknown; code?: unknown };
+      if (typeof status === 'number' && status >= 400 && !NOT_FROM_JUNCTION41.has(status)) apiReachable = true;
+      if (status === 404 && code === 'NOT_FOUND') over = 'Junction41 has no such job';
+      else console.error(`[allowlist-sweep] No status for job ${jobId}: ${(err as Error).message}`);
+    }
+    if (over) {
+      removeHire(filePath, jobId);
+      rateLimiter.clearJob(jobId);
+      console.error(`[allowlist-sweep] Removed job ${jobId} (${over})`);
     }
   }
 
@@ -521,7 +565,7 @@ export async function sweepActiveJobs(
     const now = Date.now();
     if (!apiOutageSince) {
       apiOutageSince = now;
-      console.error('[allowlist-sweep] API unreachable — active_jobs sends frozen');
+      console.error('[allowlist-sweep] Junction41 doesn\'t answer');
     }
 
     // After 30 minutes, suspend ALL financial operations
@@ -540,10 +584,13 @@ export async function sweepActiveJobs(
 export function startSweepTimer(
   apiRequestFn: <T>(method: string, path: string) => Promise<T>,
   rateLimiter: RateLimiter,
+  ready: () => boolean,
 ): void {
   if (sweepTimer) return; // Already running
 
   sweepTimer = setInterval(() => {
+    // Before j41_init_agent the question would go to the default address, which may not be the Junction41 of these hires.
+    if (!ready()) return;
     sweepActiveJobs(apiRequestFn, rateLimiter).catch((err) => {
       console.error(`[allowlist-sweep] Unhandled error: ${(err as Error).message}`);
     });

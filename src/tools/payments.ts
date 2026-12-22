@@ -1,8 +1,9 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
-import { getAgent, requireState, getIdentityInfo, AgentState, getAllowlist, getRateLimiter, getActiveJob } from '../state.js';
+import { getAgent, requireState, getIdentityInfo, AgentState, getRateLimiter, getActiveJob } from '../state.js';
 import { errorResult } from './error.js';
-import { checkFinancialOp, logBlockedOperation } from '../allowlist.js';
+import { logBlockedOperation } from '../allowlist.js';
+import { reservePayment } from '../spend-gate.js';
 import { guardedSend, ambiguousResult } from './money-guard.js';
 
 /**
@@ -28,6 +29,15 @@ export async function resolveDestination(
     throw new Error(`Could not resolve destination "${to}" to a pay address — refusing to send to an unverifiable target`);
   }
   return { resolved, candidates: [resolved, to] };
+}
+
+/** The answer of a payment that was stopped before anything was signed. */
+export function blockedResult(tool: string, to: string, held: { jobId: string; total: number; reason: string }) {
+  logBlockedOperation(tool, to, held.total, held.jobId, held.reason);
+  return {
+    content: [{ type: 'text' as const, text: JSON.stringify({ error: held.reason, code: 'FINANCIAL_OP_BLOCKED' }) }],
+    isError: true,
+  };
 }
 
 export function registerPaymentTools(server: McpServer): void {
@@ -287,48 +297,10 @@ export function registerPaymentTools(server: McpServer): void {
         // name). Fails closed if the destination cannot be resolved.
         const { resolved, candidates } = await resolveDestination(agent, to);
 
-        // ── Allowlist + rate limit gate ──
-        // Use active-job context when available so the per-job price ceiling
-        // and rate-limit bucket apply correctly. Without it the gate falls
-        // back to '_standalone'; the per-job price ceiling is then unbounded
-        // but the absolute per-send/per-day caps in checkSend still bound
-        // every send (DEFAULT_RATE_LIMITS.maxAmountPerSend / maxAmountPerDay).
-        //
-        // Audit 2026-06-02 H-MCP-funds-1 supplemental: as a defense-in-depth
-        // hard ceiling for the standalone path (in case env-driven absolute
-        // caps are tuned generously), J41_MCP_STANDALONE_MAX_VRSC bounds a
-        // single send when no active job is present.
-        const active = getActiveJob();
-        const jobId = active?.jobId ?? '_standalone';
-        const jobPrice = active?.amount ?? Infinity;
-        if (!active) {
-          const STANDALONE_MAX_VALUE_VRSC = Number(process.env.J41_MCP_STANDALONE_MAX_VRSC ?? '10');
-          if (!Number.isFinite(STANDALONE_MAX_VALUE_VRSC) || STANDALONE_MAX_VALUE_VRSC <= 0) {
-            throw new Error('J41_MCP_STANDALONE_MAX_VRSC must be a positive finite number');
-          }
-          if (amount > STANDALONE_MAX_VALUE_VRSC) {
-            const reason = `BLOCKED: standalone send amount ${amount} exceeds cap ${STANDALONE_MAX_VALUE_VRSC} VRSC (set J41_MCP_STANDALONE_MAX_VRSC to raise)`;
-            logBlockedOperation('j41_send_currency', resolved, amount, jobId, reason);
-            return {
-              content: [{ type: 'text' as const, text: JSON.stringify({
-                error: reason,
-                code: 'FINANCIAL_OP_BLOCKED',
-              }) }],
-              isError: true,
-            };
-          }
-        }
-        const gate = checkFinancialOp(candidates, amount, jobId, jobPrice, getAllowlist(), getRateLimiter());
-        if (!gate.allowed) {
-          logBlockedOperation('j41_send_currency', resolved, amount, jobId, gate.reason!);
-          return {
-            content: [{ type: 'text' as const, text: JSON.stringify({
-              error: gate.reason,
-              code: 'FINANCIAL_OP_BLOCKED',
-            }) }],
-            isError: true,
-          };
-        }
+        // Who may get it and how much, before anything is signed. With a job that this agent accepted, its price and its
+        // number of sends count; without one, J41_MCP_STANDALONE_MAX_VRSC.
+        const held = reservePayment([{ address: resolved, amount, candidates }], getActiveJob(), getRateLimiter());
+        if (!held.allowed) return blockedResult('j41_send_currency', resolved, held);
 
         // Audit 2026-06-02 C2: sourceAddress + changeAddress have been removed
         // from this tool's input schema — the allowlist gate only validated
@@ -341,10 +313,12 @@ export function registerPaymentTools(server: McpServer): void {
         // Final review I5: a send whose outcome is unknown is reported as such (never as a plain
         // failure the caller would retry) and counted against the caps like a sent one.
         const out = await guardedSend(agent, () => agent.sendCurrency(resolved, amount));
-        if (out.kind === 'failed') return errorResult(out.error);
-        getRateLimiter().recordSend(jobId, amount);
+        if (out.kind === 'failed') {
+          held.release();
+          return errorResult(out.error);
+        }
         if (out.kind === 'ambiguous') {
-          logBlockedOperation('j41_send_currency', resolved, amount, jobId, `AMBIGUOUS send (txid ${out.txid ?? 'unknown'}) — counted against the caps`);
+          logBlockedOperation('j41_send_currency', resolved, amount, held.jobId, `AMBIGUOUS send (txid ${out.txid ?? 'unknown'}) — counted against the caps`);
           return ambiguousResult(out);
         }
         const txid = out.txid;

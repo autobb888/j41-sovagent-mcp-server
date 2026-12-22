@@ -5,7 +5,7 @@ import { generateKeypair, signMessage, signChallenge } from '@junction41/sovagen
 // j41_sign_message + j41_sign_challenge tools were removed entirely per
 // C1/C3) into the vendored src/security/protocol-guard.ts so the defense
 // doesn't disappear if the bundled SDK is downgraded.
-import { assertNotProtocolMessage } from '../build/security/protocol-guard.js';
+import { assertNotProtocolMessage } from '../src/security/protocol-guard.js';
 
 describe('Identity tools (pure functions)', () => {
   it('should generate a valid keypair for verustest', () => {

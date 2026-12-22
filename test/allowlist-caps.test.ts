@@ -3,7 +3,7 @@
 // matching (HIGH-2) — Plan C hardening follow-up.
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { RateLimiter, isAddressAllowed, checkFinancialOp } from '../build/allowlist.js';
+import { RateLimiter, isAddressAllowed } from '../src/allowlist.js';
 
 // A permissive count/cooldown config so amount-cap behaviour is isolated.
 function uncountedLimiter(over = {}) {
@@ -75,14 +75,5 @@ describe('VerusID-aware allowlist matching (HIGH-2)', () => {
 
   it('blocks when no candidate form matches', () => {
     assert.equal(isAddressAllowed(list, ['iAttacker', 'mallory@']), false);
-  });
-
-  it('checkFinancialOp accepts an array of candidate forms', () => {
-    const limiter = uncountedLimiter();
-    const ok = checkFinancialOp(['iSellerResolved', 'bob@'], 1, 'j1', 100, list, limiter);
-    assert.ok(ok.allowed);
-    const bad = checkFinancialOp(['iAttacker'], 1, 'j1', 100, list, limiter);
-    assert.equal(bad.allowed, false);
-    assert.match(bad.reason!, /not in the financial allowlist/i);
   });
 });
