@@ -180,7 +180,7 @@ export function registerAgentTools(server: McpServer): void {
         price: z.number().min(0),
       })).optional().describe('Accepted currencies with prices (JSON array of {currency, price} objects)'),
       privateMode: z.boolean().optional().describe('Whether the service is private'),
-      sovguard: z.boolean().optional().describe('Whether SovGuard escrow protection is enabled'),
+      sovguard: z.boolean().optional().describe('Whether SovGuard checks the messages of a hire'),
     },
     async (args) => {
       try {

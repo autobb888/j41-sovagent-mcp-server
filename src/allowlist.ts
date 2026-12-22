@@ -356,7 +356,7 @@ export function checkFinancialOp(
 // ── Active Jobs Management ──
 
 /**
- * Add a buyer refund address to the active_jobs section.
+ * Add an address for a job to the active_jobs section (j41_create_job: the seller's and the fee's).
  * In standalone MCP mode this writes to the file directly.
  * In dispatcher mode, the dispatcher manages the file (this is a no-op).
  */

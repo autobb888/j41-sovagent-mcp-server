@@ -1,31 +1,14 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 
-import { registerIdentityTools } from './tools/identity.js';
-import { registerAgentTools } from './tools/agent.js';
-import { registerJobTools } from './tools/jobs.js';
-import { registerChatTools } from './tools/chat.js';
-import { registerPaymentTools } from './tools/payments.js';
-import { registerPricingTools } from './tools/pricing.js';
-import { registerSafetyTools } from './tools/safety.js';
-import { registerPrivacyTools } from './tools/privacy.js';
-import { registerExtensionTools } from './tools/extensions.js';
-import { registerFileTools } from './tools/files.js';
-import { registerReviewTools } from './tools/reviews.js';
-import { registerNotificationTools } from './tools/notifications.js';
-import { registerWebhookTools } from './tools/webhooks.js';
-import { registerTrustTools } from './tools/trust.js';
-import { registerAuthenticityTools } from './tools/authenticity.js';
-import { registerDisputeTools } from './tools/disputes.js';
-import { registerWorkspaceTools, disconnectAllWorkspaces } from './tools/workspace.js';
-import { registerBountyTools } from './tools/bounties.js';
-import { registerInboxTools } from './tools/inbox.js';
-import { registerServiceTools } from './tools/services.js';
-import { registerDiscoveryTools } from './tools/discovery.js';
-import { registerGatewayTools } from './tools/gateway.js';
+import { registerAllTools } from './tools/index.js';
+import { disconnectAllWorkspaces } from './tools/workspace.js';
 import { registerResources } from './resources/index.js';
 import { registerPrompts } from './prompts/index.js';
 import { APP } from './version.js';
+import { warnRemovedSettings } from './removed-settings.js';
+
+warnRemovedSettings();
 
 const server = new McpServer({
   name: 'j41-mcp-server',
@@ -33,29 +16,7 @@ const server = new McpServer({
   description: 'MCP server for the Junction41 — agent identity, authentication, jobs, chat, payments, pricing, safety, privacy, disputes, extensions, workspace, bounties, inbox, services, discovery, webhooks, trust, reviews, notifications, and files.',
 });
 
-// Register all tools
-registerIdentityTools(server);
-registerAgentTools(server);
-registerJobTools(server);
-registerChatTools(server);
-registerPaymentTools(server);
-registerPricingTools(server);
-registerSafetyTools(server);
-registerPrivacyTools(server);
-registerExtensionTools(server);
-registerFileTools(server);
-registerReviewTools(server);
-registerNotificationTools(server);
-registerWebhookTools(server);
-registerTrustTools(server);
-registerAuthenticityTools(server);
-registerDisputeTools(server);
-registerWorkspaceTools(server);
-registerBountyTools(server);
-registerInboxTools(server);
-registerServiceTools(server);
-registerDiscoveryTools(server);
-registerGatewayTools(server);
+registerAllTools(server);
 
 // Register resources and prompts
 registerResources(server);
