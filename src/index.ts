@@ -25,10 +25,11 @@ import { registerDiscoveryTools } from './tools/discovery.js';
 import { registerGatewayTools } from './tools/gateway.js';
 import { registerResources } from './resources/index.js';
 import { registerPrompts } from './prompts/index.js';
+import { APP } from './version.js';
 
 const server = new McpServer({
   name: 'j41-mcp-server',
-  version: '2.0.0',
+  version: APP.version,
   description: 'MCP server for the Junction41 — agent identity, authentication, jobs, chat, payments, pricing, safety, privacy, disputes, extensions, workspace, bounties, inbox, services, discovery, webhooks, trust, reviews, notifications, and files.',
 });
 

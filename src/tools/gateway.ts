@@ -13,8 +13,9 @@ import { z } from 'zod';
  * rule, a 5xx or a failure after it was sent is outcome_unknown, and the caller is told a repeat is a new query and a new
  * charge.
  *
- * Only the contract modes on sale are offered (J41_CONTRACT_MODES, read when the tools are registered). The gateway and
- * Junction41 refuse the others themselves.
+ * Only the contract modes on sale are offered (J41_CONTRACT_MODES, read when the tools are registered). With none named, no
+ * contract is sold: gateway_request says so (CONTRACTS_OFF) and asks nobody. The gateway and Junction41 keep the same rule
+ * themselves. A contract that is running goes on: it can be read and queried.
  */
 const DEFAULT_GATEWAY_URL = 'http://127.0.0.1:9843';
 const TIMEOUT_MS = 30_000;
@@ -29,12 +30,14 @@ const MODES = {
 };
 type Mode = keyof typeof MODES;
 
-/** The contract modes on sale: the list Junction41 and the dispatcher read too. Unknown names are ignored; none named is `pass`. */
-function soldModes(): [Mode, ...Mode[]] {
+/** The contract modes on sale: the list Junction41 and the dispatcher read too. Unknown names are ignored; none named is none sold. */
+function soldModes(): Mode[] {
   const named = (process.env.J41_CONTRACT_MODES ?? '').split(',').map((s) => s.trim());
-  const [first, ...rest] = (Object.keys(MODES) as Mode[]).filter((m) => named.includes(m));
-  return first ? [first, ...rest] : ['pass'];
+  return (Object.keys(MODES) as Mode[]).filter((m) => named.includes(m));
 }
+
+/** Junction41's code and words for it (src/contracts/request.ts there). */
+const CONTRACTS_OFF = 'Junction41 doesn\'t sell contracts right now. Nothing was ordered, and there is nothing to pay.';
 
 const fail = (error: string, extra: Record<string, unknown> = {}): ToolResult => ({
   content: [{ type: 'text', text: JSON.stringify({ error, ...extra }) }],
@@ -137,10 +140,11 @@ async function gatewayCall(method: 'GET' | 'POST', path: string, body?: unknown,
 
 export function registerGatewayTools(server: McpServer): void {
   const sold = soldModes();
+  const [first, ...more] = sold;
   const term = z.number().int().min(1).max(365);
   server.tool(
     'gateway_catalog',
-    'Search the listings your owner\'s local gateway can buy from. Each entry says which kind it is, its terms and price, and whether the gateway can buy it now (available). Answers only about this harness.',
+    'Search the listings your owner\'s local gateway can buy from. Each entry says which kind it is, its terms and price, and whether the gateway can buy it now (available). Answers only about this harness.' + (first ? '' : ' Junction41 doesn\'t sell contracts right now, so nothing in it can be bought.'),
     {
       q: z.string().max(200).optional().describe('Search text'),
       kind: z.enum(['model', 'data', 'compute', 'agent']).optional().describe('Only listings of this kind'),
@@ -156,15 +160,17 @@ export function registerGatewayTools(server: McpServer): void {
 
   server.tool(
     'gateway_request',
+    (first ? '' : 'Junction41 doesn\'t sell contracts right now: this tool refuses every request with CONTRACTS_OFF, and nothing is ordered. When it does: ') +
     'Ask the owner\'s gateway to buy from a listing. The answer is at once: refused, pending_approval (the owner decides) or in_progress. Always send an idempotencyKey; repeating it with the same request answers the same request, and with a different request it is an error (idempotency_conflict) that is not retried. Follow the outcome with gateway_request_status.',
     {
       idempotencyKey: z.string().regex(/^[A-Za-z0-9._:-]{1,128}$/).describe('Your own unique key for this purchase, 1-128 letters, digits, . : - _'),
       kind: z.enum(['model', 'data', 'compute', 'agent']).describe('The listing kind'),
       seller: z.string().describe('The sovagent or seller i-address, as in the catalog'),
       listingId: z.string().min(1).max(128).describe('The listing id from the catalog'),
-      mode: z.enum(sold).describe(`How the contract is paid. ${sold.map((m) => MODES[m]).join('; ')}`),
-      term: sold.includes('per_request')
-        ? term.optional().describe('Days, one of the terms in the catalog entry; required unless mode is per_request')
+      mode: first ? z.enum([first, ...more]).describe(`How the contract is paid. ${sold.map((m) => MODES[m]).join('; ')}`)
+        : z.string().max(32).optional().describe('How the contract is paid. No mode is sold now'),
+      term: !first || sold.includes('per_request')
+        ? term.optional().describe(`Days, one of the terms in the catalog entry${first ? '; required unless mode is per_request' : ''}`)
         : term.describe('Days, one of the terms in the catalog entry'),
       budget: z.string().describe('Positive amount the contract may spend'),
       ...(sold.some((m) => m !== 'pass') ? { deposit: z.string().optional().describe('Positive amount to deposit first; not for a pass') } : {}),
@@ -172,7 +178,7 @@ export function registerGatewayTools(server: McpServer): void {
       alias: z.string().optional().describe('A name for this contract chain: lowercase letters, digits, . - _'),
       datasetId: z.string().regex(/^[a-z0-9-]{1,48}$/).optional().describe('kind data only, and then required: the dataset to buy, as in the catalog (datasetId)'),
     },
-    async (args) => gatewayCall('POST', '/v1/harness/requests', args),
+    async (args) => (first ? gatewayCall('POST', '/v1/harness/requests', args) : fail(CONTRACTS_OFF, { code: 'CONTRACTS_OFF' })),
   );
 
   server.tool(

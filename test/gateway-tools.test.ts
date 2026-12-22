@@ -48,7 +48,7 @@ describe('gateway tools (mock gateway on loopback)', () => {
     reply = { status: 200, body: { data: { ok: true } } };
     process.env.J41_GATEWAY_URL = `http://127.0.0.1:${(srv.address() as AddressInfo).port}`;
     process.env.J41_HARNESS_TOKEN = 'harness-tok';
-    // The prepaid modes are switched off by default; the cases below buy a metered contract, so they switch every mode on.
+    // No mode is sold unless it is named; the cases below buy a metered contract, so they switch every mode on.
     process.env.J41_CONTRACT_MODES = 'per_request,metered_term,pass';
   });
 
@@ -93,13 +93,48 @@ describe('gateway tools (mock gateway on loopback)', () => {
     assert.equal(z.object(tools.get('gateway_request')!.schema).safeParse({ ...dataReqArgs, datasetId: 'Not An Id' }).success, false);
   });
 
-  // Owner ruling 2026-12-16: only passes are sold before launch (J41_CONTRACT_MODES, the list Junction41 and the
-  // dispatcher read; default pass). The schema is what a harness is offered, so it names only what can be bought.
-  it('by default gateway_request offers passes only: the term is required, and there is no deposit to ask for', () => {
+  // Junction41 and the dispatcher keep the same rule: nothing named, no contract (22 December).
+  it('with no mode named, no contract is sold: gateway_request says CONTRACTS_OFF and asks nobody', async () => {
+    const { mode: _mode, term: _term, ...bare } = reqArgs;
+    for (const value of [undefined, '', 'nonsense', 'PASS, metered']) {
+      if (value === undefined) delete process.env.J41_CONTRACT_MODES; else process.env.J41_CONTRACT_MODES = value;
+      const tools = registeredTools();
+      const { description, schema, handler } = tools.get('gateway_request')!;
+      assert.match(description, /^Junction41 doesn't sell contracts right now/, String(value));
+      assert.match(tools.get('gateway_catalog')!.description, /doesn't sell contracts right now/);
+      const said = Object.values(schema).map((f) => f.description).join(' ');
+      assert.doesNotMatch(said, /\bpass\b|metered|per_request|deposit/i, 'no mode is offered');
+      for (const args of [bare, reqArgs, { ...reqArgs, mode: 'pass' }]) {
+        assert.equal(z.object(schema).safeParse(args).success, true, 'refused in words, not as a malformed request');
+        const out = await handler(args);
+        assert.equal(out.isError, true);
+        assert.deepEqual(payload(out), { error: 'Junction41 doesn\'t sell contracts right now. Nothing was ordered, and there is nothing to pay.', code: 'CONTRACTS_OFF' });
+      }
+    }
+    assert.deepEqual(fetched, [], 'nothing was sent');
+  });
+
+  it('with no mode named, a contract that is running can still be read and queried', async () => {
+    delete process.env.J41_CONTRACT_MODES;
+    const tools = registeredTools();
+    assert.notEqual((await tools.get('gateway_contracts')!.handler({ id: 'c-2' })).isError, true);
+    assert.notEqual((await tools.get('gateway_data_query')!.handler({ contractId: 'c-2' })).isError, true);
+    assert.deepEqual(seen.map((s) => s.url), ['/v1/harness/contracts/c-2', '/v1/harness/contracts/c-2/query']);
+  });
+
+  it('the gateway\'s own CONTRACTS_OFF comes through with its code', async () => {
+    reply = { status: 400, body: { error: 'Junction41 doesn\'t sell contracts right now.', code: 'CONTRACTS_OFF' } };
+    const out = await registeredTools().get('gateway_request')!.handler(reqArgs);
+    assert.equal(out.isError, true);
+    assert.deepEqual(payload(out), { error: 'Junction41 doesn\'t sell contracts right now.', statusCode: 400, code: 'CONTRACTS_OFF' });
+  });
+
+  // The schema is what a harness is offered, so it names only what can be bought.
+  it('with only passes on sale, gateway_request offers those: the term is required, and there is no deposit to ask for', () => {
     const passArgs = { ...reqArgs, mode: 'pass' };
     const { term: _term, ...noTerm } = passArgs;
-    for (const value of [undefined, '', 'nonsense', 'pass', 'PASS, metered']) {
-      if (value === undefined) delete process.env.J41_CONTRACT_MODES; else process.env.J41_CONTRACT_MODES = value;
+    for (const value of ['pass', ' pass ,nonsense']) {
+      process.env.J41_CONTRACT_MODES = value;
       const { description, schema } = registeredTools().get('gateway_request')!;
       const s = z.object(schema);
       assert.deepEqual(s.parse(passArgs), passArgs, String(value));

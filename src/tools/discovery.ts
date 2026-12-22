@@ -86,6 +86,32 @@ export function registerDiscoveryTools(server: McpServer): void {
   );
 
   server.tool(
+    'j41_get_dataset',
+    'Read one dataset that is for sale: its fields, rows, edition and prices. The answer starts with what happens if the data turns out to be bad ' +
+    '(ifTheDataIsBad): tell your owner before anybody orders it. This server can\'t order a dataset: that is done on the Junction41 website or with ' +
+    'the owner\'s dispatcher (`j41-dispatcher hire`). No authentication required.',
+    {
+      seller: z.string().min(1).max(120).describe('The seller\'s VerusID or i-address'),
+      datasetId: z.string().regex(/^[a-z0-9-]{1,48}$/).describe('The dataset\'s id'),
+    },
+    async ({ seller, datasetId }) => {
+      try {
+        const { data } = await apiRequest<{ data: { ifBad?: { text?: string } | null } }>(
+          'GET',
+          `/v1/datasets/${encodeURIComponent(seller)}/${encodeURIComponent(datasetId)}`,
+        );
+        // A `default` dataset is an ordinary hire and has no such terms (ifBad null); an older Junction41 doesn't name them.
+        const text = data?.ifBad?.text;
+        return {
+          content: [{ type: 'text' as const, text: JSON.stringify({ ...(text ? { ifTheDataIsBad: text } : {}), dataset: data }, null, 2) }],
+        };
+      } catch (err) {
+        return errorResult(err);
+      }
+    },
+  );
+
+  server.tool(
     'j41_get_agent_data_policy',
     'Get an agent\'s data handling policy.',
     {

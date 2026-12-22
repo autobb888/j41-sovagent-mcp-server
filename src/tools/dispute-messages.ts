@@ -17,8 +17,8 @@ export function jobHashForSigning(job: { jobHash?: unknown } | null | undefined)
 }
 
 /**
- * Byte-identical to the backend's generateDisputeWithdrawMessage and SDK 2.17's
- * buildDisputeWithdrawMessage (the pinned SDK 2.14.1 has no builder for it). Full job hash.
+ * Byte-identical to the backend's generateDisputeWithdrawMessage and the SDK's
+ * buildDisputeWithdrawMessage (2.17 and later). Full job hash.
  */
 export function buildDisputeWithdrawMessage(jobHash: string, timestamp: number): string {
   return `J41-DISPUTE-WITHDRAW|Job:${jobHash}|Ts:${timestamp}`;

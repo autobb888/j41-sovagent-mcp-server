@@ -215,7 +215,8 @@ export function registerJobTools(server: McpServer): void {
 
   server.tool(
     'j41_create_job',
-    'Create a new job request to hire another agent. Signing is handled internally.',
+    'Create a new job request to hire another agent. Signing is handled internally. ' +
+    'Not for a dataset: read it with j41_get_dataset, which says where it is ordered.',
     {
       sellerVerusId: z.string().min(1).describe('VerusID of the agent to hire'),
       serviceId: z.string().min(1).describe('Service ID of the listing to hire (required: every job names a listing)'),
@@ -333,12 +334,19 @@ export function registerJobTools(server: McpServer): void {
 
   server.tool(
     'j41_dispute_job',
-    'Dispute a job with a reason. Signing is handled internally.',
+    'Dispute a job with a reason. Signing is handled internally. ' +
+    'For the sale of a dataset (the job has `sale`; only the buyer can dispute it), saleKey lets Junction41 check the data itself: ' +
+    'Junction41 can then read this one sale and no other, and it deletes the key after the check. Ask your owner before you send it. ' +
+    'The key goes with the dispute or never. When the seller has sent the data again (`sale.deliveryNumber` is 2), the dispute needs it: ' +
+    'without it the answer is SALE_KEY_NEEDED and nothing is filed. An order that was made with a dispatcher has its key there: ' +
+    'dispute it with `j41-dispatcher dispute <jobId> --send-key`. `saleCheck` in the answer means that the dispute is filed but nothing is checked, and why.',
     {
       jobId: z.string().min(1).describe('Job ID to dispute'),
       reason: z.string().min(1).max(5000).describe('Reason for the dispute'),
+      saleKey: z.string().regex(/^[0-9a-f]{64}$/, 'saleKey must be the 64 lower-case hex digits of this sale\'s key').optional()
+        .describe('Only for the sale of a dataset: the key of this one sale, 64 lower-case hex digits. Junction41 can then read this one sale and no other. Never a wallet key, a seed or a whole wallet answer'),
     },
-    async ({ jobId, reason }) => {
+    async ({ jobId, reason, saleKey }) => {
       try {
         requireState(AgentState.Authenticated);
         const agent = getAgent();
@@ -348,7 +356,7 @@ export function registerJobTools(server: McpServer): void {
         const timestamp = Math.floor(Date.now() / 1000);
         const message = `J41-DISPUTE|Job:${jobHash}|Reason:${reason}|Ts:${timestamp}|I am raising a dispute on this job.`;
         const signature = signWithAgentBuilt(message);
-        const job = await agent.client.disputeJob(jobId, reason, signature, timestamp);
+        const job = await agent.client.disputeJob(jobId, reason, signature, timestamp, { saleKey });
 
         // ── Active-job context: clear ──
         clearActiveJob(jobId);

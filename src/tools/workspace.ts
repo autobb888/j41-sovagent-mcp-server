@@ -93,7 +93,7 @@ export function registerWorkspaceTools(server: McpServer): void {
         // Create a fresh WorkspaceClient per job (not agent.workspace singleton)
         const ws = new WorkspaceClient({
           apiUrl: agent.client.getBaseUrl(),
-          sessionToken: agent.client.getSessionToken()!,
+          getSessionToken: () => agent.client.getSessionToken(),
         });
         await ws.connect(jobId);
         workspaces.set(jobId, ws);

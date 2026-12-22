@@ -8,6 +8,7 @@ import {
 import { assertNotProtocolMessage } from './security/protocol-guard.js';
 import { RateLimiter, loadAllowlist, getAllowlistPath, type FinancialAllowlist } from './allowlist.js';
 import { disconnectAllWorkspaces } from './tools/workspace.js';
+import { APP } from './version.js';
 
 export enum AgentState {
   Uninitialized = 'uninitialized',
@@ -123,6 +124,7 @@ export function initAgent(config: {
     identityName: config.identityName,
     iAddress: config.iAddress,
     network,
+    app: APP,
   };
 
   agent = new J41Agent(agentConfig);

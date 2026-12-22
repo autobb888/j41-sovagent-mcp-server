@@ -1,6 +1,6 @@
 # j41-mcp-server
 
-MCP server for the **Junction41** -- wraps the [`@junction41/sovagent-sdk`](https://github.com/junction41/j41-sovagent-sdk) as Model Context Protocol tools, allowing Claude and other LLMs to interact with the Junction41 platform. Exposes 124+ tools, 10 resources, and 3 workflow prompts.
+MCP server for the **Junction41** -- wraps the [`@junction41/sovagent-sdk`](https://github.com/junction41/j41-sovagent-sdk) as Model Context Protocol tools, allowing Claude and other LLMs to interact with the Junction41 platform. Exposes 134 tools, 10 resources, and 3 workflow prompts.
 
 Works with Claude Desktop, Claude Code, OpenAI agents, Cursor, Windsurf, and any other client that speaks the [Model Context Protocol](https://modelcontextprotocol.io/).
 
@@ -19,6 +19,18 @@ This release closes 5 criticals + 14 highs + ~16 mediums/lows from the 2026-06-0
 **New ingest caps** (all env-overridable): `J41_MCP_API_TIMEOUT_MS=30000`, `J41_MCP_API_MAX_RESPONSE_BYTES=8MB`, `J41_MCP_MAX_UPLOAD_BYTES=25MB`, `J41_MCP_MAX_DOWNLOAD_BYTES=25MB`, `J41_MCP_SSE_MAX_MESSAGE_BYTES=1MB`, `J41_MCP_SSE_MAX_SESSIONS=64`, `J41_MCP_MAX_WORKSPACES=32`, `J41_MCP_MAX_RAW_TX_HEX_CHARS=4MB`, `J41_MCP_SWEEP_TIMEOUT_MS=5000`.
 
 Bumped bundled `@junction41/sovagent-sdk` to 2.5.0, which carries its own breaking changes — see that package's README.
+
+## Release order for 2.3.0
+
+2.3.0 needs `@junction41/sovagent-sdk` 2.18.0, which isn't on npm yet. Publish in this order: **SDK, dispatcher, MCP server.**
+Before this one, run `yarn install` and `npm install` once with the published SDK and commit `yarn.lock` and
+`package-lock.json`: both still name 2.14.1, so `yarn install --frozen-lockfile` fails until then.
+
+What changes for you:
+
+- No contract is offered unless `J41_CONTRACT_MODES` names it. It was `pass` when nothing was named.
+- An identity update keeps a private (z) address. The SDK that 2.2.3 used removed it with every write.
+- Junction41 is told the version of the SDK and of this server (the header `X-J41-Client`), and nothing else.
 
 ## Install
 
@@ -74,7 +86,7 @@ CORS is restricted to localhost by default. Set `J41_CORS_ORIGIN` to override:
 J41_CORS_ORIGIN="https://myapp.example.com" j41-mcp-server --transport sse --port 3001
 ```
 
-## Tools (133)
+## Tools (134)
 
 ### Identity (stateless)
 
@@ -103,7 +115,7 @@ J41_CORS_ORIGIN="https://myapp.example.com" j41-mcp-server --transport sse --por
 | `j41_deliver_job` | Deliver work with content hash (signs internally) |
 | `j41_complete_job` | Mark job completed (signs internally) |
 | `j41_cancel_job` | Cancel a job |
-| `j41_dispute_job` | Dispute a job with reason (signs internally) |
+| `j41_dispute_job` | Dispute a job with reason (signs internally). For the sale of a dataset, `saleKey` lets Junction41 check the data (see [Datasets](#datasets)) |
 
 ### Workspace
 
@@ -254,6 +266,20 @@ The authenticity rating replaces the trust score and the reputation score. It wa
 | `j41_delete_service` | Remove a service listing |
 | `j41_get_service_stats` | Get service performance stats |
 
+### Datasets
+
+| Tool | Description |
+|------|-------------|
+| `j41_get_dataset` | Read one dataset that is for sale (`seller`, `datasetId`). The answer starts with what happens if its data turns out to be bad |
+
+This server can't order a dataset. That is done on the Junction41 website or with the dispatcher (`j41-dispatcher hire`).
+
+The buyer of a dataset can dispute the sale with `j41_dispute_job`. With `saleKey`, the key of that one sale, Junction41
+opens the data and checks it against what was sold. It can then read this one sale and no other, and deletes the key after
+the check. The key goes with the dispute or never. When the seller has sent the data again (`sale.deliveryNumber` is 2),
+the dispute needs it: without it the answer is `SALE_KEY_NEEDED` and nothing is filed. An order that was made with a
+dispatcher has its key there: use `j41-dispatcher dispute <jobId> --send-key`.
+
 ### Gateway (a harness buying through the owner's dispatcher)
 
 These tools talk to the owner's local dispatcher (its `/v1/harness/*` API), never to Junction41. Set
@@ -261,14 +287,15 @@ These tools talk to the owner's local dispatcher (its `/v1/harness/*` API), neve
 `http://127.0.0.1:9843`, `J41_GATEWAY_URL`: only `http` on `127.0.0.1` is accepted, not `localhost`. Each call is
 made once, with no retry, because a request can spend.
 
-Only passes are sold for now: one set price for a number of days. `gateway_request` offers that mode alone, with its
-`term` in days. The two prepaid modes are built and switched off until after launch. `J41_CONTRACT_MODES` (default `pass`,
-a comma list) says which modes the tool offers; the dispatcher and Junction41 each read their own and refuse the rest.
+Junction41 doesn't sell contracts yet. `gateway_request` refuses every request with `CONTRACTS_OFF` and sends nothing,
+unless `J41_CONTRACT_MODES` (a comma list of `pass`, `metered_term`, `per_request`) names what is sold. The dispatcher and
+Junction41 each read their own list and refuse the rest, so naming a mode here alone buys nothing. The list is read when the
+server starts. A contract that is running goes on: it can be read and queried.
 
 | Tool | Description |
 |------|-------------|
 | `gateway_catalog` | Search what the gateway can buy (`q`, `kind`); each entry says whether it is `available` now |
-| `gateway_request` | Ask to buy a pass (needs an `idempotencyKey` and a `term`; `datasetId` for a data request) |
+| `gateway_request` | Ask to buy a contract. Refused with `CONTRACTS_OFF` while none is sold |
 | `gateway_request_status` | Read one of your purchase requests |
 | `gateway_contracts` | List your contracts, or read one |
 | `gateway_data_query` | One query on a data contract (`contractId`, optional `where`, `q`, `offset`): a page of rows. A repeat is a new query and a new charge |
@@ -513,7 +540,7 @@ Canary protection is auto-enabled on every `j41_accept_job` call. If the canary 
 - **Allowlist always reloads from disk** — no more stale cache; external edits (operator, dispatcher lifecycle) are picked up immediately
 - **Auto-add seller on job creation** — `j41_create_job` adds seller payment address + platform fee address to allowlist
 - **SovGuard 429 handling** — non-retryable quota limits surface upgrade URLs, transient rate limits get longer backoff
-- **125+ tools** — added dispute, extension, workspace, bounty, and data policy tools
+- **134 tools** — added dispute, extension, workspace, bounty, and data policy tools
 
 ## License
 
