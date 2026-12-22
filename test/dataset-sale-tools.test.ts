@@ -26,6 +26,7 @@ describe('the sale of a dataset', () => {
   const kp = generateKeypair('verustest');
   let calls: Array<{ url: string; method: string; body: any; headers: any }> = [];
   let answer: { status: number; body: unknown };
+  let job: Record<string, unknown>;
   let origFetch: typeof fetch;
 
   before(() => {
@@ -35,48 +36,47 @@ describe('the sale of a dataset', () => {
     globalThis.fetch = (async (url: string, init: any = {}) => {
       const method = init.method || 'GET';
       calls.push({ url: String(url), method, body: init.body ? JSON.parse(init.body) : undefined, headers: init.headers });
-      const a = method === 'GET' && /\/v1\/jobs\/[^/]+$/.test(String(url)) ? { status: 200, body: { data: { id: 'job-1', jobHash: HASH } } } : answer;
+      const a = method === 'GET' && /\/v1\/jobs\/[^/]+$/.test(String(url)) ? { status: 200, body: { data: job } } : answer;
       return new Response(JSON.stringify(a.body), { status: a.status, headers: { 'content-type': 'application/json' } });
     }) as any;
   });
   after(() => { globalThis.fetch = origFetch; resetAgent(); });
-  beforeEach(() => { calls = []; answer = { status: 200, body: { data: { id: 'job-1', status: 'disputed' } } }; });
+  beforeEach(() => { calls = []; job = { id: 'job-1', jobHash: HASH }; answer = { status: 200, body: { data: { id: 'job-1', status: 'disputed' } } }; });
   const post = () => calls.find((c) => c.method === 'POST')!;
 
-  it('j41_dispute_job sends the key of the sale beside the signed text, which doesn\'t have it', async () => {
+  // The key would have to be pasted into the conversation, and then it stands in the transcript. The dispatcher and the
+  // website send it straight from where it is.
+  it('j41_dispute_job takes no key, whatever it is called with', async () => {
+    assert.deepEqual(Object.keys(tool('j41_dispute_job').schema).sort(), ['jobId', 'reason', 'withoutSaleKey']);
     const out = await tool('j41_dispute_job').handler({ jobId: 'job-1', reason: 'rows are missing', saleKey: KEY });
+    assert.ok(!out.isError, out.content[0].text);
+    assert.ok(!JSON.stringify(calls).includes(KEY));
+  });
+
+  it('a dispute about a dataset is not filed without its key by accident: the answer names the two ways that send it', async () => {
+    job = { id: 'job-1', jobHash: HASH, sale: { deliveryNumber: 1 } };
+    const out = await tool('j41_dispute_job').handler({ jobId: 'job-1', reason: 'rows are missing' });
+    assert.equal(out.isError, true);
+    assert.equal(said(out).code, 'SALE_KEY_ELSEWHERE');
+    assert.match(out.content[0].text, /j41-dispatcher dispute job-1 --send-key/);
+    assert.match(out.content[0].text, /website/);
+    assert.equal(post(), undefined);
+  });
+
+  it('said on purpose, it is filed without the key, and SALE_KEY_NEEDED comes back with its code', async () => {
+    job = { id: 'job-1', jobHash: HASH, sale: { deliveryNumber: 1 } };
+    const out = await tool('j41_dispute_job').handler({ jobId: 'job-1', reason: 'rows are missing', withoutSaleKey: true });
     assert.ok(!out.isError, out.content[0].text);
     const { url, body } = post();
     assert.equal(url, 'https://api.example.test/v1/jobs/job-1/dispute');
-    assert.equal(body.saleKey, KEY);
+    assert.equal('saleKey' in body, false);
     const signed = `J41-DISPUTE|Job:${HASH}|Reason:rows are missing|Ts:${body.timestamp}|I am raising a dispute on this job.`;
     assert.equal(verifyMessage(signed, kp.address, body.signature, 'verustest'), true);
-    assert.ok(!out.content[0].text.includes(KEY));
-  });
-
-  it('without a key it sends none, and SALE_KEY_NEEDED comes back with its code', async () => {
+    calls = [];
     answer = { status: 400, body: { error: { code: 'SALE_KEY_NEEDED', message: 'Send the key of this sale along. Nothing was filed.' } } };
-    const out = await tool('j41_dispute_job').handler({ jobId: 'job-1', reason: 'wrong again' });
-    assert.equal('saleKey' in post().body, false);
-    assert.equal(out.isError, true);
-    assert.equal(said(out).code, 'SALE_KEY_NEEDED');
-  });
-
-  it('only 64 lower-case hex digits are a key, and the refusal doesn\'t repeat what came', () => {
-    const schema = z.object(tool('j41_dispute_job').schema);
-    assert.equal(schema.safeParse({ jobId: 'j', reason: 'r', saleKey: KEY }).success, true);
-    for (const bad of [KEY.toUpperCase(), KEY.slice(1), `${KEY}00`, 'secret-extended-key-main1qqq']) {
-      const r = schema.safeParse({ jobId: 'j', reason: 'r', saleKey: bad });
-      assert.equal(r.success, false);
-      assert.ok(!JSON.stringify(r.error).includes(bad));
-    }
-  });
-
-  it('it says what the key lets Junction41 read, and to ask first', () => {
-    const { description, schema } = tool('j41_dispute_job');
-    assert.match(description, /Junction41 can then read this one sale and no other/);
-    assert.match(description, /Ask your owner before you send it/);
-    assert.match(schema.saleKey.description!, /Junction41 can then read this one sale and no other/);
+    const second = await tool('j41_dispute_job').handler({ jobId: 'job-1', reason: 'wrong again', withoutSaleKey: true });
+    assert.equal(second.isError, true);
+    assert.equal(said(second).code, 'SALE_KEY_NEEDED');
   });
 
   it('j41_get_dataset says what bad data leads to before anything else', async () => {

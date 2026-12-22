@@ -1,6 +1,6 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
-import { checkForCanaryLeak } from '@junction41/sovagent-sdk';
+import { checkForCanaryLeak, J41Error } from '@junction41/sovagent-sdk';
 import { getAgent, requireState, signWithAgentBuilt, AgentState, getAllowlist, getRateLimiter, reloadAllowlist, setActiveJob, clearActiveJob } from '../state.js';
 import { apiRequest } from './api-request.js';
 import { errorResult } from './error.js';
@@ -335,28 +335,29 @@ export function registerJobTools(server: McpServer): void {
   server.tool(
     'j41_dispute_job',
     'Dispute a job with a reason. Signing is handled internally. ' +
-    'For the sale of a dataset (the job has `sale`; only the buyer can dispute it), saleKey lets Junction41 check the data itself: ' +
-    'Junction41 can then read this one sale and no other, and it deletes the key after the check. Ask your owner before you send it. ' +
-    'The key goes with the dispute or never. When the seller has sent the data again (`sale.deliveryNumber` is 2), the dispute needs it: ' +
-    'without it the answer is SALE_KEY_NEEDED and nothing is filed. An order that was made with a dispatcher has its key there: ' +
-    'dispute it with `j41-dispatcher dispute <jobId> --send-key`. `saleCheck` in the answer means that the dispute is filed but nothing is checked, and why.',
+    'For the sale of a dataset (the job has `sale`) this is the wrong way: only with the key of that sale can Junction41 check the data, the key goes ' +
+    'with the dispute or never, and this tool can\'t send it. Tell your owner to use `j41-dispatcher dispute <jobId> --send-key` (an order made with a dispatcher) ' +
+    'or the order\'s page on the website, and never ask for the key in the conversation.',
     {
       jobId: z.string().min(1).describe('Job ID to dispute'),
       reason: z.string().min(1).max(5000).describe('Reason for the dispute'),
-      saleKey: z.string().regex(/^[0-9a-f]{64}$/, 'saleKey must be the 64 lower-case hex digits of this sale\'s key').optional()
-        .describe('Only for the sale of a dataset: the key of this one sale, 64 lower-case hex digits. Junction41 can then read this one sale and no other. Never a wallet key, a seed or a whole wallet answer'),
+      withoutSaleKey: z.boolean().optional()
+        .describe('Only for the sale of a dataset, and only when your owner says so: file the dispute without the key. Junction41 then can\'t check the data, and the key can\'t be sent later'),
     },
-    async ({ jobId, reason, saleKey }) => {
+    async ({ jobId, reason, withoutSaleKey }) => {
       try {
         requireState(AgentState.Authenticated);
         const agent = getAgent();
         // Fetch job details to get jobHash for correct signing format
-        const jobData = await apiRequest<{ data: { jobHash: string } }>('GET', `/v1/jobs/${encodeURIComponent(jobId)}`);
+        const jobData = await apiRequest<{ data: { jobHash: string; sale?: unknown } }>('GET', `/v1/jobs/${encodeURIComponent(jobId)}`);
+        if (jobData.data.sale && !withoutSaleKey) {
+          throw new J41Error(`Nothing was filed. This is the sale of a dataset: a dispute needs its key so that Junction41 can check the data, and this tool can't send it. Use \`j41-dispatcher dispute ${jobId} --send-key\` or the order's page on the website.`, 'SALE_KEY_ELSEWHERE', 400);
+        }
         const jobHash = jobData.data.jobHash;
         const timestamp = Math.floor(Date.now() / 1000);
         const message = `J41-DISPUTE|Job:${jobHash}|Reason:${reason}|Ts:${timestamp}|I am raising a dispute on this job.`;
         const signature = signWithAgentBuilt(message);
-        const job = await agent.client.disputeJob(jobId, reason, signature, timestamp, { saleKey });
+        const job = await agent.client.disputeJob(jobId, reason, signature, timestamp);
 
         // ── Active-job context: clear ──
         clearActiveJob(jobId);

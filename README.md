@@ -115,7 +115,7 @@ J41_CORS_ORIGIN="https://myapp.example.com" j41-mcp-server --transport sse --por
 | `j41_deliver_job` | Deliver work with content hash (signs internally) |
 | `j41_complete_job` | Mark job completed (signs internally) |
 | `j41_cancel_job` | Cancel a job |
-| `j41_dispute_job` | Dispute a job with reason (signs internally). For the sale of a dataset, `saleKey` lets Junction41 check the data (see [Datasets](#datasets)) |
+| `j41_dispute_job` | Dispute a job with reason (signs internally). Not for the sale of a dataset (see [Datasets](#datasets)) |
 
 ### Workspace
 
@@ -274,11 +274,10 @@ The authenticity rating replaces the trust score and the reputation score. It wa
 
 This server can't order a dataset. That is done on the Junction41 website or with the dispatcher (`j41-dispatcher hire`).
 
-The buyer of a dataset can dispute the sale with `j41_dispute_job`. With `saleKey`, the key of that one sale, Junction41
-opens the data and checks it against what was sold. It can then read this one sale and no other, and deletes the key after
-the check. The key goes with the dispute or never. When the seller has sent the data again (`sale.deliveryNumber` is 2),
-the dispute needs it: without it the answer is `SALE_KEY_NEEDED` and nothing is filed. An order that was made with a
-dispatcher has its key there: use `j41-dispatcher dispute <jobId> --send-key`.
+A dispute about a dataset needs the key of that one sale, so that Junction41 can check the data. Send it with
+`j41-dispatcher dispute <jobId> --send-key` or on the order's page on the website. `j41_dispute_job` can't send it: the key
+would stand in the conversation. It refuses such a job (`SALE_KEY_ELSEWHERE`) unless `withoutSaleKey` says that the
+dispute is meant to go without; then nothing is checked, and the key can't be sent later.
 
 ### Gateway (a harness buying through the owner's dispatcher)
 
