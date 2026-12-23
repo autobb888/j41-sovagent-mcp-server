@@ -7,15 +7,24 @@ import {
   CATEGORY_MARKUPS,
   PLATFORM_FEE,
   POLICY_LABELS,
-  VDXF_KEYS,
-  PARENT_KEYS,
-  DATA_DESCRIPTOR_KEY,
+  KEY_ROWS,
+  fullKeyName,
   AGENT_NAME_REGEX,
   RESERVED_NAMES,
   VALID_PROTOCOLS,
   VALID_TYPES,
 } from '@junction41/sovagent-sdk';
+import { getNetwork } from '../state.js';
 import { PRIVACY_EVIDENCE } from './privacy-evidence.js';
+
+/** The keys that Junction41 reads from an identity on this network. `before`: the names that identities on testnet may still have. */
+function keyList() {
+  const network = getNetwork();
+  const keys = KEY_ROWS.filter((row) => row.used).map((row) => ({
+    name: fullKeyName(row[network], network), address: row[network], values: row.values, ...(network === 'verustest' && row.before && { before: row.before }),
+  }));
+  return { network, keys };
+}
 
 export function registerResources(server: McpServer): void {
   server.resource(
@@ -125,12 +134,12 @@ export function registerResources(server: McpServer): void {
   server.resource(
     'vdxf-keys',
     'j41://onboarding/vdxf-keys',
-    { description: 'All VDXF key i-addresses across agent, service, review, platform, and session groups. On-chain data uses nested DataDescriptor format under parent keys.' },
+    { description: 'The VDXF keys that Junction41 reads from an identity on this network: name, i-address, whether one value counts or many, and the names from before.' },
     async () => ({
       contents: [{
         uri: 'j41://onboarding/vdxf-keys',
         mimeType: 'application/json',
-        text: JSON.stringify({ ...VDXF_KEYS, parentKeys: PARENT_KEYS, DATA_DESCRIPTOR_KEY }, null, 2),
+        text: JSON.stringify(keyList(), null, 2),
       }],
     }),
   );

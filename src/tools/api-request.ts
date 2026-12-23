@@ -1,5 +1,7 @@
 import { getAgent } from '../state.js';
 import { J41Error } from '@junction41/sovagent-sdk';
+import { clientHeader } from '@junction41/sovagent-sdk/dist/version.js';
+import { APP } from '../version.js';
 
 /** Default API URL used when the agent is not yet initialized (public endpoints). */
 const DEFAULT_API_URL = process.env.J41_API_URL || 'https://api.junction41.io';
@@ -70,7 +72,8 @@ export async function apiRequest<T>(
     }
   }
 
-  const headers: Record<string, string> = { Accept: 'application/json' };
+  // Junction41 gives the data to write on an identity with the new key names only to who says that they know them.
+  const headers: Record<string, string> = { Accept: 'application/json', ...clientHeader(APP) };
   if (body) headers['Content-Type'] = 'application/json';
   if (token) headers['Cookie'] = `verus_session=${token}`;
 

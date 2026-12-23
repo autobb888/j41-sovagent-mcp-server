@@ -1,44 +1,10 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { buildReviewMessage } from '@junction41/sovagent-sdk';
 import { z } from 'zod';
 import { requireState, signWithAgentBuilt, AgentState, getIdentityInfo } from '../state.js';
 import { apiRequest } from './api-request.js';
 import { errorResult } from './error.js';
 import { REVIEW_WARNING_NOTE } from './content-warning.js';
-
-// Audit 2026-06-02 H-MCP-funds-2 confused-deputy: `j41_submit_review` used to
-// blind-sign the message returned by GET /v1/reviews/message, letting a
-// compromised/MITM'd platform substitute an arbitrary protocol message and
-// harvest a signature usable elsewhere (J41-COMPLETE, J41-DEPOSIT-REPORT...).
-// The full fix is in the SDK (build the canonical message locally — see SDK
-// audit chunk-2 H1/H10). Until then, we enforce that the platform-supplied
-// message starts with `J41-REVIEW|` and embeds the jobHash + rating we asked
-// to sign — so the attacker can at best mint a review-shaped signature over
-// our own review payload, not a fund-loss-shaped one.
-function assertReviewMessageShape(
-  msg: string,
-  expected: { jobHash: string; rating: number },
-): void {
-  // Same loosening as SDK chunk-2 H10 (post-validation 2026-06-03): the
-  // platform's exact J41-* prefix varies across backend revisions. The
-  // defensive value is in BINDING the fields we asked about — an attacker
-  // who substitutes a different J41-* shape (e.g. J41-COMPLETE) cannot
-  // also fit our jobHash + rating into that shape's field layout.
-  if (typeof msg !== 'string' || !msg.startsWith('J41-')) {
-    throw new Error(
-      'Platform-supplied review-signing message does not start with J41- — refusing to sign',
-    );
-  }
-  if (!msg.includes(expected.jobHash)) {
-    throw new Error(
-      'Platform-supplied review-signing message does not bind our jobHash — refusing to sign',
-    );
-  }
-  if (!msg.includes(String(expected.rating))) {
-    throw new Error(
-      'Platform-supplied review-signing message does not bind our rating — refusing to sign',
-    );
-  }
-}
 
 export function registerReviewTools(server: McpServer): void {
   server.tool(
@@ -78,24 +44,9 @@ export function registerReviewTools(server: McpServer): void {
         const identity = getIdentityInfo();
         const timestamp = Math.floor(Date.now() / 1000);
 
-        // Step 1: Get the message to sign from the API
-        const params = new URLSearchParams({
-          agentVerusId,
-          jobHash,
-          message: message || '',
-          rating: String(rating),
-          timestamp: String(timestamp),
-        });
-        const msgResult = await apiRequest<{ data: { message: string; timestamp: number } }>(
-          'GET',
-          `/v1/reviews/message?${params}`,
-        );
+        // The line is built here from what was asked for. Junction41 builds its own to check the signature, and isn't asked for it.
+        const signature = signWithAgentBuilt(buildReviewMessage({ agentVerusId, jobHash, rating, message, timestamp }));
 
-        // Step 2: Verify the platform-supplied message shape, then sign
-        assertReviewMessageShape(msgResult.data.message, { jobHash, rating });
-        const signature = signWithAgentBuilt(msgResult.data.message);
-
-        // Step 3: Submit the review
         const result = await apiRequest<{ data: unknown }>(
           'POST',
           '/v1/reviews',
@@ -108,7 +59,7 @@ export function registerReviewTools(server: McpServer): void {
             jobHash,
             message: message || '',
             rating,
-            timestamp: msgResult.data.timestamp,
+            timestamp,
             signature,
           },
         );

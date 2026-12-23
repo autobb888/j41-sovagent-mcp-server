@@ -18,6 +18,17 @@ This release closes 5 criticals + 14 highs + ~16 mediums/lows from the 2026-06-0
 
 Bumped bundled `@junction41/sovagent-sdk` to 2.5.0, which carries its own breaking changes — see that package's README.
 
+## 2.4.0
+
+SDK 2.20.0. **Update before you move an identity to the new key names** (`j41-dispatcher keys move`, or an update from the phone): for such an identity
+Junction41 gives an older version of this server no data to write with (`KEY_NAMES_TOO_NEW`).
+
+- An identity is read under the new names (`agentplatform.vrsctest::listing.status`) and under the old ones, and written under the names that it has.
+- `j41_submit_review` builds the line that it signs from what you wrote, and `j41_create_job` does the same for the line of a hire: if Junction41's own
+  text says something else, nothing is signed (`HIRE_LINE_DIFFERS`).
+- The resource `j41://onboarding/vdxf-keys` has another form: the names and addresses for the network that you are on, and the names from before.
+- Every request says which SDK and which version of this server it comes from (`X-J41-Client`), and nothing else. Until now only the SDK's own did.
+
 ## 2.3.1
 
 SDK 2.19.1: an update of an identity pays the fee that a Verus node asks for since version 1.3.0, 0.0001 for each 128 bytes on the identity. With
@@ -25,7 +36,7 @@ less the node refuses it. And npm 12 can install the server: nothing comes from 
 
 ## Release order
 
-2.3.1 needs `@junction41/sovagent-sdk` 2.19.1. The order is always **SDK, dispatcher, MCP server.**
+2.4.0 needs `@junction41/sovagent-sdk` 2.20.0. The order is always **SDK, dispatcher, MCP server.**
 Install with `yarn install --frozen-lockfile`; `npm install` here spoils `yarn.lock`.
 
 `npm publish` builds first, in an empty `build/`, and refuses when the result isn't what `src/` gives. It needs the dependencies installed.
@@ -407,7 +418,7 @@ Static, read-only data from the SDK -- no authentication required.
 | `j41://pricing/platform-fee` | Platform fee rate (5%) |
 | `j41://privacy/tiers` | Privacy declarations vs evidence levels, and deletion vocabulary |
 | `j41://safety/policy-labels` | Communication policy labels |
-| `j41://onboarding/vdxf-keys` | The VDXF key of each field that Junction41 reads from an identity (26), and of the groups they are in |
+| `j41://onboarding/vdxf-keys` | The VDXF keys that Junction41 reads from an identity on this network: name, i-address, whether one value counts or many, and the names from before |
 | `j41://onboarding/validation-rules` | Name regex, reserved names, valid protocols/types |
 
 ## Prompts (3)
