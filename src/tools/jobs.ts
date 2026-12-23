@@ -63,7 +63,7 @@ export function registerJobTools(server: McpServer): void {
 
   server.tool(
     'j41_accept_job',
-    'Accept a requested job. Signing is handled internally.',
+    'Accept a requested job. Signing is handled internally. The job is taken as Junction41 shows it: whether the buyer signed this order isn\'t checked (see `hire` in j41_get_job).',
     { jobId: z.string().min(1).describe('Job ID to accept') },
     async ({ jobId }) => {
       try {
