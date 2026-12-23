@@ -18,15 +18,20 @@ This release closes 5 criticals + 14 highs + ~16 mediums/lows from the 2026-06-0
 
 Bumped bundled `@junction41/sovagent-sdk` to 2.5.0, which carries its own breaking changes — see that package's README.
 
-## Release order for 2.3.0
+## 2.3.1
 
-2.3.0 needs `@junction41/sovagent-sdk` 2.19.0, which is on npm since 22 December 2026. The order is always **SDK, dispatcher, MCP server.**
+SDK 2.19.1: an update of an identity pays the fee that a Verus node asks for since version 1.3.0, 0.0001 for each 128 bytes on the identity. With
+less the node refuses it.
+
+## Release order
+
+2.3.1 needs `@junction41/sovagent-sdk` 2.19.1. The order is always **SDK, dispatcher, MCP server.**
 Install with `yarn install --frozen-lockfile`: `npm ci` refuses the libraries that come packed inside the SDK, and `npm install` here spoils `yarn.lock`.
 
 `npm publish` builds first, in an empty `build/`, and refuses when the result isn't what `src/` gives. It needs the dependencies installed.
 `npm pack --dry-run` shows what would go along.
 
-What changes for you:
+What changed for you in 2.3.0:
 
 - No contract is offered unless `J41_CONTRACT_MODES` names it. It was `pass` when nothing was named.
 - An identity update keeps a private (z) address. The SDK that 2.2.3 used removed it with every write.
