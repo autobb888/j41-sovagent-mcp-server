@@ -21,12 +21,12 @@ Bumped bundled `@junction41/sovagent-sdk` to 2.5.0, which carries its own breaki
 ## 2.3.1
 
 SDK 2.19.1: an update of an identity pays the fee that a Verus node asks for since version 1.3.0, 0.0001 for each 128 bytes on the identity. With
-less the node refuses it.
+less the node refuses it. And npm 12 can install the server: nothing comes from GitHub any more, and nothing needs an install script.
 
 ## Release order
 
 2.3.1 needs `@junction41/sovagent-sdk` 2.19.1. The order is always **SDK, dispatcher, MCP server.**
-Install with `yarn install --frozen-lockfile`: `npm ci` refuses the libraries that come packed inside the SDK, and `npm install` here spoils `yarn.lock`.
+Install with `yarn install --frozen-lockfile`; `npm install` here spoils `yarn.lock`.
 
 `npm publish` builds first, in an empty `build/`, and refuses when the result isn't what `src/` gives. It needs the dependencies installed.
 `npm pack --dry-run` shows what would go along.
