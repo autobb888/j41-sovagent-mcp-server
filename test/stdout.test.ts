@@ -28,7 +28,9 @@ async function junction41() {
 it('stdout has only messages of the protocol, also when the SDK has something to say', async () => {
   const j41 = await junction41();
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'j41-mcp-'));
-  const child = spawn(process.execPath, ['--import', 'tsx', 'src/index.ts'], { cwd: root, env: { ...process.env, HOME: home, J41_ALLOW_INSECURE: '1' }, stdio: ['pipe', 'pipe', 'pipe'] });
+  const { wif } = generateKeypair('verustest');
+  const settings = { HOME: home, J41_ALLOW_INSECURE: '1', J41_API_URL: j41.url, J41_WIF: wif };
+  const child = spawn(process.execPath, ['--import', 'tsx', 'src/index.ts'], { cwd: root, env: { ...process.env, ...settings }, stdio: ['pipe', 'pipe', 'pipe'] });
   let stdout = '';
   let stderr = '';
   child.stderr.on('data', (d) => { stderr += d; });
@@ -43,8 +45,7 @@ it('stdout has only messages of the protocol, also when the SDK has something to
   try {
     await ask(1, 'initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test', version: '1' } });
     send({ method: 'notifications/initialized' });
-    const { wif } = generateKeypair('verustest');
-    await ask(2, 'tools/call', { name: 'j41_init_agent', arguments: { apiUrl: j41.url, wif, identityName: 'one.agentplatform@', network: 'verustest' } });
+    await ask(2, 'tools/call', { name: 'j41_init_agent', arguments: { identityName: 'one.agentplatform@', network: 'verustest' } });
     await ask(3, 'tools/call', { name: 'j41_authenticate', arguments: {} });
     const lines = stdout.split('\n').filter(Boolean);
     assert.equal(lines.length, 3, stdout);

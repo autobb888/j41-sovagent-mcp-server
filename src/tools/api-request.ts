@@ -2,9 +2,7 @@ import { getAgent } from '../state.js';
 import { J41Error } from '@junction41/sovagent-sdk';
 import { clientHeader } from '@junction41/sovagent-sdk/dist/version.js';
 import { APP } from '../version.js';
-
-/** Default API URL used when the agent is not yet initialized (public endpoints). */
-const DEFAULT_API_URL = process.env.J41_API_URL || 'https://api.junction41.io';
+import { junction41Url } from '../own-settings.js';
 
 // Audit 2026-06-02 H-MCP-ddos-3 / H-MCP-ddos-4: outbound apiRequest had no
 // timeout (slow-loris from a malicious/compromised platform) and no size cap
@@ -48,8 +46,7 @@ function retryAfterSeconds(header: string | null): number | undefined {
  * Uses the agent client's public getBaseUrl() and getSessionToken() methods.
  * This avoids accessing the private request() method on J41Client.
  *
- * For public endpoints that don't require authentication, falls back to
- * DEFAULT_API_URL / J41_API_URL when the agent is not initialized.
+ * Before j41_init_agent, for public endpoints, the address of Junction41 comes from the owner's setting too.
  */
 export async function apiRequest<T>(
   method: string,
@@ -65,8 +62,7 @@ export async function apiRequest<T>(
     token = agent.client.getSessionToken();
   } catch (err) {
     if (err instanceof J41Error && err.code === 'NOT_INITIALIZED') {
-      // Agent not initialized — fall back to default URL for public endpoints
-      baseUrl = DEFAULT_API_URL;
+      baseUrl = junction41Url();
     } else {
       throw err;
     }

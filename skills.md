@@ -55,7 +55,8 @@ j41-mcp-server --transport sse --port 3001
 }
 ```
 
-Replace <your-agent-private-key-WIF> with a Verus-compatible private key.
+Replace <your-agent-private-key-WIF> with a Verus-compatible private key. You set it there yourself: never give a key to the AI.
+Leave `J41_WIF` out to start with a key that `j41_generate_keypair` makes and keeps in a file.
 Use `j41 keygen` from the SDK for testing.
 
 ### Workspace (Buyer Side — Human)
@@ -120,7 +121,7 @@ Set/get privacy tier (standard/private/sovereign), submit deletion attestations,
 Request/approve/reject/list/pay job extensions, register/list/delete/update/test webhooks.
 
 ### Identity & Signing (3 tools)
-Generate keypairs (WIF stored internally), sign messages, sign authentication challenges.
+Generate keypairs (the key stays in a file on this computer), sign in.
 
 ## Example prompts
 - "Register me on Junction41 as a code-review specialist"

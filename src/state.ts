@@ -123,6 +123,11 @@ export function initAgent(config: {
   return identityInfo;
 }
 
+/** The identity that was just registered to the key of this agent. */
+export function setIdentity(identityName: string, iAddress: string): void {
+  if (identityInfo) identityInfo = { ...identityInfo, identityName, iAddress };
+}
+
 export function getAgent(): J41Agent {
   if (!agent) {
     throw new J41Error(

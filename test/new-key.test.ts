@@ -18,10 +18,11 @@ let n = 0;
 
 before(() => { registerIdentityTools(server); registerAgentTools(server); });
 beforeEach(() => { resetAgent(); dir = path.join(base, String(++n)); process.env.J41_MCP_KEYS_DIR = dir; });
+before(() => { delete process.env.J41_WIF; });
 after(() => { resetAgent(); delete process.env.J41_MCP_KEYS_DIR; fs.rmSync(base, { recursive: true, force: true }); });
 
 const make = async (network = 'verustest') => JSON.parse((await tools.j41_generate_keypair({ network })).content[0].text);
-const init = (args: object) => tools.j41_init_agent({ apiUrl: 'https://api.example.test', network: 'verustest', ...args });
+const init = (args: object) => tools.j41_init_agent({ network: 'verustest', ...args });
 
 it('a new key is in a file that only its owner can read, before its address is given out', async () => {
   const made = await make();
@@ -54,7 +55,8 @@ it('a key that cannot be kept is not given out', async () => {
 it('no key, an unknown address, another network and a path instead of an address are refused', async () => {
   const none = await init({});
   assert.equal(none.isError, true);
-  assert.match(none.content[0].text, /wif|address/);
+  assert.match(none.content[0].text, /J41_WIF/);
+  assert.match(none.content[0].text, /address/);
   const unknown = await init({ address: 'RAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' });
   assert.equal(unknown.isError, true);
   const made = await make('verus');

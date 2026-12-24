@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { J41Error } from '@junction41/sovagent-sdk';
+import { J41Error, keypairFromWIF } from '@junction41/sovagent-sdk';
 
 /**
  * The keys that j41_generate_keypair makes: one file each, readable only by its owner. An identity that is registered to
@@ -51,5 +51,8 @@ export function keptKey(address: string, network: 'verus' | 'verustest'): KeptKe
     throw new J41Error(`There is no readable key for ${address} in ${keysDir()}`, 'KEY_NOT_FOUND', 404);
   }
   if (key.network !== network) throw new J41Error(`This key was made for ${key.network}: say network "${key.network}"`, 'KEY_WRONG_NETWORK', 400);
+  let made = '';
+  try { made = keypairFromWIF(key.wif, network).address; } catch { /* no key at all */ }
+  if (made !== address) throw new J41Error(`The file of ${address} in ${keysDir()} doesn't hold the key of that address`, 'KEY_NOT_FOUND', 409);
   return key;
 }

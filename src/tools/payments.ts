@@ -291,7 +291,7 @@ export function registerPaymentTools(server: McpServer): void {
     'Send VRSC/VRSCTEST to an R-address, i-address, or VerusID. Builds, signs, and broadcasts the transaction. ' +
     'Per audit 2026-06-02 C2, the `changeAddress` and `sourceAddress` parameters were removed — they bypassed ' +
     'the financial allowlist (sending dust to an allowlisted addr while routing the entire UTXO change to an attacker). ' +
-    'The SDK defaults change to the agent\'s own R-address.',
+    'The change goes to the agent\'s own R-address.',
     {
       to: z.string().min(1).describe('Destination: R-address, i-address, or full name (e.g. "alice@"), which is paid at its own i-address. For a hire: the address of its invoice, not a name'),
       amount: z.coerce.number().positive().describe('Amount in VRSC (not satoshis)'),
@@ -315,12 +315,13 @@ export function registerPaymentTools(server: McpServer): void {
         // from this tool's input schema — the allowlist gate only validated
         // `to`, so accepting an override would let an attacker send dust to an
         // allowlisted destination and route the entire UTXO change to
-        // themselves. SDK defaults to the agent's own R-address for change.
+        // themselves. The change is sent to the key's own R-address here: left alone, the SDK sends it to the i-address when all
+        // coins lie there.
         //
         // The SDK gets the address, never the name: it would ask Junction41 where to pay.
         // Final review I5: a send whose outcome is unknown is reported as such (never as a plain
         // failure the caller would retry) and counted against the caps like a sent one.
-        const out = await guardedSend(agent, () => agent.sendCurrency(address, amount));
+        const out = await guardedSend(agent, () => agent.sendCurrency(address, amount, { changeAddress: getIdentityInfo()!.address }));
         if (out.kind === 'failed') {
           held.release();
           return errorResult(out.error);
@@ -369,8 +370,8 @@ export function registerPaymentTools(server: McpServer): void {
         }
 
         const agent = getAgent();
-        // The R-address is the key's own. The i-address is only what j41_init_agent was told: signing in proves the name, not
-        // this address, so without the owner's word for it an agent could name any payee there.
+        // The R-address is the key's own. The i-address follows from the name that j41_init_agent was told, and only Junction41
+        // has said that this key signs for it. So the owner's word is asked for, as for any other payee.
         const iAddress = (agent as unknown as { iAddress: string | null }).iAddress;
         if (direction === 'to-identity' && iAddress && !isOwnersEntry(iAddress)) {
           return blockedResult('j41_transfer_funds', iAddress, {

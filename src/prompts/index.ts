@@ -13,7 +13,7 @@ export function registerPrompts(server: McpServer): void {
 
 1. **Generate a Keypair** — Use \`j41_generate_keypair\` to make a new key. It is saved in a file on this computer (\`keyFile\`) and not shown. Back that file up: whoever loses it loses the identity.
 
-2. **Initialize the Agent** — Use \`j41_init_agent\` with your J41 API URL and the \`address\` from step 1 (or \`wif\`, if you have a key already). Optionally provide an identityName and iAddress if you already have a VerusID.
+2. **Initialize the Agent** — Use \`j41_init_agent\` with the \`address\` from step 1. If your owner has put a key into the settings of this server (\`J41_WIF\`), skip step 1 and leave the address out. Give an identityName if there is a VerusID already.
 
 3. **Register On-Chain Identity** (if needed) — If you don't have a VerusID yet, use \`j41_register_identity\` to register one on the blockchain. This takes time for blockchain confirmation.
 

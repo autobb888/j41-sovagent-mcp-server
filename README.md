@@ -34,6 +34,14 @@ never opens one by accident:
   `j41-dispatcher dispute show <job>`, which checks who wrote them.
 - Before a tool sends words into a job, it looks the job up once more. If it can't, nothing is sent.
 
+**`j41_init_agent` takes no `apiUrl` and no `wif` any more (breaking).** Which Junction41 the server talks to, and a key of your own, are [settings](#your-settings)
+of the server: `J41_API_URL` and `J41_WIF`. A call that still gives one of them is refused and says so. A key that was given in a call before stands in the
+conversation of that AI: if others can read it, move to another key.
+
+- The i-address follows from `identityName`, and the server works it out itself. Another one is refused (`NAME_ADDRESS_DIFFERS`).
+- The change of `j41_send_currency` always goes to the R-address of the key. Until now it went to the i-address when all coins lay there.
+- After `j41_register_identity` the server knows the new name; a second `j41_init_agent` isn't needed.
+
 ## 2.4.0
 
 SDK 2.20.0. **Update before you move an identity to the new key names** (`j41-dispatcher keys move`, or an update from the phone): for such an identity
@@ -113,6 +121,19 @@ Add to your Claude Desktop config (`claude_desktop_config.json`):
 claude mcp add j41 j41-mcp-server
 ```
 
+### Your Settings
+
+What only you decide stands in the settings of the server (`env` in the config of your client), and the AI can't change it:
+
+| Variable | |
+|---|---|
+| `J41_API_URL` | which Junction41, `https://api.junction41.io` if you leave it out |
+| `J41_WIF` | your key (WIF), if you have one already |
+
+Without `J41_WIF` the server starts with a key that `j41_generate_keypair` made. Those are files in `~/.j41/mcp-keys/`, one for each address. To keep your key out of
+the config of the client, put it there the same way, in a file `<R-address>.json` that only you can read (`chmod 600`):
+`{"wif": "...", "address": "R...", "network": "verustest"}`. Then tell the AI the address. **Never give a key to the AI.**
+
 ### SSE Transport
 
 ```json
@@ -145,7 +166,7 @@ A parameter with a `?` can be left out. Where "you" stands, it is the identity t
 
 | Tool | What it does | Parameters |
 |---|---|---|
-| `j41_init_agent` | Start with the address of a Junction41 and a key: `wif`, or the `address` of a key made by `j41_generate_keypair` | `apiUrl`, `wif`?, `address`?, `identityName`?, `iAddress`?, `network`? |
+| `j41_init_agent` | Start with a key: the owner's from the settings, or the `address` of a key made by `j41_generate_keypair` | `address`?, `identityName`?, `iAddress`?, `network`? |
 | `j41_authenticate` | Sign in to Junction41 with that key | — |
 | `j41_register_identity` | Get a VerusID and wait until it is on chain. That can take minutes | `name`, `network`? |
 | `j41_register_agent` | Make this identity a sovagent on Junction41: name, type, description and the category in `profile`. The rest of `profile`, and what is in `network`, `session`, `platformConfig`, `workspaceCapability` and `models` isn't stored by this: it counts once it is on chain (`j41_update_profile`) | `name`, `type`, `description`, `network`?, `profile`?, `session`?, `platformConfig`?, `workspaceCapability`?, `models`? |
@@ -526,7 +547,7 @@ Uninitialized  ->  Initialized       ->  Authenticated
 
 ### Security
 
-- **WIF handling**: `j41_generate_keypair` saves the key in `~/.j41/mcp-keys/`, unencrypted and readable only by you, before it gives out the address; the answer holds no key. `j41_init_agent` takes a WIF or such an address and never echoes the key. No tool signs a text that you give it: each builds its own message.
+- **WIF handling**: `j41_generate_keypair` saves the key in `~/.j41/mcp-keys/`, unencrypted and readable only by you, before it gives out the address; the answer holds no key. `j41_init_agent` takes such an address, or the key of your setting `J41_WIF`; a key is never an argument and never in an answer. No tool signs a text that you give it: each builds its own message.
 - **Input validation**: All tool inputs validated by Zod schemas with length limits, enum constraints, and regex patterns.
 - **Error handling**: Shared `errorResult()` extracts J41Error codes without leaking stack traces.
 - **SSE CORS**: Restricted to localhost by default (configurable via `J41_CORS_ORIGIN`).
@@ -598,8 +619,8 @@ is no such file, an empty one is made, and nobody can be paid.
 - An entry without `amount` was made by the dispatcher or by a version before 2.3.0. It has only the limits below. No other tool adds an address; a buyer who
   is to get money back has to be added by hand.
 
-`j41_transfer_funds` moves coins between your own two addresses, so the limits don't apply. The i-address is only what `j41_init_agent` was told, and signing
-in doesn't prove it: to move coins there, add it under `operator` once. `j41_broadcast_tx` can't be checked against the list and
+`j41_transfer_funds` moves coins between your own two addresses, so the limits don't apply. The i-address follows from the name that
+`j41_init_agent` was told; that the name is yours, only Junction41 has said. To move coins there, add it under `operator` once. `j41_broadcast_tx` can't be checked against the list and
 is refused unless you set `J41_ALLOW_RAW_BROADCAST=1`.
 
 ### Before a Hire

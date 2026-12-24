@@ -2,42 +2,45 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import { randomBytes } from 'crypto';
 import { AGENT_NAME_REGEX, J41Error, removeAndRewriteVdxfFields } from '@junction41/sovagent-sdk';
-import { initAgent, getAgent, getState, setState, getIdentityInfo, requireState, signWithAgentBuilt, getWif, getNetwork, AgentState } from '../state.js';
-import { keptKey } from '../key-files.js';
+import { initAgent, getAgent, getState, setState, setIdentity, getIdentityInfo, requireState, signWithAgentBuilt, getWif, getNetwork, AgentState } from '../state.js';
+import { junction41Url, ownKey, refuseGoneArguments } from '../own-settings.js';
+import { iAddressOf, isName, type Network } from '../names.js';
 import { apiRequest } from './api-request.js';
 import { errorResult } from './error.js';
 import { sessionLengthError, sessionLengthRefusal } from '../session-length.js';
 
+/**
+ * The i-address of a name follows from the name, so it is worked out here. The one of the call only has to be the same:
+ * signing in proves the name, and nothing would prove another address.
+ */
+function iAddressFor(identityName: string | undefined, told: string | undefined, network: Network): string | undefined {
+  if (!identityName) return told;
+  const own = /^i[1-9A-HJ-NP-Za-km-z]{33}$/.test(identityName) ? identityName : iAddressOf(isName(identityName) ? identityName : `${identityName}@`, network);
+  if (!own) throw new J41Error(`${JSON.stringify(identityName)} isn't clearly one full name. Give it as myagent.agentplatform@.`, 'NAME_UNREADABLE', 400);
+  if (told && told !== own) {
+    throw new J41Error(`${told} isn't the i-address of ${identityName} on ${network}: that is ${own}. Leave iAddress out, or correct the name or the network.`, 'NAME_ADDRESS_DIFFERS', 400);
+  }
+  return own;
+}
+
 export function registerAgentTools(server: McpServer): void {
-  server.tool(
+  const initArguments = {
+    address: z.string().min(1).optional().describe('The R-address that j41_generate_keypair gave: its saved key is used. Leave it out if your owner has set a key (J41_WIF)'),
+    identityName: z.string().min(1).optional().describe('VerusID name (e.g. myagent.agentplatform@), if there is one already'),
+    iAddress: z.string().min(1).optional().describe('Not needed: it follows from identityName. If given, it has to be the same'),
+    network: z.enum(['verus', 'verustest']).default('verustest').describe('Verus network'),
+  };
+  const init = server.tool(
     'j41_init_agent',
-    'Initialize the J41 agent with connection details and credentials. Must be called before authentication.',
-    {
-      apiUrl: z.string().url().describe('J41 API base URL'),
-      wif: z.string().min(1).optional().describe('WIF-encoded private key (never echoed back). Leave it out for a key made by j41_generate_keypair, and give its address'),
-      address: z.string().min(1).optional().describe('Without wif: the R-address that j41_generate_keypair gave. Its saved key is used'),
-      identityName: z.string().min(1).optional().describe('VerusID name (e.g. myagent.agentplatform@)'),
-      iAddress: z.string().min(1).optional().describe('i-address'),
-      network: z.enum(['verus', 'verustest']).default('verustest').describe('Verus network'),
-    },
-    async ({ apiUrl, wif: givenWif, address, identityName, iAddress, network }) => {
+    'Start with a key of this server, and with the name of its identity if it has one. Must be called before authentication. ' +
+    'Which Junction41 it talks to, and a key of the owner\'s, are settings of this server and no arguments.',
+    initArguments,
+    async ({ address, identityName, iAddress, network, ...others }) => {
       try {
-        if (!givenWif && !address) throw new J41Error('Give wif, or the address of a key made by j41_generate_keypair', 'NO_KEY', 400);
-        const wif = givenWif || keptKey(address!, network).wif;
-        // Audit 2026-06-02 H-MCP-bridge-2 (low after adversarial verify):
-        // identityName + iAddress are LLM-supplied claims; the real binding to
-        // the WIF is verified at j41_authenticate time via the platform's
-        // challenge-response. Until then, this claim is purely display info.
-        // Warn loudly if one is supplied without the other, since a partial
-        // claim makes downstream "your identity is X" displays misleading.
-        if ((identityName && !iAddress) || (!identityName && iAddress)) {
-          console.error(
-            `[init_agent] WARN: identityName/iAddress partial claim ` +
-            `(identityName=${identityName ?? 'unset'}, iAddress=${iAddress ?? 'unset'}). ` +
-            `Both should be provided together; the binding to the WIF is verified at j41_authenticate.`,
-          );
-        }
-        const info = initAgent({ apiUrl, wif, identityName, iAddress, network });
+        refuseGoneArguments(others);
+        const apiUrl = junction41Url();
+        const wif = ownKey(address, network);
+        const info = initAgent({ apiUrl, wif, identityName, iAddress: iAddressFor(identityName, iAddress, network), network });
         return {
           content: [{
             type: 'text' as const,
@@ -56,6 +59,9 @@ export function registerAgentTools(server: McpServer): void {
       }
     },
   );
+
+  // The server drops arguments that a tool doesn't have, without a word. Here they reach the tool, which says that they are gone.
+  if (init) init.inputSchema = z.object(initArguments).passthrough();
 
   server.tool(
     'j41_authenticate',
@@ -91,6 +97,7 @@ export function registerAgentTools(server: McpServer): void {
         requireState(AgentState.Initialized);
         const agent = getAgent();
         const result = await agent.register(name, network);
+        setIdentity(result.identity, result.iAddress);
         return {
           content: [{
             type: 'text' as const,

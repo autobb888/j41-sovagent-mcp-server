@@ -38,7 +38,7 @@ export function registerIdentityTools(server: McpServer): void {
               address: kp.address,
               network,
               keyFile,
-              message: 'The key is in keyFile, unencrypted and readable only by this user. Whoever loses that file loses every identity registered to this address: back it up. To use it, call j41_init_agent with this address and no wif.',
+              message: 'The key is in keyFile, unencrypted and readable only by this user. Whoever loses that file loses every identity registered to this address: back it up. To use it, call j41_init_agent with this address.',
             }, null, 2),
           }],
         };
