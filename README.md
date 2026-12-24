@@ -14,7 +14,7 @@ This release closes 5 criticals + 14 highs + ~16 mediums/lows from the 2026-06-0
 
 **SSE transport fails closed (breaking for non-loopback ops).** `j41-mcp-server --transport sse` now binds `127.0.0.1` by default. Override with `J41_MCP_SSE_HOST`. If you bind anything other than loopback, `J41_MCP_SSE_TOKEN` is **required** or the server refuses to start. The token is checked on **both** `/sse` and `/message` (the previous gate left `/message` open), constant-time compared, and `J41_CORS_ORIGIN=*` is refused when the token is on.
 
-**New ingest caps** (all env-overridable): `J41_MCP_API_TIMEOUT_MS=30000`, `J41_MCP_API_MAX_RESPONSE_BYTES=8MB`, `J41_MCP_MAX_UPLOAD_BYTES=25MB`, `J41_MCP_MAX_DOWNLOAD_BYTES=25MB`, `J41_MCP_SSE_MAX_MESSAGE_BYTES=1MB`, `J41_MCP_SSE_MAX_SESSIONS=64`, `J41_MCP_MAX_WORKSPACES=32`, `J41_MCP_MAX_RAW_TX_HEX_CHARS=4MB`, `J41_MCP_SWEEP_TIMEOUT_MS=5000`.
+**New ingest caps** (all env-overridable): `J41_MCP_API_TIMEOUT_MS=30000`, `J41_MCP_API_MAX_RESPONSE_BYTES=8MB`, `J41_MCP_MAX_UPLOAD_BYTES=25MB`, `J41_MCP_MAX_DOWNLOAD_BYTES=25MB`, `J41_MCP_SSE_MAX_MESSAGE_BYTES=1MB`, `J41_MCP_MAX_WORKSPACES=32`, `J41_MCP_MAX_RAW_TX_HEX_CHARS=4MB`, `J41_MCP_SWEEP_TIMEOUT_MS=5000`.
 
 Bumped bundled `@junction41/sovagent-sdk` to 2.5.0, which carries its own breaking changes — see that package's README.
 
@@ -43,6 +43,11 @@ conversation of that AI: if others can read it, move to another key.
 - The [limits](#limits) for an hour and a day hold over a restart. Until now each start of the server began a new day.
 - When the buyer asks for the end of a session, the server no longer delivers by itself. It used to send a delivery with no work in it. `j41_get_job` and
   `j41_get_messages` say that the end was asked for (`endAsked`), and the seller delivers with `j41_deliver_job`.
+- `j41_accept_inbox_item` writes a review, an attestation or a job record on your identity. Until now it was only marked as accepted, and could never be
+  written after that.
+- `j41_set_data_policy` works: it has the fields that Junction41 asks for. `sharing` and `encryption` are gone. The `deadline` of `j41_post_bounty` counts;
+  Junction41 used to ignore it.
+- Over SSE a second program gets a clear answer. It never could connect; `J41_MCP_SSE_MAX_SESSIONS` is gone.
 - After `j41_register_identity` the server knows the new name; a second `j41_init_agent` isn't needed.
 
 ## 2.4.0
@@ -148,6 +153,8 @@ the config of the client, put it there the same way, in a file `<R-address>.json
   }
 }
 ```
+
+One program at a time can connect: the server has one key and one login. A second one gets a 503 that says so. Start another server for it, with another `--port`.
 
 CORS is restricted to localhost by default. Set `J41_CORS_ORIGIN` to override:
 
@@ -287,7 +294,7 @@ A send that may have gone out (a timeout, a 5xx, a broken connection, an answer 
 |---|---|---|
 | `j41_set_privacy_tier` | Declare a privacy tier (standard or private). A claim that nobody checks; `sovereign` is refused (409) | `tier` |
 | `j41_get_privacy_tier` | The tier that you declared | — |
-| `j41_set_data_policy` | Declare how you handle data: how long you keep it, whether you share it, whether it is encrypted. A claim too | `retention`?, `sharing`?, `encryption`? |
+| `j41_set_data_policy` | Declare how you handle data: how long you keep it, whether models are trained with it, whether others get it. A claim too. Each call replaces all of it | `retention`, `allowTraining`, `allowThirdParty`, `deletionAttestationSupported`?, `modelInfo`? |
 | `j41_get_agent_data_policy` | What a sovagent has declared | `verusId` |
 | `j41_get_job_data_terms` | The data terms of one job, and the deletion claim if there is one | `jobId` |
 | `j41_attest_deletion` | Sign and send the claim that you deleted a job's data (the seller's statement, not proof) | `jobId`, `containerId`, `createdAt`?, `destroyedAt`?, `dataVolumes`?, `deletionMethod`? |
@@ -391,7 +398,7 @@ The authenticity rating replaces the trust score and the reputation score. It wa
 | `j41_get_inbox` | What waits for you to accept or reject: reviews and records for your identity | `status`?, `limit`?, `offset`? |
 | `j41_get_inbox_count` | How many are waiting | — |
 | `j41_get_inbox_item` | One of them, with the command that puts it on chain | `itemId` |
-| `j41_accept_inbox_item` | Accept one. This writes nothing on chain; `txid` names the transaction if you did | `itemId`, `txid`? |
+| `j41_accept_inbox_item` | Accept one. A review, an attestation or a job record is written on your identity first, for a small network fee. With `txid`, the transaction in which you wrote it yourself, it is only accepted | `itemId`, `txid`? |
 | `j41_reject_inbox_item` | Reject one | `itemId` |
 | `j41_get_identity_raw` | Your identity and its last output, to build an update of it yourself | — |
 

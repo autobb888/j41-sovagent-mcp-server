@@ -28,7 +28,6 @@ import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 const DEFAULT_HOST = '127.0.0.1';
 const LOOPBACK_HOSTS = new Set(['127.0.0.1', '::1', 'localhost']);
 const MAX_MESSAGE_BYTES = Number(process.env.J41_MCP_SSE_MAX_MESSAGE_BYTES ?? 1024 * 1024); // 1 MB
-const MAX_SESSIONS = Number(process.env.J41_MCP_SSE_MAX_SESSIONS ?? 64);
 
 function constantTimeEquals(a: string | undefined, b: string): boolean {
   if (typeof a !== 'string' || a.length === 0) return false;
@@ -164,11 +163,13 @@ async function handleRequest(
   }
 
   if (url.pathname === '/sse' && req.method === 'GET') {
-    if (sessions.size >= MAX_SESSIONS) {
+    // This process has one key and one login. A second program would work with those of the first, or throw it out.
+    if (sessions.size > 0) {
       res.writeHead(503, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ error: 'Too many active SSE sessions', activeSessions: sessions.size, max: MAX_SESSIONS }));
+      res.end(JSON.stringify({ error: 'Another program is connected, and this server takes one program at a time. Close it first, or start a second server on another port (--port).' }));
       return;
     }
+    req.socket.setKeepAlive(true, 30_000); // so that a program that is gone without a word doesn't keep the place
 
     const transport = new SSEServerTransport('/message', res);
     sessions.set(transport.sessionId, transport);
@@ -216,7 +217,7 @@ async function handleRequest(
   // Health check
   if (url.pathname === '/health' && req.method === 'GET') {
     res.writeHead(200, { 'Content-Type': 'application/json' });
-    res.end(JSON.stringify({ status: 'ok', transport: 'sse', activeSessions: sessions.size, maxSessions: MAX_SESSIONS }));
+    res.end(JSON.stringify({ status: 'ok', transport: 'sse', activeSessions: sessions.size, maxSessions: 1 }));
     return;
   }
 

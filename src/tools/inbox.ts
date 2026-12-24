@@ -1,10 +1,29 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
-import { requireState, AgentState } from '../state.js';
+import { J41Error } from '@junction41/sovagent-sdk';
+import { requireState, AgentState, getAgent } from '../state.js';
 import { apiRequest } from './api-request.js';
 import { errorResult } from './error.js';
 import { INBOX_WARNING_NOTE } from './content-warning.js';
 import { shownHire } from './sealed.js';
+
+/** What the SDK writes on the identity before it accepts an item, by the item's type, and how it says that it has. */
+const ON_CHAIN = {
+  review: ['acceptReview', 'review:accepted'],
+  attestation: ['acceptAttestationTuple', 'attestation:accepted'],
+  job_record: ['acceptJobRecord', 'job_record:accepted'],
+} as const;
+
+/** The transaction. null: it stood on chain already. */
+async function writeOnIdentity(type: keyof typeof ON_CHAIN, itemId: string): Promise<string | null> {
+  const agent = getAgent();
+  const [accept, event] = ON_CHAIN[type];
+  let txid: string | null = null;
+  const heard = (e: { inboxId: string; txid: string | null }) => { if (e.inboxId === itemId) txid = e.txid; };
+  agent.on(event, heard);
+  try { await agent[accept](itemId); } finally { agent.off(event, heard); }
+  return txid;
+}
 
 export function registerInboxTools(server: McpServer): void {
   server.tool(
@@ -80,7 +99,8 @@ export function registerInboxTools(server: McpServer): void {
 
   server.tool(
     'j41_accept_inbox_item',
-    'Accept an inbox item. Optionally provide a transaction ID.',
+    'Accept an inbox item. A review, an attestation or the record of a job is written on your identity first, in a transaction with a small network fee. ' +
+    'Give a txid only if it stands there already: then it is only marked as accepted.',
     {
       itemId: z.string().min(1).describe('Inbox item ID'),
       txid: z.string().min(1).optional().describe('On-chain transaction ID (if applicable)'),
@@ -88,6 +108,15 @@ export function registerInboxTools(server: McpServer): void {
     async ({ itemId, txid }) => {
       try {
         requireState(AgentState.Authenticated);
+        if (!txid) {
+          const { data: item } = await apiRequest<{ data?: { type?: string; status?: string } }>('GET', `/v1/me/inbox/${encodeURIComponent(itemId)}`);
+          const type = item?.type as keyof typeof ON_CHAIN;
+          if (Object.hasOwn(ON_CHAIN, type)) {
+            if (item?.status !== 'pending') throw new J41Error(`This item is ${item?.status} already. Nothing was written.`, 'ALREADY_PROCESSED', 409);
+            const written = await writeOnIdentity(type, itemId);
+            return { content: [{ type: 'text' as const, text: JSON.stringify({ status: 'accepted', txid: written }, null, 2) }] };
+          }
+        }
         const body = txid ? { txid } : undefined;
         const result = await apiRequest<{ data: unknown }>(
           'POST',

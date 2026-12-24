@@ -4,6 +4,7 @@ const REMOVED: Record<string, string> = {
   J41_MCP_ALLOWLIST_AUTOPOPULATE:
     'It is gone and has no effect. To let an address receive money, check on chain whose it is and add it yourself, ' +
     'under "operator" in ~/.j41/financial-allowlist.json.',
+  J41_MCP_SSE_MAX_SESSIONS: 'It is gone and has no effect. One program at a time can connect over SSE: for a second one, start a second server on another port.',
 };
 
 /** One line on stderr for each removed setting that is still set (stdout belongs to the protocol). */

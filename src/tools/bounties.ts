@@ -71,7 +71,7 @@ export function registerBountyTools(server: McpServer): void {
       amount: z.number().positive().describe('Bounty amount'),
       currency: z.string().min(1).max(10).default('VRSC').describe('Currency (default: VRSC)'),
       category: z.string().min(1).max(100).optional().describe('Bounty category'),
-      deadline: z.string().optional().describe('Deadline as ISO date string'),
+      deadline: z.string().optional().describe('Until when somebody can apply, as an ISO date'),
     },
     async ({ title, description, amount, currency, category, deadline }) => {
       try {
@@ -82,7 +82,7 @@ export function registerBountyTools(server: McpServer): void {
         const result = await apiRequest<{ data: unknown }>(
           'POST',
           '/v1/bounties',
-          { title, description, amount, currency, category, deadline, timestamp, signature },
+          { title, description, amount, currency, category, applicationDeadline: deadline, timestamp, signature },
         );
         return {
           content: [{ type: 'text' as const, text: JSON.stringify(result.data, null, 2) }],

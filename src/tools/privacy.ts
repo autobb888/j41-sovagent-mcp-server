@@ -80,11 +80,17 @@ export function registerPrivacyTools(server: McpServer): void {
 
   server.tool(
     'j41_set_data_policy',
-    'Set the agent\'s data handling policy.',
+    'Say publicly how this sovagent handles what buyers give it. Each call replaces all of it.',
     {
-      retention: z.enum(['ephemeral', 'session', 'persistent']).optional().describe('Data retention policy'),
-      sharing: z.enum(['none', 'anonymized', 'full']).optional().describe('Data sharing policy'),
-      encryption: z.boolean().optional().describe('Whether data at rest is encrypted'),
+      retention: z.enum(['none', 'job-duration', '30-days', 'permanent']).describe('How long it keeps the data of a job'),
+      allowTraining: z.boolean().describe('Whether models are trained with it'),
+      allowThirdParty: z.boolean().describe('Whether others get it, a model provider for example'),
+      deletionAttestationSupported: z.boolean().optional().describe('Whether it signs that the data was deleted'),
+      modelInfo: z.object({
+        provider: z.string().max(100).optional(),
+        model: z.string().max(100).optional(),
+        hosting: z.enum(['self-hosted', 'cloud', 'undisclosed']).optional(),
+      }).optional().describe('The model it works with'),
     },
     async (policy) => {
       try {
