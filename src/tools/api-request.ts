@@ -13,7 +13,7 @@ const DEFAULT_API_URL = process.env.J41_API_URL || 'https://api.junction41.io';
 const API_TIMEOUT_MS = Number(process.env.J41_MCP_API_TIMEOUT_MS ?? 30_000);
 const MAX_RESPONSE_BYTES = Number(process.env.J41_MCP_API_MAX_RESPONSE_BYTES ?? 8 * 1024 * 1024); // 8 MB
 
-async function readBoundedBody(res: Response): Promise<string> {
+export async function readBoundedBody(res: Response): Promise<string> {
   const reader = res.body?.getReader();
   if (!reader) return '';
   let received = 0;

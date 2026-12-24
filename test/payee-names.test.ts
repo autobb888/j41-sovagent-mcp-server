@@ -11,6 +11,7 @@ import { iAddressOf } from '../src/names.js';
 import { isAddressAllowed } from '../src/allowlist.js';
 import { registerPaymentTools } from '../src/tools/payments.js';
 import { registerJobTools } from '../src/tools/jobs.js';
+import { sellerAnswer } from './helpers/seller.js';
 
 const ALICE = 'i5f5njYtso65186mo5WHMkRme9YG6hrZE2'; // alice@ on testnet
 const SUB = 'i3pFWKrbubd3QUT5XapcDbWjvrX5DtPacd'; // alice.agentplatform@: somebody else
@@ -57,7 +58,9 @@ beforeEach(() => {
   identity = (name) => registered(iAddressOf(name, state.getNetwork()));
   start('verustest');
   realFetch = globalThis.fetch;
-  globalThis.fetch = (async (url: string) => {
+  globalThis.fetch = (async (url: string, init: any) => {
+    const about = sellerAnswer(url, init);
+    if (about) return about;
     const p = new URL(url).pathname;
     asked.push(decodeURIComponent(p));
     const keys = /^\/v1\/identity\/([^/]+)\/keys$/.exec(p);

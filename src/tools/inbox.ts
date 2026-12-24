@@ -4,6 +4,7 @@ import { requireState, AgentState } from '../state.js';
 import { apiRequest } from './api-request.js';
 import { errorResult } from './error.js';
 import { INBOX_WARNING_NOTE } from './content-warning.js';
+import { shownHire } from './sealed.js';
 
 export function registerInboxTools(server: McpServer): void {
   server.tool(
@@ -64,12 +65,12 @@ export function registerInboxTools(server: McpServer): void {
     async ({ itemId }) => {
       try {
         requireState(AgentState.Authenticated);
-        const result = await apiRequest<{ data: unknown }>(
+        const { data } = await apiRequest<{ data?: { jobDetails?: unknown } }>(
           'GET',
           `/v1/me/inbox/${encodeURIComponent(itemId)}`,
         );
         return {
-          content: [{ type: 'text' as const, text: JSON.stringify(result.data, null, 2) }],
+          content: [{ type: 'text' as const, text: JSON.stringify(data?.jobDetails ? { ...data, jobDetails: shownHire(data.jobDetails) } : data, null, 2) }],
         };
       } catch (err) {
         return errorResult(err);

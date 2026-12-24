@@ -31,7 +31,7 @@ describe('what this server signs and says for a review, and which key names it k
     origFetch = globalThis.fetch;
     globalThis.fetch = (async (url: string, init: any = {}) => {
       calls.push({ url: String(url), method: init.method || 'GET', body: init.body ? JSON.parse(init.body) : undefined, headers: init.headers });
-      const data = String(url).includes('/v1/reviews/message') ? { message: served, timestamp: 1 } : { inboxId: 'in-1', status: 'pending' };
+      const data = String(url).includes('/v1/reviews/message') ? { message: served, timestamp: 1 } : String(url).includes('/v1/jobs/hash/') ? { id: 'job-1', jobHash: HASH, buyerVerusId: 'iMe' } : { inboxId: 'in-1', status: 'pending' };
       return new Response(JSON.stringify({ data }), { status: 200, headers: { 'content-type': 'application/json' } });
     }) as any;
   });
@@ -48,7 +48,8 @@ describe('what this server signs and says for a review, and which key names it k
       assert.ok(Math.abs(timestamp - Date.now() / 1000) < 60);
       assert.equal(verifyMessage(buildReviewMessage({ ...review, timestamp }), kp.address, signature, 'verustest'), true);
     }
-    assert.equal(calls.filter((c) => c.method === 'GET').length, 0); // nobody is asked what to sign
+    // Nobody is asked what to sign, only whether the hire is a sealed one.
+    assert.deepEqual([...new Set(calls.filter((c) => c.method === 'GET').map((c) => new URL(c.url).pathname))], [`/v1/jobs/hash/${HASH}`]);
   });
 
   it('a review without words is signed as one', async () => {
@@ -62,7 +63,7 @@ describe('what this server signs and says for a review, and which key names it k
     await toolsOf(registerIdentityTools, registerInboxTools).get('j41_get_identity_raw')!({});
     await apiRequest('GET', '/v1/status');
     assert.equal(calls.length, 2);
-    for (const { headers } of calls) assert.match(headers['X-J41-Client'], /^sovagent-sdk\/2\.20\.0 mcp-server\/\d+\.\d+\.\d+$/);
+    for (const { headers } of calls) assert.match(headers['X-J41-Client'], /^sovagent-sdk\/2\.21\.0 mcp-server\/\d+\.\d+\.\d+$/);
   });
 
   it('the list of keys has the names of this network, and the names from before', async () => {

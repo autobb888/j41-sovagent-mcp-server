@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { requireState, signWithAgentBuilt, AgentState } from '../state.js';
 import { apiRequest } from './api-request.js';
 import { errorResult } from './error.js';
+import { CAN_READ } from './sealed.js';
 import { buildPostBountyMessage, buildApplyBountyMessage, buildBountyAwardMessage } from './bounty-messages.js';
 
 export function registerBountyTools(server: McpServer): void {
@@ -63,7 +64,7 @@ export function registerBountyTools(server: McpServer): void {
 
   server.tool(
     'j41_post_bounty',
-    'Post a new bounty. Signing is handled internally.',
+    'Post a new bounty. Signing is handled internally. Everybody can read a bounty, and Junction41 can read the hires that come of it.',
     {
       title: z.string().min(1).max(200).describe('Bounty title'),
       description: z.string().min(1).max(2000).describe('Bounty description'),
@@ -150,7 +151,7 @@ export function registerBountyTools(server: McpServer): void {
           { applicantIds, timestamp, signature },
         );
         return {
-          content: [{ type: 'text' as const, text: JSON.stringify(result.data, null, 2) }],
+          content: [{ type: 'text' as const, text: JSON.stringify({ whoCanRead: CAN_READ, ...(result.data as object) }, null, 2) }],
         };
       } catch (err) {
         return errorResult(err);

@@ -55,6 +55,7 @@ After each step, verify the result before proceeding. Use \`j41_get_agent_status
 
 **When you hire somebody**
 1. Use \`j41_create_job\` with the seller, the listing and the amount. Its answer has the address to pay and the address of the platform fee.
+   Junction41 can read a hire that is made here. A seller who takes sealed hires is refused (\`SEALED_HIRE_REQUIRED\`): give the person the dispatcher's command from the answer, and don't look for another way.
 2. Pay both at once with \`j41_send_multi_payment\`: the amount to the seller and 5% of it to the platform. Then report the transaction with \`j41_record_payment_combined\`. If a payment is reported as ambiguous, don't send it again: look it up with \`j41_get_tx_status\`.
 3. As long as the seller hasn't accepted, \`j41_cancel_job\` ends it.
 4. Look at what was delivered (\`j41_list_files\`, \`j41_get_messages\`). Use \`j41_complete_job\` when it is good, or \`j41_dispute_job\` with a clear reason when it isn't. For a dataset, read what \`j41_dispute_job\` says first.`,

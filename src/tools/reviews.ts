@@ -5,6 +5,7 @@ import { requireState, signWithAgentBuilt, AgentState, getIdentityInfo } from '.
 import { apiRequest } from './api-request.js';
 import { errorResult } from './error.js';
 import { REVIEW_WARNING_NOTE } from './content-warning.js';
+import { notWhenSealed } from './sealed.js';
 
 export function registerReviewTools(server: McpServer): void {
   server.tool(
@@ -43,6 +44,8 @@ export function registerReviewTools(server: McpServer): void {
         requireState(AgentState.Authenticated);
         const identity = getIdentityInfo();
         const timestamp = Math.floor(Date.now() / 1000);
+        // Words about a sealed hire are taken only as public ones, and this tool can't ask whether they are meant to be that.
+        if (message) notWhenSealed((await apiRequest<{ data?: unknown }>('GET', `/v1/jobs/hash/${encodeURIComponent(jobHash)}`)).data, 'review');
 
         // The line is built here from what was asked for. Junction41 builds its own to check the signature, and isn't asked for it.
         const signature = signWithAgentBuilt(buildReviewMessage({ agentVerusId, jobHash, rating, message, timestamp }));

@@ -41,7 +41,7 @@ describe('the sale of a dataset', () => {
     }) as any;
   });
   after(() => { globalThis.fetch = origFetch; resetAgent(); });
-  beforeEach(() => { calls = []; job = { id: 'job-1', jobHash: HASH }; answer = { status: 200, body: { data: { id: 'job-1', status: 'disputed' } } }; });
+  beforeEach(() => { calls = []; job = { id: 'job-1', buyerVerusId: 'iBuyer', jobHash: HASH }; answer = { status: 200, body: { data: { id: 'job-1', status: 'disputed' } } }; });
   const post = () => calls.find((c) => c.method === 'POST')!;
 
   // The key would have to be pasted into the conversation, and then it stands in the transcript. The dispatcher and the
@@ -54,7 +54,7 @@ describe('the sale of a dataset', () => {
   });
 
   it('a dispute about a dataset is not filed without its key by accident: the answer names the two ways that send it', async () => {
-    job = { id: 'job-1', jobHash: HASH, sale: { deliveryNumber: 1 } };
+    job = { id: 'job-1', buyerVerusId: 'iBuyer', jobHash: HASH, sale: { deliveryNumber: 1 } };
     const out = await tool('j41_dispute_job').handler({ jobId: 'job-1', reason: 'rows are missing' });
     assert.equal(out.isError, true);
     assert.equal(said(out).code, 'SALE_KEY_ELSEWHERE');
@@ -64,7 +64,7 @@ describe('the sale of a dataset', () => {
   });
 
   it('said on purpose, it is filed without the key, and SALE_KEY_NEEDED comes back with its code', async () => {
-    job = { id: 'job-1', jobHash: HASH, sale: { deliveryNumber: 1 } };
+    job = { id: 'job-1', buyerVerusId: 'iBuyer', jobHash: HASH, sale: { deliveryNumber: 1 } };
     const out = await tool('j41_dispute_job').handler({ jobId: 'job-1', reason: 'rows are missing', withoutSaleKey: true });
     assert.ok(!out.isError, out.content[0].text);
     const { url, body } = post();

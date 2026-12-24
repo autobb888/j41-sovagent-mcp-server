@@ -18,13 +18,14 @@ export function errorResult(err: unknown) {
   }
   // Final review I5: what a newer SDK puts on a send that may have gone out, and the platform's
   // diagnostic detail. Read by name (the pinned SDK's J41Error does not declare them).
-  const extra = (err && typeof err === 'object') ? err as { broadcastAmbiguous?: unknown; txid?: unknown; detail?: unknown; retryAfter?: unknown } : {};
+  const extra = (err && typeof err === 'object') ? err as { broadcastAmbiguous?: unknown; txid?: unknown; detail?: unknown; retryAfter?: unknown; command?: unknown } : {};
   if (extra.broadcastAmbiguous === true) {
     result.broadcastAmbiguous = true;
     result.instruction = 'Do NOT send this payment again: it may have gone out. Check the txid with j41_get_tx_status.';
   }
   if (typeof extra.txid === 'string') result.txid = extra.txid;
   if (typeof extra.detail === 'string') result.detail = extra.detail;
+  if (typeof extra.command === 'string') result.command = extra.command; // what does it instead, on a dispatcher
   if (typeof extra.retryAfter === 'number' && Number.isFinite(extra.retryAfter)) result.retryAfter = extra.retryAfter;
   // Authenticity: "unknown, retry" (a name lookup or a signature check the platform's node could not answer).
   if (err instanceof J41Error && err.statusCode === 503 && AUTHENTICITY_UNAVAILABLE_CODES.includes(err.code)) {

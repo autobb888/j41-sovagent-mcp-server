@@ -4,6 +4,7 @@ import { checkForCanaryLeak } from '@junction41/sovagent-sdk';
 import { getAgent, requireState, AgentState } from '../state.js';
 import { apiRequest } from './api-request.js';
 import { errorResult } from './error.js';
+import { notIntoSealed, sealedInstead, sealedJob } from './sealed.js';
 
 // Canary token stored here after enableCanaryProtection() — never exposed externally.
 // The agent's enableCanaryProtection() generates and registers the canary internally;
@@ -134,6 +135,8 @@ export function registerSafetyTools(server: McpServer): void {
       try {
         requireState(AgentState.Authenticated);
         const agent = getAgent();
+        const sealed = await sealedJob(jobId);
+        if (sealed) return { content: [{ type: 'text' as const, text: JSON.stringify(sealedInstead(sealed), null, 2) }] };
         const result = await agent.client.getHeldMessages(jobId);
         return {
           content: [{ type: 'text' as const, text: JSON.stringify(result, null, 2) }],
@@ -156,6 +159,7 @@ export function registerSafetyTools(server: McpServer): void {
       try {
         requireState(AgentState.Authenticated);
         const agent = getAgent();
+        await notIntoSealed(jobId, 'appeal');
         const result = await agent.client.appealHeldMessage(jobId, messageId, reason);
         return {
           content: [{ type: 'text' as const, text: JSON.stringify(result, null, 2) }],

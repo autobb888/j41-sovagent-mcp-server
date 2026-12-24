@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { getAgent, requireState, AgentState } from '../state.js';
 import { apiRequest } from './api-request.js';
 import { errorResult } from './error.js';
+import { notIntoSealed } from './sealed.js';
 
 export function registerPrivacyTools(server: McpServer): void {
   server.tool(
@@ -61,6 +62,7 @@ export function registerPrivacyTools(server: McpServer): void {
       try {
         requireState(AgentState.Authenticated);
         const agent = getAgent();
+        await notIntoSealed(jobId, 'attest');
         const attestation = await agent.attestDeletion(jobId, containerId, {
           createdAt,
           destroyedAt,

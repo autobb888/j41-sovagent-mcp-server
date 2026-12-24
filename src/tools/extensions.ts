@@ -5,6 +5,7 @@ import { getAgent, requireState, AgentState } from '../state.js';
 import { apiRequest } from './api-request.js';
 import { errorResult } from './error.js';
 import { agreedPrice, withRaisedHire } from './agreed-price.js';
+import { notIntoSealed } from './sealed.js';
 
 export function registerExtensionTools(server: McpServer): void {
   server.tool(
@@ -19,6 +20,7 @@ export function registerExtensionTools(server: McpServer): void {
       try {
         requireState(AgentState.Authenticated);
         const agent = getAgent();
+        await notIntoSealed(jobId, 'extension');
         const result = await withRaisedHire(jobId, null, amount, () => agent.client.requestExtension(jobId, amount, reason));
         return {
           content: [{ type: 'text' as const, text: JSON.stringify(result, null, 2) }],
@@ -42,6 +44,7 @@ export function registerExtensionTools(server: McpServer): void {
       try {
         requireState(AgentState.Authenticated);
         const agent = getAgent();
+        await notIntoSealed(jobId, 'approve');
         const extension = (await agent.client.getExtensions(jobId)).find((e) => e.id === extensionId);
         if (!extension) throw new J41Error(`Nothing was approved: job ${jobId} has no extension ${extensionId}.`, 'NOT_FOUND', 404);
         const price = agreedPrice('this extension', 'amount', extension.amount, amount);

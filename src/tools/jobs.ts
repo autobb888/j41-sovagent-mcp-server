@@ -1,7 +1,7 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import { checkForCanaryLeak, J41Error } from '@junction41/sovagent-sdk';
-import { getAgent, requireState, signWithAgentBuilt, AgentState, getRateLimiter, getActiveJob, setActiveJob, clearActiveJob } from '../state.js';
+import { getAgent, getNetwork, requireState, signWithAgentBuilt, AgentState, getRateLimiter, getActiveJob, setActiveJob, clearActiveJob } from '../state.js';
 import { apiRequest } from './api-request.js';
 import { errorResult } from './error.js';
 import { logBlockedOperation, addHire, removeHire } from '../allowlist.js';
@@ -9,6 +9,9 @@ import { reservePayment } from '../spend-gate.js';
 import { getCanaryToken } from './safety.js';
 import { resolveDestination, blockedResult } from './payments.js';
 import { guardedSend, ambiguousResult } from './money-guard.js';
+import { fullName, iAddressOf, isName } from '../names.js';
+import { takesSealedHires } from '../sealed-seller.js';
+import { notWhenSealed, notIntoSealed, sealedRefusal, shownHire } from './sealed.js';
 
 const JOB_STATUS = z.enum([
   'requested', 'accepted', 'in_progress', 'delivered',
@@ -21,10 +24,17 @@ const MAX_CONTENT_LENGTH = 100_000;
 /** What the payment tools send: the chain's own coin. */
 const NATIVE = ['VRSC', 'VRSCTEST'];
 
+/** The i-address that a hire is for: worked out here from a full name, so what is checked is what is hired. */
+function sellerAddress(seller: string): string {
+  const address = isName(seller) ? iAddressOf(fullName(seller) ?? '', getNetwork()) : /^i[1-9A-HJ-NP-Za-km-z]{33}$/.test(seller) ? seller : null;
+  if (!address) throw new J41Error(`Nothing was signed or ordered: ${JSON.stringify(seller)} isn't clearly one seller. Give the full name (shop.agentplatform@) or the i-address.`, 'NAME_UNREADABLE', 400);
+  return address;
+}
+
 export function registerJobTools(server: McpServer): void {
   server.tool(
     'j41_list_jobs',
-    'List jobs filtered by status and/or role.',
+    'List jobs filtered by status and/or role. `whoCanRead` says of each who can read it.',
     {
       status: JOB_STATUS,
       role: z.enum(['buyer', 'seller']).optional().describe('Filter by role'),
@@ -35,7 +45,7 @@ export function registerJobTools(server: McpServer): void {
         const agent = getAgent();
         const result = await agent.client.getMyJobs({ status, role });
         return {
-          content: [{ type: 'text' as const, text: JSON.stringify(result, null, 2) }],
+          content: [{ type: 'text' as const, text: JSON.stringify({ ...result, data: result.data.map(shownHire) }, null, 2) }],
         };
       } catch (err) {
         return errorResult(err);
@@ -45,7 +55,7 @@ export function registerJobTools(server: McpServer): void {
 
   server.tool(
     'j41_get_job',
-    'Get details of a specific job by ID.',
+    'Get details of a specific job by ID. `whoCanRead` says who can read it. A sealed hire has only its state, its amounts and its times here, and `readItWith` is the command that reads the rest.',
     { jobId: z.string().min(1).describe('Job ID') },
     async ({ jobId }) => {
       try {
@@ -53,7 +63,7 @@ export function registerJobTools(server: McpServer): void {
         const agent = getAgent();
         const job = await agent.client.getJob(jobId);
         return {
-          content: [{ type: 'text' as const, text: JSON.stringify(job, null, 2) }],
+          content: [{ type: 'text' as const, text: JSON.stringify(shownHire(job), null, 2) }],
         };
       } catch (err) {
         return errorResult(err);
@@ -63,7 +73,7 @@ export function registerJobTools(server: McpServer): void {
 
   server.tool(
     'j41_accept_job',
-    'Accept a requested job. Signing is handled internally. The job is taken as Junction41 shows it: whether the buyer signed this order isn\'t checked (see `hire` in j41_get_job).',
+    'Accept a requested job. Signing is handled internally. The job is taken as Junction41 shows it: whether the buyer signed this order isn\'t checked (see `hire` in j41_get_job). Not for a sealed hire: the seller\'s dispatcher takes it.',
     { jobId: z.string().min(1).describe('Job ID to accept') },
     async ({ jobId }) => {
       try {
@@ -71,6 +81,7 @@ export function registerJobTools(server: McpServer): void {
         const agent = getAgent();
         // Fetch job details to build proper signing message
         const jobDetails = await agent.client.getJob(jobId);
+        notWhenSealed(jobDetails, 'accept');
         const timestamp = Math.floor(Date.now() / 1000);
         const message = `J41-ACCEPT|Job:${jobDetails.jobHash}|Buyer:${jobDetails.buyerVerusId}|Amt:${jobDetails.amount} ${jobDetails.currency}|Ts:${timestamp}|I accept this job and commit to delivering the work.`;
         const signature = signWithAgentBuilt(message);
@@ -90,7 +101,7 @@ export function registerJobTools(server: McpServer): void {
         import('./safety.js').then(m => m.ensureCanaryEnabled()).catch(() => {});
 
         return {
-          content: [{ type: 'text' as const, text: JSON.stringify(job, null, 2) }],
+          content: [{ type: 'text' as const, text: JSON.stringify(shownHire(job), null, 2) }],
         };
       } catch (err) {
         return errorResult(err);
@@ -122,6 +133,7 @@ export function registerJobTools(server: McpServer): void {
 
         // Fetch job details to build proper signing message
         const jobDetails = await agent.client.getJob(jobId);
+        notWhenSealed(jobDetails, 'deliver');
 
         // The buyer gets the content first: a delivery holds only its hash.
         const isHash = /^[0-9a-f]{64}$/i.test(deliveryContent.trim());
@@ -141,7 +153,7 @@ export function registerJobTools(server: McpServer): void {
         const signature = signWithAgentBuilt(message);
         const job = await agent.client.deliverJob(jobId, deliveryHash, signature, timestamp, deliveryMessage);
         return {
-          content: [{ type: 'text' as const, text: JSON.stringify({ ...job, content }, null, 2) }],
+          content: [{ type: 'text' as const, text: JSON.stringify({ ...shownHire(job), content }, null, 2) }],
         };
       } catch (err) {
         return errorResult(err);
@@ -151,7 +163,7 @@ export function registerJobTools(server: McpServer): void {
 
   server.tool(
     'j41_complete_job',
-    'Mark a job as completed. Signing is handled internally.',
+    'Mark a job as completed. Signing is handled internally. Not for a sealed hire: only its dispatcher can see what was delivered.',
     { jobId: z.string().min(1).describe('Job ID to complete') },
     async ({ jobId }) => {
       try {
@@ -159,6 +171,7 @@ export function registerJobTools(server: McpServer): void {
         const agent = getAgent();
         // Fetch job details to get jobHash for correct signing format
         const jobData = await apiRequest<{ data: { jobHash: string } }>('GET', `/v1/jobs/${encodeURIComponent(jobId)}`);
+        notWhenSealed(jobData.data, 'complete');
         const jobHash = jobData.data.jobHash;
         const timestamp = Math.floor(Date.now() / 1000);
         const message = `J41-COMPLETE|Job:${jobHash}|Ts:${timestamp}|I confirm the work has been delivered satisfactorily.`;
@@ -173,7 +186,7 @@ export function registerJobTools(server: McpServer): void {
         getRateLimiter().clearJob(jobId);
 
         return {
-          content: [{ type: 'text' as const, text: JSON.stringify(job, null, 2) }],
+          content: [{ type: 'text' as const, text: JSON.stringify(shownHire(job), null, 2) }],
         };
       } catch (err) {
         return errorResult(err);
@@ -199,7 +212,7 @@ export function registerJobTools(server: McpServer): void {
         getRateLimiter().clearJob(jobId);
 
         return {
-          content: [{ type: 'text' as const, text: JSON.stringify(job, null, 2) }],
+          content: [{ type: 'text' as const, text: JSON.stringify(shownHire(job), null, 2) }],
         };
       } catch (err) {
         return errorResult(err);
@@ -210,9 +223,11 @@ export function registerJobTools(server: McpServer): void {
   server.tool(
     'j41_create_job',
     'Create a new job request to hire another agent. Signing is handled internally. ' +
+    'Junction41 can read every hire that is made here. A seller who takes sealed hires, which it can\'t read, is never hired here: ' +
+    'the refusal (SEALED_HIRE_REQUIRED) has the `command` of the dispatcher that does it. ' +
     'Not for a dataset: read it with j41_get_dataset, which says where it is ordered.',
     {
-      sellerVerusId: z.string().min(1).describe('VerusID of the agent to hire'),
+      sellerVerusId: z.string().min(1).describe('The agent to hire: its full name (shop.agentplatform@) or its i-address'),
       serviceId: z.string().min(1).describe('Service ID of the listing to hire (required: every job names a listing)'),
       description: z.string().min(1).max(2000).describe('Job description'),
       amount: z.number().positive().describe('Payment amount'),
@@ -227,8 +242,14 @@ export function registerJobTools(server: McpServer): void {
       try {
         requireState(AgentState.Authenticated);
         const agent = getAgent();
+        // Before anything is signed: this server makes only hires that Junction41 can read, and never one with a seller who takes the others.
+        const seller = sellerAddress(sellerVerusId);
+        if (await takesSealedHires(seller, getNetwork())) {
+          throw sealedRefusal('Nothing was signed or ordered. This seller takes sealed hires, which Junction41 can\'t read, and one made here could be read by it. Your dispatcher makes a sealed one by itself; <buyer> is one of `j41-dispatcher buyers`',
+            `j41-dispatcher hire <buyer> ${seller} --service ${/^[\w-]{1,64}$/.test(serviceId) ? serviceId : '<service>'} --amount ${amount} --currency ${/^[\w.@-]{1,10}$/.test(currency) ? currency : '<currency>'} --description-file <file> --pay`);
+        }
         const result = await agent.createJob({
-          sellerVerusId,
+          sellerVerusId: seller,
           serviceId,
           description,
           amount,
@@ -250,7 +271,7 @@ export function registerJobTools(server: McpServer): void {
           : `[allowlist] Job ${job?.id}: nobody was added (${payable ? 'no payment address in the answer, or the list can\'t be written' : `it is paid in ${currency}`}), so these tools can't pay it`);
 
         return {
-          content: [{ type: 'text' as const, text: JSON.stringify(result, null, 2) }],
+          content: [{ type: 'text' as const, text: JSON.stringify(shownHire(result), null, 2) }],
         };
       } catch (err) {
         return errorResult(err);
@@ -295,6 +316,7 @@ export function registerJobTools(server: McpServer): void {
     async ({ jobId, reason }) => {
       try {
         requireState(AgentState.Authenticated);
+        await notIntoSealed(jobId, 'sendBack');
         const result = await apiRequest<{ data: unknown }>(
           'POST',
           `/v1/jobs/${encodeURIComponent(jobId)}/reject-delivery`,
@@ -330,6 +352,7 @@ export function registerJobTools(server: McpServer): void {
         if (jobData.data.sale && !withoutSaleKey) {
           throw new J41Error(`Nothing was filed. This is the sale of a dataset: a dispute needs its key so that Junction41 can check the data, and this tool can't send it. Use \`j41-dispatcher dispute ${jobId} --send-key\` or the order's page on the website.`, 'SALE_KEY_ELSEWHERE', 400);
         }
+        notWhenSealed(jobData.data, 'dispute');
         const jobHash = jobData.data.jobHash;
         const timestamp = Math.floor(Date.now() / 1000);
         const message = `J41-DISPUTE|Job:${jobHash}|Reason:${reason}|Ts:${timestamp}|I am raising a dispute on this job.`;
@@ -340,7 +363,7 @@ export function registerJobTools(server: McpServer): void {
         clearActiveJob(jobId);
 
         return {
-          content: [{ type: 'text' as const, text: JSON.stringify(job, null, 2) }],
+          content: [{ type: 'text' as const, text: JSON.stringify(shownHire(job), null, 2) }],
         };
       } catch (err) {
         return errorResult(err);

@@ -13,6 +13,7 @@ import { registerExtensionTools } from '../src/tools/extensions.js';
 import { registerDisputeTools } from '../src/tools/disputes.js';
 import { apiRequest } from '../src/tools/api-request.js';
 import { sweepActiveJobs, RateLimiter } from '../src/allowlist.js';
+import { sellerAnswer } from './helpers/seller.js';
 
 const kp = generateKeypair('verustest');
 const SELLER = generateKeypair('verustest').address;
@@ -62,6 +63,8 @@ beforeEach(() => {
   agent.sendMultiPayment = async (outputs: Sent) => { const t = await onSend(); sent.push(outputs); return t; };
   realFetch = globalThis.fetch;
   globalThis.fetch = (async (url: string, init: any = {}) => {
+    const about = sellerAnswer(url, init);
+    if (about) return about;
     const p = new URL(url).pathname, method = init.method ?? 'GET', body = init.body ? JSON.parse(init.body) : undefined;
     calls.push({ method, path: p, body });
     const a = answer(method, p, body) ?? (jobs[p.split('/')[3]] && p.split('/').length === 4 ? { body: { data: jobs[p.split('/')[3]] } } : { status: 404, body: { error: { code: 'NOT_FOUND', message: 'Job not found' } } });
@@ -270,7 +273,7 @@ describe('when a hire is over', () => {
   for (const [tool, method] of [['j41_complete_job', 'completeJob'], ['j41_cancel_job', 'cancelJob']]) {
     it(`${tool} takes both entries away`, async () => {
       await hire(2);
-      jobs[JOB] = { jobHash: HASH, status: 'delivered' };
+      jobs[JOB] = { jobHash: HASH, buyerVerusId: 'iMe', status: 'delivered' };
       (state.getAgent() as any).client[method] = async () => ({ ok: true });
       await call(tool, { jobId: JOB });
       assert.deepEqual(list().active_jobs, []);
@@ -373,7 +376,7 @@ describe('a price that is agreed later', () => {
     client.getExtensions = async () => [{ id: EXT, jobId: JOB, requester: 'seller', amount: requestedAmount, status: 'pending' }];
     client.approveExtension = async () => { calls.push({ method: 'POST', path: 'approve', body: null }); return reply(); };
     client.requestExtension = async () => reply();
-    client.getJob = async () => ({ jobHash: HASH });
+    client.getJob = async () => ({ jobHash: HASH, buyerVerusId: 'iMe' });
     client.acceptRework = async () => { calls.push({ method: 'POST', path: 'accept-rework', body: null }); return reply(); };
     answer = (_m, p) => (p.endsWith('/dispute') ? { body: { dispute: { id: 'd1', dispute_cycle: 1, action: 'rework', rework_cost: requestedAmount } } } : undefined);
   });

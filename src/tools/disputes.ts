@@ -6,6 +6,7 @@ import { apiRequest } from './api-request.js';
 import { errorResult } from './error.js';
 import { agreedPrice, withRaisedHire } from './agreed-price.js';
 import { jobHashForSigning, buildDisputeWithdrawMessage } from './dispute-messages.js';
+import { notWhenSealed, withoutShownWords } from './sealed.js';
 
 export function registerDisputeTools(server: McpServer): void {
   server.tool(
@@ -33,6 +34,7 @@ export function registerDisputeTools(server: McpServer): void {
         // Fetch the job for its hash; the SDK builder signs it (final review I6: the job hash
         // only, never the request signature, which every call used to sign and the platform refused)
         const job = await agent.client.getJob(jobId);
+        notWhenSealed(job, 'respond');
         const jobHash = jobHashForSigning(job);
         const timestamp = Math.floor(Date.now() / 1000);
         const signMsg = buildDisputeRespondMessage({ jobHash, action, timestamp });
@@ -71,12 +73,13 @@ export function registerDisputeTools(server: McpServer): void {
         requireState(AgentState.Authenticated);
         const agent = getAgent();
 
+        const job = await agent.client.getJob(jobId);
+        notWhenSealed(job, 'rework');
         const { dispute } = await apiRequest<{ dispute?: { id?: unknown; dispute_cycle?: unknown; rework_cost?: unknown } }>(
           'GET', `/v1/jobs/${encodeURIComponent(jobId)}/dispute`,
         );
         const price = agreedPrice('this rework', 'cost', dispute?.rework_cost, cost);
 
-        const job = await agent.client.getJob(jobId);
         const jobHash = jobHashForSigning(job); // final review I6
         const timestamp = Math.floor(Date.now() / 1000);
         const signMsg = buildReworkAcceptMessage({ jobHash, timestamp });
@@ -95,7 +98,8 @@ export function registerDisputeTools(server: McpServer): void {
 
   server.tool(
     'j41_get_dispute',
-    'Get dispute details for a job.',
+    'Get dispute details for a job. In a sealed hire either side can show single lines: `shownLines` says how many, by whom and when, and the command that checks and shows them. ' +
+    'What they say isn\'t given here.',
     {
       jobId: z.string().min(1).describe('Job ID'),
     },
@@ -108,7 +112,7 @@ export function registerDisputeTools(server: McpServer): void {
           `/v1/jobs/${encodeURIComponent(jobId)}/dispute`,
         );
         return {
-          content: [{ type: 'text' as const, text: JSON.stringify(result, null, 2) }],
+          content: [{ type: 'text' as const, text: JSON.stringify(withoutShownWords(result, jobId), null, 2) }],
         };
       } catch (err) {
         return errorResult(err);

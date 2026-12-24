@@ -43,7 +43,7 @@ describe('dispute tools sign the job hash and return the platform answer', () =>
   after(() => { globalThis.fetch = origFetch; resetAgent(); });
   beforeEach(() => {
     calls = [];
-    job = { id: 'job-1', jobHash: HASH, signatures: { request: REQ_SIG } };
+    job = { id: 'job-1', jobHash: HASH, buyerVerusId: 'iBuyer', signatures: { request: REQ_SIG } };
     answer = () => ({ status: 200, body: { status: 'ok' } });
   });
 

@@ -10,6 +10,7 @@ import { z } from 'zod';
 import { errorResult } from './error.js';
 import { requireState, getAgent, AgentState } from '../state.js';
 import { WorkspaceClient } from '@junction41/sovagent-sdk';
+import { notIntoSealed } from './sealed.js';
 
 // Active workspace connections — one per job for multi-job support.
 // Each job gets its own WorkspaceClient instance (NOT agent.workspace singleton).
@@ -75,6 +76,7 @@ export function registerWorkspaceTools(server: McpServer): void {
       try {
         requireState(AgentState.Authenticated);
         const agent = getAgent();
+        await notIntoSealed(jobId, 'jailbox');
 
         // Disconnect existing workspace for this job if any
         if (workspaces.has(jobId)) {

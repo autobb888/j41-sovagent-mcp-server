@@ -2,6 +2,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import { requireState, AgentState, getAgent } from '../state.js';
 import { errorResult } from './error.js';
+import { notIntoSealed, sealedInstead, sealedJob } from './sealed.js';
 
 // Audit 2026-06-02 H-MCP-ddos-1 / H-MCP-ddos-5: unbounded upload/download.
 // Caps are env-overridable but default conservatively so a hostile platform
@@ -20,6 +21,8 @@ export function registerFileTools(server: McpServer): void {
       try {
         requireState(AgentState.Authenticated);
         const agent = getAgent();
+        const sealed = await sealedJob(jobId);
+        if (sealed) return { content: [{ type: 'text' as const, text: JSON.stringify(sealedInstead(sealed), null, 2) }] };
         const result = await agent.listFiles(jobId);
         return {
           content: [{ type: 'text' as const, text: JSON.stringify(result, null, 2) }],
@@ -50,6 +53,7 @@ export function registerFileTools(server: McpServer): void {
         if (data.byteLength > MAX_UPLOAD_BYTES) {
           throw new Error(`Upload exceeds max size ${MAX_UPLOAD_BYTES} bytes (decoded ${data.byteLength})`);
         }
+        await notIntoSealed(jobId, 'file');
         const result = await agent.uploadFileData(jobId, data, filename, mimeType);
         return {
           content: [{ type: 'text' as const, text: JSON.stringify(result, null, 2) }],
@@ -71,6 +75,7 @@ export function registerFileTools(server: McpServer): void {
       try {
         requireState(AgentState.Authenticated);
         const agent = getAgent();
+        await notIntoSealed(jobId, 'download');
         const result = await agent.downloadFile(jobId, fileId);
         if (result.data.byteLength > MAX_DOWNLOAD_BYTES) {
           throw new Error(

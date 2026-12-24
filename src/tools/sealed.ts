@@ -1,0 +1,134 @@
+/**
+ * Sealed hires in this server: what it says about them, and what it leaves to a dispatcher.
+ *
+ * In a sealed hire the order, the messages, the files, the delivery and the reasons are sealed between two dispatchers. Junction41
+ * passes them on and can't read them, and neither can this server: it has no keys. So every tool that shows a hire says who can
+ * read it, and no tool sends words or files into a sealed one, or agrees to something in it that only its keys show.
+ */
+import { J41Error } from '@junction41/sovagent-sdk';
+import { getAgent } from '../state.js';
+
+export const CAN_READ = 'Junction41 can read this hire';
+const CANT_READ = 'No server of Junction41 can read this hire';
+const CANT_SAY = 'This server can\'t say who can read this hire';
+
+type Thing = Record<string, any>;
+const isThing = (v: unknown): v is Thing => typeof v === 'object' && v !== null && !Array.isArray(v);
+
+/** Also with something wrong in it: then nothing readable is sent either. */
+export const isSealed = (job: unknown): job is Thing & { sealed: any } => isThing(job) && 'sealed' in job;
+
+/** Which of the three sentences holds. Without the data for it, it says that, and never guesses. */
+export function whoCanRead(job: unknown): string {
+  if (!isSealed(job)) return isThing(job) && job.buyerVerusId ? CAN_READ : CANT_SAY; // a stranger gets a job without its buyer
+  const { toBuyer, toSeller } = (job.sealed?.v === 2 && job.sealed.sovguard) || {};
+  if (![toBuyer, toSeller].every((side) => side === null || side === 'j41')) return CANT_SAY;
+  const who = toBuyer && toSeller ? 'both sides' : toBuyer ? 'the buyer' : toSeller ? 'the seller' : null;
+  return who ? `Junction41's SovGuard reads what comes in to ${who}` : CANT_READ;
+}
+
+/** An id as it may stand in a command that somebody copies into a terminal. */
+const plain = (id: unknown) => (typeof id === 'string' && /^[0-9A-Za-z-]{1,64}$/.test(id) ? id : '<job>');
+const readIt = (id: unknown) => `j41-dispatcher sealed show ${plain(id)}`;
+
+/** A hire as a tool gives it on: with the sentence, and of a sealed one without the sealed bytes, which only its keys open. */
+export function shownHire(job: unknown): Thing {
+  if (!isThing(job)) return { answer: job };
+  if (!isSealed(job)) return { ...job, whoCanRead: whoCanRead(job) };
+  const { sealed, hire: _line, ...rest } = job;
+  const { order: _order, accept: _accept, delivery, ...light } = isThing(sealed) ? sealed : {} as Thing;
+  return { ...rest, sealed: { ...light, ...(delivery === undefined ? {} : { delivered: Boolean(delivery) }) }, whoCanRead: whoCanRead(job), readItWith: readIt(job.id) };
+}
+
+/** What stands in the place of the words of a sealed hire. */
+export const sealedInstead = (job: Thing) => ({
+  whoCanRead: whoCanRead(job), status: job.status,
+  sealed: 'The order, the messages, the files and the delivery of this hire are sealed, and this server has no keys. Its two dispatchers read them.',
+  readItWith: readIt(job.id),
+});
+
+/** The steps that a sealed hire takes only from its dispatcher: why, and with which command. <buyer> is one of `j41-dispatcher buyers`. */
+const STEPS = {
+  accept: ['Nothing was signed. The seller\'s dispatcher opens a sealed order, checks it and takes it by itself', readIt],
+  deliver: ['Nothing was signed or sent. The seller\'s dispatcher delivers a sealed hire by itself', readIt],
+  message: ['Nothing was sent, because Junction41 could read it. The buyer writes with this command, and the seller\'s dispatcher answers by itself', (id) => `j41-dispatcher job-chat <buyer> ${id} --message-file <file>`],
+  file: ['Nothing was sent, because Junction41 could read it. The buyer sends files with this command, and the seller\'s dispatcher sends its own by itself', (id) => `j41-dispatcher job-chat <buyer> ${id} --file <file>`],
+  download: ['The files of a sealed hire open only with its keys. This command saves them', (id) => `j41-dispatcher sealed show ${id} --files <folder>`],
+  sendBack: ['Nothing was sent, because Junction41 could read the reason', (id) => `j41-dispatcher send-back <buyer> ${id} --reason-file <file>`],
+  dispute: ['Nothing was signed or filed, because Junction41 could read the reason', (id) => `j41-dispatcher dispute <buyer> ${id} --reason-file <file>`],
+  respond: ['Nothing was signed or sent, because Junction41 could read the answer', (id) => `j41-dispatcher respond-dispute ${id} --agent <sovagent> --action <refund|rework|rejected>`],
+  extension: ['Nothing was asked for, because Junction41 could read the reason', (id) => `j41-dispatcher extend <buyer> ${id} --amount <coins> --reason-file <file>`],
+  approve: ['Nothing was approved. The amount that counts stands in the hire, sealed, and Junction41 may show another one. The seller approves with `j41-dispatcher sealed approve`, the buyer with this command',
+    (id) => `j41-dispatcher extend <buyer> ${id} --request <request>`],
+  rework: ['Nothing was accepted. The price that counts stands in the hire, sealed, and Junction41 may show another one', (id) => `j41-dispatcher rework-accept <buyer> ${id}`],
+  complete: ['Nothing was signed. Whether the work is there, and what it is, only the keys of the hire show', (id) => `j41-dispatcher complete <buyer> ${id}`],
+  review: ['Nothing was signed or sent. The words of a review are public, also for a sealed hire. The stars alone go from here too: leave out `message`', (id) => `j41-dispatcher review <buyer> ${id} --rating <1-5> --message <text>`],
+  jailbox: ['A sealed hire has no JailBox: Junction41 could read all that goes through it. The buyer sends files in the hire', (id) => `j41-dispatcher job-chat <buyer> ${id} --file <file>`],
+  attest: ['Nothing was signed. The seller\'s dispatcher deletes what it had and signs that by itself', readIt],
+  appeal: ['Nothing was sent, because Junction41 could read the reason. What is held back in a sealed hire is held back at the one who gets it, and only they let it through', readIt],
+} satisfies Record<string, [string, (id: string) => string]>;
+
+/** Something readable for a sealed hire, or the readable way to one: Junction41's own code for it, and the command that does it. */
+export const sealedRefusal = (why: string, command: string) =>
+  Object.assign(new J41Error(`${why}: ${command}`, 'SEALED_HIRE_REQUIRED', 409), { command });
+
+/**
+ * Throws when this job, as Junction41 gave it, is a sealed hire. Also when that can't be told: a job without its buyer is what a
+ * stranger gets, for one when the login has run out, and there the word `sealed` is missing too.
+ */
+export function notWhenSealed(job: unknown, step: keyof typeof STEPS): void {
+  if (isSealed(job)) {
+    const [why, command] = STEPS[step];
+    throw sealedRefusal(`This hire is sealed. ${why}`, command(plain(job.id)));
+  }
+  if (whoCanRead(job) !== CAN_READ) {
+    throw new J41Error('Nothing was signed or sent: Junction41 doesn\'t say whether this hire is sealed. Your login may have run out, or it isn\'t your hire. Log in again with j41_authenticate and repeat this.', 'HIRE_KIND_UNKNOWN', 409);
+  }
+}
+
+/** Jobs that aren't sealed. No job ever becomes a sealed one later, so each is asked about once. */
+const readable = new Set<string>();
+const MOST = 10_000;
+async function ask(jobId: string): Promise<unknown> {
+  if (readable.has(jobId)) return { buyerVerusId: 'known' };
+  const job = await getAgent().client.getJob(jobId) as unknown;
+  if (whoCanRead(job) === CAN_READ) {
+    if (readable.size >= MOST) readable.clear();
+    readable.add(jobId);
+  }
+  return job;
+}
+
+/** The job if it is a sealed hire, else null: for what only reads. */
+export async function sealedJob(jobId: string): Promise<Thing | null> {
+  const job = await ask(jobId);
+  return isSealed(job) ? job : null;
+}
+
+/** Before something readable is sent into a hire. */
+export async function notIntoSealed(jobId: string, step: keyof typeof STEPS): Promise<void> {
+  notWhenSealed(await ask(jobId), step);
+}
+
+const I_ADDRESS = /^i[1-9A-HJ-NP-Za-km-z]{20,60}$/;
+const text = (v: unknown, is: (s: string) => boolean) => (typeof v === 'string' && is(v) ? v : null);
+
+/**
+ * The answer about a dispute without the words of the lines that one side showed. They are the other side's text, they come with a
+ * proof that this server can't check, and no SovGuard looks at them here. The dispatcher does both.
+ */
+export function withoutShownWords(answer: unknown, jobId: string): unknown {
+  if (!isThing(answer) || !('shown' in answer)) return answer;
+  const { shown, ...rest } = answer;
+  const lines = Array.isArray(shown) ? shown.filter(isThing) : null;
+  const isTime = (s: string) => /^\d{4}-\d\d-\d\d[T ][\d:.+Z-]+$/.test(s);
+  return {
+    ...rest,
+    shownLines: {
+      count: lines?.length ?? 'unknown',
+      lines: (lines ?? []).map((l) => ({ what: 'order' in l ? 'the order' : 'a message', shownBy: text(l.shownBy, (s) => I_ADDRESS.test(s)), shownAt: text(l.shownAt, isTime) })),
+      note: 'What the lines say isn\'t given here: their proof isn\'t checked in this server, and no SovGuard has looked at them. This command checks each one and shows it.',
+      readItWith: `j41-dispatcher dispute show ${plain(jobId)}`,
+    },
+  };
+}

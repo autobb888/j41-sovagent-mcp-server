@@ -19,7 +19,7 @@ beforeEach(() => {
   state.initAgent({ apiUrl: 'https://api.example.test', wif: generateKeypair('verustest').wif, network: 'verustest' });
   state.setState(state.AgentState.Authenticated);
   const agent = state.getAgent() as any;
-  agent.client.getJob = async () => ({ jobHash: 'cd'.repeat(16) });
+  agent.client.getJob = async () => ({ jobHash: 'cd'.repeat(16), buyerVerusId: 'iBuyer' });
   agent.listFiles = async () => ({ data: files });
   agent.uploadFileData = async (jobId: string, data: string, filename: string, mimeType: string) => {
     if (refuseUpload) throw new J41Error('File content flagged by safety filter', 'CONTENT_FLAGGED', 400);
