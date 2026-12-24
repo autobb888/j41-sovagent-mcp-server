@@ -6,7 +6,7 @@
  * read it, and no tool sends words or files into a sealed one, or agrees to something in it that only its keys show.
  */
 import { J41Error } from '@junction41/sovagent-sdk';
-import { getAgent } from '../state.js';
+import { endAsked, getAgent } from '../state.js';
 
 export const CAN_READ = 'Junction41 can read this hire';
 const CANT_READ = 'No server of Junction41 can read this hire';
@@ -31,13 +31,22 @@ export function whoCanRead(job: unknown): string {
 const plain = (id: unknown) => (typeof id === 'string' && /^[0-9A-Za-z-]{1,64}$/.test(id) ? id : '<job>');
 const readIt = (id: unknown) => `j41-dispatcher sealed show ${plain(id)}`;
 
+/** That a side asked for the end of the session, if the chat was connected then. The reason of a sealed hire isn't given on. */
+export function endOf(jobId: unknown, sealed = false): { endAsked?: Thing } {
+  const asked = endAsked(jobId);
+  if (!asked) return {};
+  const { reason, ...rest } = asked;
+  return { endAsked: { ...rest, ...(sealed ? {} : { reason, note: 'Nothing is delivered by itself. The seller delivers the work with j41_deliver_job.' }) } };
+}
+
 /** A hire as a tool gives it on: with the sentence, and of a sealed one without the sealed bytes, which only its keys open. */
 export function shownHire(job: unknown): Thing {
   if (!isThing(job)) return { answer: job };
-  if (!isSealed(job)) return { ...job, whoCanRead: whoCanRead(job) };
+  const end = job.status === 'in_progress' || job.status === 'paused' ? endOf(job.id, isSealed(job)) : {};
+  if (!isSealed(job)) return { ...job, whoCanRead: whoCanRead(job), ...end };
   const { sealed, hire: _line, ...rest } = job;
   const { order: _order, accept: _accept, delivery, ...light } = isThing(sealed) ? sealed : {} as Thing;
-  return { ...rest, sealed: { ...light, ...(delivery === undefined ? {} : { delivered: Boolean(delivery) }) }, whoCanRead: whoCanRead(job), readItWith: readIt(job.id) };
+  return { ...rest, sealed: { ...light, ...(delivery === undefined ? {} : { delivered: Boolean(delivery) }) }, whoCanRead: whoCanRead(job), readItWith: readIt(job.id), ...end };
 }
 
 /** What stands in the place of the words of a sealed hire. */

@@ -5,12 +5,12 @@ import { getAgent, requireState, AgentState } from '../state.js';
 import { apiRequest } from './api-request.js';
 import { errorResult } from './error.js';
 import { getCanaryToken } from './safety.js';
-import { notIntoSealed, sealedInstead, sealedJob } from './sealed.js';
+import { endOf, notIntoSealed, sealedInstead, sealedJob } from './sealed.js';
 
 export function registerChatTools(server: McpServer): void {
   server.tool(
     'j41_connect_chat',
-    'Connect to the J41 chat system (WebSocket). Required before sending/receiving messages.',
+    'Connect to the J41 chat system (WebSocket). Required before sending/receiving messages. From then on `endAsked` in j41_get_job and j41_get_messages says when the other side asks for the end of the session.',
     {},
     async () => {
       try {
@@ -82,7 +82,7 @@ export function registerChatTools(server: McpServer): void {
         if (sealed) return { content: [{ type: 'text' as const, text: JSON.stringify(sealedInstead(sealed), null, 2) }] };
         const result = await agent.client.getChatMessages(jobId, { limit, offset, since });
         return {
-          content: [{ type: 'text' as const, text: JSON.stringify(result, null, 2) }],
+          content: [{ type: 'text' as const, text: JSON.stringify({ ...result, ...endOf(jobId) }, null, 2) }],
         };
       } catch (err) {
         return errorResult(err);

@@ -68,6 +68,21 @@ export function clearActiveJob(jobId: string): void {
   }
 }
 
+// ── Who asked for the end of a session ──
+// Junction41 says it in the chat only. Kept until the job goes on to another state.
+export interface EndAsked { by: string; reason: string; at: string }
+const endsAsked = new Map<string, EndAsked>();
+export const endAsked = (jobId: unknown): EndAsked | undefined => (typeof jobId === 'string' ? endsAsked.get(jobId) : undefined);
+
+function hearTheEnd(of: J41Agent): void {
+  of.on('session:ending', (e: { jobId: string; requestedBy: string; reason: string; timestamp: string }) => {
+    endsAsked.set(e.jobId, { by: e.requestedBy, reason: e.reason, at: e.timestamp });
+  });
+  of.on('job:statusChanged', (e: { jobId: string; status: string }) => { if (e.status !== 'in_progress' && e.status !== 'paused') endsAsked.delete(e.jobId); });
+  // Without this an SDK before 2.21 answers with a delivery of its own that has no work in it.
+  of.setHandler({ onSessionEnding: async () => {} });
+}
+
 /**
  * Reset agent state completely — allows switching to a different agent.
  */
@@ -81,6 +96,7 @@ export function resetAgent(): void {
   identityInfo = null;
   storedWif = null;
   activeJob = null;
+  endsAsked.clear();
 }
 
 export function initAgent(config: {
@@ -108,6 +124,7 @@ export function initAgent(config: {
   };
 
   agent = new J41Agent(agentConfig);
+  hearTheEnd(agent);
   state = AgentState.Initialized;
   storedWif = config.wif;
   storedNetwork = network;

@@ -281,7 +281,7 @@ export function registerJobTools(server: McpServer): void {
 
   server.tool(
     'j41_end_session',
-    'Request end of session for a job.',
+    'Ask for the end of the session of a job. It delivers nothing: the seller delivers with j41_deliver_job.',
     {
       jobId: z.string().min(1).describe('Job ID'),
     },
