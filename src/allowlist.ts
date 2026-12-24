@@ -55,6 +55,9 @@ export interface RateLimitResult {
 export interface SendRecord {
   timestamp: number;
   amount: number;
+  jobId: string;
+  /** The job is over: it counts for the hour and the day only. */
+  over?: true;
 }
 
 /** The job of a payment that belongs to none: there is no number of sends after which it is over. */
@@ -111,6 +114,9 @@ export function getAllowlistPath(): string {
   }
   return DEFAULT_ALLOWLIST_PATH;
 }
+
+/** Where the sends of the last day are kept: beside the list, so also in tests. */
+export const sendsPath = (): string => path.join(path.dirname(getAllowlistPath()), 'mcp-sends.json');
 
 /**
  * Load the financial allowlist from disk.
@@ -172,19 +178,54 @@ export function isAddressAllowed(list: FinancialAllowlist, address: string, netw
 
 // ── Rate Limiter ──
 
+const DAY_MS = 86_400_000;
+
 /**
- * In-memory rate limiter for financial operations.
- * State resets on process restart (by design — no persistence needed).
+ * The limits for all payments. The sends are kept in a file, because an AI program starts this server anew for each session,
+ * and some start several: all of them share one hour and one day. Without a file (tests) they are in memory.
  */
 export class RateLimiter {
   private readonly config: RateLimitConfig;
-  private readonly jobSends: Map<string, SendRecord[]> = new Map();
-  private readonly globalSends: SendRecord[] = [];
+  private memory: SendRecord[] = [];
   private suspended = false;
   private suspendedReason = '';
 
-  constructor(config?: Partial<RateLimitConfig>) {
+  constructor(config?: Partial<RateLimitConfig>, private readonly file?: () => string) {
     this.config = { ...DEFAULT_RATE_LIMITS, ...config };
+  }
+
+  /** The sends that count. null: the file can't be read, so nobody knows. */
+  private read(): SendRecord[] | null {
+    if (!this.file) return this.memory;
+    try {
+      const { sends } = JSON.parse(fs.readFileSync(this.file(), 'utf-8'));
+      const good = Array.isArray(sends) && sends.every((s) => Number.isFinite(s?.timestamp) && Number.isFinite(s.amount) && typeof s.jobId === 'string');
+      return good ? sends : null;
+    } catch (err) {
+      return (err as NodeJS.ErrnoException).code === 'ENOENT' ? [] : null;
+    }
+  }
+
+  /**
+   * Reads, changes and writes in one go. What no limit asks for any more is left out: after a day, and for a job that isn't
+   * over after a month (no hire lasts that long).
+   */
+  private change(how: (sends: SendRecord[]) => SendRecord[]): boolean {
+    const sends = this.read();
+    if (!sends) return false;
+    const now = Date.now();
+    const kept = how(sends).filter((s) => s.timestamp > now - (s.over || s.jobId === STANDALONE ? DAY_MS : 30 * DAY_MS));
+    if (!this.file) { this.memory = kept; return true; }
+    const p = this.file();
+    const tmp = `${p}.${process.pid}.tmp`;
+    try {
+      fs.writeFileSync(tmp, JSON.stringify({ sends: kept }), { encoding: 'utf-8', mode: 0o600 });
+      fs.renameSync(tmp, p);
+      return true;
+    } catch (err) {
+      console.error(`[allowlist] Cannot write ${p}: ${(err as Error).message}`);
+      return false;
+    }
   }
 
   /**
@@ -230,9 +271,12 @@ export class RateLimiter {
         reason: `Amount ${amount} exceeds max per-send limit (${this.config.maxAmountPerSend} VRSC)`,
       };
     }
-    const oneDayAgo = now - 86_400_000;
-    const sentToday = this.globalSends
-      .filter((r) => r.timestamp > oneDayAgo)
+    const sends = this.read();
+    if (!sends) {
+      return { allowed: false, reason: `what was sent in the last day can't be read from ${this.file?.()}. Your owner has to look at that file; without it, the day starts anew.` };
+    }
+    const sentToday = sends
+      .filter((r) => r.timestamp > now - DAY_MS)
       .reduce((sum, r) => sum + r.amount, 0);
     if (sentToday + amount > this.config.maxAmountPerDay) {
       return {
@@ -242,7 +286,7 @@ export class RateLimiter {
     }
 
     // 1. Per-job send count. Without a job there is nothing that ends, so nothing to count: the hour, the day and the pause hold.
-    const jobHistory = this.jobSends.get(jobId) ?? [];
+    const jobHistory = sends.filter((r) => r.jobId === jobId && !r.over);
     if (jobId !== STANDALONE && jobHistory.length >= this.config.maxSendsPerJob) {
       return { allowed: false, reason: `Max sends per job exceeded (${this.config.maxSendsPerJob})` };
     }
@@ -259,7 +303,7 @@ export class RateLimiter {
 
     // 3. Global hourly limit
     const oneHourAgo = now - 3_600_000;
-    const recentGlobal = this.globalSends.filter((r) => r.timestamp > oneHourAgo);
+    const recentGlobal = sends.filter((r) => r.timestamp > oneHourAgo);
     if (recentGlobal.length >= this.config.maxSendsPerHour) {
       return { allowed: false, reason: `Hourly global send limit exceeded (${this.config.maxSendsPerHour})` };
     }
@@ -279,41 +323,24 @@ export class RateLimiter {
 
   /**
    * Record a send. Call it before anything is signed, and undoSend() when nothing went out: two payments at the same time
-   * are then held against each other.
+   * are then held against each other. null: it can't be noted, so nothing may be sent.
    */
-  recordSend(jobId: string, amount: number): SendRecord {
-    const now = Date.now();
-    const record: SendRecord = { timestamp: now, amount };
-    if (!this.jobSends.has(jobId)) {
-      this.jobSends.set(jobId, []);
-    }
-    this.jobSends.get(jobId)!.push(record);
-    this.globalSends.push(record);
-
-    // Prune entries older than the longest window we query (24h) so the
-    // global history can't grow unbounded over a long-lived process.
-    const oneDayAgo = now - 86_400_000;
-    while (this.globalSends.length > 0 && this.globalSends[0].timestamp <= oneDayAgo) {
-      this.globalSends.shift();
-    }
-    const standalone = this.jobSends.get(STANDALONE);
-    while (standalone && standalone.length > 0 && standalone[0].timestamp <= oneDayAgo) standalone.shift();
-    return record;
+  recordSend(jobId: string, amount: number): SendRecord | null {
+    const record: SendRecord = { timestamp: Date.now(), amount, jobId };
+    return this.change((sends) => [...sends, record]) ? record : null;
   }
 
   /** Take back a send of which it is certain that nothing went out. */
-  undoSend(jobId: string, record: SendRecord): void {
-    for (const history of [this.globalSends, this.jobSends.get(jobId) ?? []]) {
-      const at = history.indexOf(record);
-      if (at !== -1) history.splice(at, 1);
-    }
+  undoSend(record: SendRecord): void {
+    this.change((sends) => {
+      const at = sends.findLastIndex((s) => s.timestamp === record.timestamp && s.amount === record.amount && s.jobId === record.jobId);
+      return sends.filter((_, i) => i !== at);
+    });
   }
 
-  /**
-   * Clear rate limit state for a completed/cancelled job.
-   */
+  /** The job is over: its number of sends and its price no longer count. The hour and the day do. */
   clearJob(jobId: string): void {
-    this.jobSends.delete(jobId);
+    this.change((sends) => sends.map((s) => (s.jobId === jobId ? { ...s, over: true as const } : s)));
   }
 }
 

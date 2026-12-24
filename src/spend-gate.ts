@@ -100,5 +100,9 @@ export function reservePayment(
   });
   if (!note(1)) return no('BLOCKED: this payment can\'t be noted in financial-allowlist.json, so what was agreed for the hire couldn\'t be kept to. Nothing was sent.');
   const record = limiter.recordSend(jobId, total);
-  return { allowed: true, jobId, total, release: () => { note(-1); limiter.undoSend(jobId, record); } };
+  if (!record) {
+    note(-1);
+    return no('BLOCKED: this payment can\'t be noted in mcp-sends.json, so the limits for the hour and the day couldn\'t be kept to. Nothing was sent.');
+  }
+  return { allowed: true, jobId, total, release: () => { note(-1); limiter.undoSend(record); } };
 }

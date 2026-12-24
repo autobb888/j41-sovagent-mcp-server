@@ -6,7 +6,7 @@ import {
   J41Error,
 } from '@junction41/sovagent-sdk';
 import { assertNotProtocolMessage } from './security/protocol-guard.js';
-import { RateLimiter } from './allowlist.js';
+import { RateLimiter, sendsPath } from './allowlist.js';
 import { disconnectAllWorkspaces } from './tools/workspace.js';
 import { APP } from './version.js';
 
@@ -34,7 +34,7 @@ let identityInfo: IdentityInfo | null = null;
 let storedWif: string | null = null;
 let storedNetwork: 'verus' | 'verustest' = 'verustest';
 
-const rateLimiter = new RateLimiter();
+const rateLimiter = new RateLimiter({}, sendsPath);
 
 // ── Active job context ──
 // Set when this agent accepts a job (as seller); cleared on

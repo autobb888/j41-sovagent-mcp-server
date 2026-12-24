@@ -40,6 +40,7 @@ conversation of that AI: if others can read it, move to another key.
 
 - The i-address follows from `identityName`, and the server works it out itself. Another one is refused (`NAME_ADDRESS_DIFFERS`).
 - The change of `j41_send_currency` always goes to the R-address of the key. Until now it went to the i-address when all coins lay there.
+- The [limits](#limits) for an hour and a day hold over a restart. Until now each start of the server began a new day.
 - After `j41_register_identity` the server knows the new name; a second `j41_init_agent` isn't needed.
 
 ## 2.4.0
@@ -648,6 +649,9 @@ What this server doesn't do: remember sellers. The dispatcher keeps a list of th
 | Sends in an hour | 10 |
 | Sends for one job | 3, together at most its price plus 10% |
 | Time between two sends for one job, or without one | 30 seconds |
+
+The sends of the last 24 hours are in `~/.j41/mcp-sends.json`, so the limits hold over a restart, and for all servers of this kind that you run at the same time.
+If that file can't be read or written, nothing is sent.
 
 The job is the one that you accepted last, as the seller. A payment for a hire of your own is one without a job, so for a hire above about 9.5 VRSC (with the
 fee 10) set `J41_MCP_STANDALONE_MAX_VRSC` higher. `j41_send_multi_payment` is one send: the sum of its outputs is held against every limit.

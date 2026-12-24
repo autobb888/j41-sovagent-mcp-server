@@ -8,9 +8,9 @@ const JUNCTION41 = 'https://api.junction41.io';
 /** The address of Junction41: J41_API_URL, or the usual one. */
 export function junction41Url(): string {
   const url = process.env.J41_API_URL?.trim() || JUNCTION41;
-  if (!/^https?:\/\/[^/]/i.test(url) || !URL.canParse(url)) {
-    throw new J41Error('J41_API_URL in the settings of this server is no web address (https://...). Your owner has to correct it.', 'BAD_SETTING', 500);
-  }
+  let web = false;
+  try { web = /^https?:$/.test(new URL(url).protocol); } catch { /* no address at all */ }
+  if (!web) throw new J41Error('J41_API_URL in the settings of this server is no web address (https://...). Your owner has to correct it.', 'BAD_SETTING', 500);
   return url.replace(/\/+$/, '');
 }
 
