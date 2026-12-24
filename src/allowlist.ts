@@ -333,7 +333,7 @@ export class RateLimiter {
   /** Take back a send of which it is certain that nothing went out. */
   undoSend(record: SendRecord): void {
     this.change((sends) => {
-      const at = sends.findLastIndex((s) => s.timestamp === record.timestamp && s.amount === record.amount && s.jobId === record.jobId);
+      const at = sends.findIndex((s) => s.timestamp === record.timestamp && s.amount === record.amount && s.jobId === record.jobId);
       return sends.filter((_, i) => i !== at);
     });
   }
