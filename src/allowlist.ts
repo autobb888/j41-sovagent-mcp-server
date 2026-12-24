@@ -5,6 +5,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { allowed, inOwnFolder } from './own-folder.js';
+import { locked } from './payment-lock.js';
 import { iAddressOf, isName, type Network } from './names.js';
 
 // ── Types ──
@@ -132,10 +133,13 @@ export function loadAllowlist(filePath?: string): FinancialAllowlist {
     if (process.env.NODE_ENV !== 'test') {
       console.error(`[allowlist] No allowlist at ${p} — created deny-all default. Run secure-setup; all financial operations are BLOCKED until addresses are added.`);
     }
-    const dir = path.dirname(p);
-    fs.mkdirSync(dir, { recursive: true });
-    fs.writeFileSync(p, JSON.stringify(EMPTY_ALLOWLIST, null, 2), 'utf-8');
-    return { permanent: [], operator: [], active_jobs: [] };
+    fs.mkdirSync(path.dirname(p), { recursive: true });
+    try {
+      fs.writeFileSync(p, JSON.stringify(EMPTY_ALLOWLIST, null, 2), { encoding: 'utf-8', flag: 'wx' });
+      return { permanent: [], operator: [], active_jobs: [] };
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== 'EEXIST') throw err; // else another server has just made it
+    }
   }
 
   const list = readAllowlist(p);
@@ -211,21 +215,23 @@ export class RateLimiter {
    * over after a month (no hire lasts that long).
    */
   private change(how: (sends: SendRecord[]) => SendRecord[]): boolean {
-    const sends = this.read();
-    if (!sends) return false;
     const now = Date.now();
-    const kept = how(sends).filter((s) => s.timestamp > now - (s.over || s.jobId === STANDALONE ? DAY_MS : 30 * DAY_MS));
-    if (!this.file) { this.memory = kept; return true; }
+    const keep = (sends: SendRecord[]) => how(sends).filter((s) => s.timestamp > now - (s.over || s.jobId === STANDALONE ? DAY_MS : 30 * DAY_MS));
+    if (!this.file) { this.memory = keep(this.memory); return true; }
     const p = this.file();
-    const tmp = `${p}.${process.pid}.tmp`;
-    try {
-      fs.writeFileSync(tmp, JSON.stringify({ sends: kept }), { encoding: 'utf-8', mode: 0o600 });
-      fs.renameSync(tmp, p);
-      return true;
-    } catch (err) {
-      console.error(`[allowlist] Cannot write ${p}: ${(err as Error).message}`);
-      return false;
-    }
+    const failed = (why: string) => { console.error(`[allowlist] Cannot write ${p}: ${why}`); return false; };
+    return locked(path.dirname(p), () => {
+      const sends = this.read();
+      if (!sends) return false;
+      const tmp = `${p}.${process.pid}.tmp`;
+      try {
+        fs.writeFileSync(tmp, JSON.stringify({ sends: keep(sends) }), { encoding: 'utf-8', mode: 0o600 });
+        fs.renameSync(tmp, p);
+        return true;
+      } catch (err) {
+        return failed((err as Error).message);
+      }
+    }, failed);
   }
 
   /**
@@ -365,22 +371,24 @@ export const feeOf = (amount: number): number => Math.ceil((toSats(amount) * 5) 
  */
 export function changeAllowlist(filePath: string | undefined, change: (list: FinancialAllowlist) => void): boolean {
   const p = allowed(filePath ?? getAllowlistPath());
-  if (!fs.existsSync(p)) loadAllowlist(p); // makes the empty one
-  const list = readAllowlist(p);
-  if (!list) {
-    console.error(`[allowlist] ${p} can't be read: nothing was changed in it`);
-    return false;
-  }
-  change(list);
-  const tmp = `${p}.${process.pid}.tmp`;
-  try {
-    fs.writeFileSync(tmp, JSON.stringify(list, null, 2), { encoding: 'utf-8', mode: fs.statSync(p).mode & 0o777 });
-    fs.renameSync(tmp, p);
-    return true;
-  } catch (err) {
-    console.error(`[allowlist] Cannot write ${p}: ${(err as Error).message}`);
-    return false;
-  }
+  const failed = (why: string) => { console.error(`[allowlist] Cannot write ${p}: ${why}`); return false; };
+  return locked(path.dirname(p), () => {
+    if (!fs.existsSync(p)) loadAllowlist(p); // makes the empty one
+    const list = readAllowlist(p);
+    if (!list) {
+      console.error(`[allowlist] ${p} can't be read: nothing was changed in it`);
+      return false;
+    }
+    change(list);
+    const tmp = `${p}.${process.pid}.tmp`;
+    try {
+      fs.writeFileSync(tmp, JSON.stringify(list, null, 2), { encoding: 'utf-8', mode: fs.statSync(p).mode & 0o777 });
+      fs.renameSync(tmp, p);
+      return true;
+    } catch (err) {
+      return failed((err as Error).message);
+    }
+  }, failed);
 }
 
 /**

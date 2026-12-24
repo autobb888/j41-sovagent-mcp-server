@@ -1,9 +1,12 @@
 // The one gate of every payment to somebody else: who may get it, and how much. It is passed before anything is signed, and
-// what it lets through is noted at once, so that two payments at the same time are held against each other.
+// what it lets through is noted in the same step, under a lock: two payments at the same time are held against each other, also
+// those of two servers.
+import path from 'node:path';
 import {
-  addressMatches, changeAllowlist, hireOf, isAddressAllowed, loadAllowlist, toSats, STANDALONE,
+  addressMatches, changeAllowlist, getAllowlistPath, hireOf, isAddressAllowed, loadAllowlist, toSats, STANDALONE,
   type ActiveJobEntry, type FinancialAllowlist, type RateLimiter,
 } from './allowlist.js';
+import { locked } from './payment-lock.js';
 import { getNetwork } from './state.js';
 
 export interface PaymentOutput {
@@ -80,6 +83,12 @@ export function reservePayment(
   limiter: RateLimiter,
 ): Reservation {
   const total = outputs.reduce((sum, o) => sum + toSats(o.amount), 0) / 1e8;
+  return locked(path.dirname(getAllowlistPath()), () => reserve(outputs, total, job, limiter), (why) => ({
+    allowed: false, jobId: job?.jobId ?? STANDALONE, total, reason: `BLOCKED: this payment can't be noted now: ${why}. Nothing was sent.`,
+  }));
+}
+
+function reserve(outputs: PaymentOutput[], total: number, job: { jobId: string; amount: number } | null, limiter: RateLimiter): Reservation {
   const plan = charge(loadAllowlist(), outputs);
   const ofJob = 'reason' in plan || !plan.hiresOnly ? job : null;
   const jobId = ofJob?.jobId ?? STANDALONE;
