@@ -41,6 +41,8 @@ async function main(): Promise<void> {
     const { startSSETransport } = await import('./transport-sse.js');
     await startSSETransport(server, port);
   } else {
+    // stdout belongs to the protocol. The SDK says some things with console.log, so all of that goes to stderr.
+    console.log = console.info = console.debug = console.error;
     const transport = new StdioServerTransport();
     await server.connect(transport);
     console.error('MCP J41 server running on stdio');
