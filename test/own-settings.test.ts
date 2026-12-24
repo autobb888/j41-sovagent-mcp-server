@@ -19,6 +19,7 @@ import { PLATFORM_KEYS, PLATFORM_KEYS_PATH, signedLogin } from './helpers/signed
 
 const ofSdk = createRequire(createRequire(import.meta.url).resolve('@junction41/sovagent-sdk'));
 const { Transaction, address: base58, networks } = ofSdk('@bitgo/utxo-lib');
+const { Identity, IdentityScript } = ofSdk('verus-typescript-primitives');
 const { buildP2IDScript } = ofSdk('./tx/payment.js');
 
 const key = generateKeypair('verustest');
@@ -35,7 +36,19 @@ const client = new Client({ name: 'test', version: '1' });
 let hosts: Set<string>;
 let coins: object[];
 let broadcast: string[];
+let onChain: string; // the name of the identity that Junction41 gives as this one's
 let registered: { identity: string; iAddress: string } | null;
+
+/** An identity of this key, as `/v1/me/identity/raw` has it. The output is the chain's; the name beside it is only said. */
+const PARENT = iAddressOf('agentplatform@', 'verustest')!;
+function identityOf(name: string) {
+  const identity = {
+    version: 3, flags: 0, minimumsignatures: 1, primaryaddresses: [key.address], parent: PARENT, name, contentmap: {}, contentmultimap: {},
+    revocationauthority: OWN, recoveryauthority: OWN, systemid: iAddressOf('vrsctest@', 'verustest'), timelock: 0,
+  };
+  const scriptHex = IdentityScript.fromIdentity(Identity.fromJson(identity)).toBuffer().toString('hex');
+  return { identity, prevOutput: { txid: '22'.repeat(32), vout: 0, scriptHex, value: 0 }, blockHeight: 1000, txid: '22'.repeat(32) };
+}
 
 const call = async (name: string, args: object = {}) => {
   const out: any = await client.callTool({ name, arguments: args as Record<string, unknown> });
@@ -58,6 +71,7 @@ before(async () => {
       case '/auth/consent/challenge': return json(signedLogin(url.origin));
       case PLATFORM_KEYS_PATH: return json(PLATFORM_KEYS);
       case '/auth/consent/verify': return json({ success: true, identityAddress: OWN, identityName: 'shop.agentplatform' }, { 'set-cookie': 'verus_session=s; Path=/' });
+      case '/v1/me/identity/raw': return json(identityOf(onChain));
       case '/v1/tx/utxos': return json({ utxos: coins });
       case '/v1/tx/info': return json({ blockHeight: 1000 });
       case '/v1/tx/broadcast': broadcast.push(body.rawhex); return json({ txid: Transaction.fromHex(body.rawhex, networks.verustest).getId() });
@@ -73,7 +87,7 @@ beforeEach(() => {
   process.env.J41_MCP_KEYS_DIR = path.join(dir, 'keys');
   process.env.J41_ALLOWLIST_PATH = path.join(fs.mkdtempSync(path.join(dir, 'list-')), 'financial-allowlist.json');
   fs.writeFileSync(process.env.J41_ALLOWLIST_PATH, JSON.stringify({ permanent: [], operator: [{ address: PAYEE, label: 'x' }], active_jobs: [] }));
-  hosts = new Set(); coins = []; broadcast = []; registered = null;
+  hosts = new Set(); coins = []; broadcast = []; registered = null; onChain = 'shop';
   getRateLimiter().resume();
 });
 after(async () => {
@@ -196,5 +210,21 @@ describe('whose i-address', () => {
     const outs = Transaction.fromHex(broadcast[0], networks.verustest).outs;
     const to = outs.map((o: any) => { try { return base58.fromOutputScript(o.script, networks.verustest); } catch { return o.script.toString('hex'); } });
     assert.deepEqual(to, [PAYEE, key.address]);
+  });
+
+  it('a change of the profile is written on the identity of the name, and on no other one of the same key', async () => {
+    coins = [{ txid: '11'.repeat(32), vout: 0, address: key.address, satoshis: 1e8, height: 10 }];
+    await call('j41_init_agent', { identityName: NAME });
+    await call('j41_authenticate');
+    const change = () => call('j41_update_profile', { fieldsToUpdate: { description: 'new' } });
+    onChain = 'another';
+    const refused = await change();
+    assert.ok(refused.isError, refused.text);
+    assert.match(refused.text, /Nothing was written/);
+    assert.deepEqual(broadcast, []);
+    onChain = 'shop';
+    const done = await change();
+    assert.ok(!done.isError, done.text);
+    assert.equal(broadcast.length, 1);
   });
 });

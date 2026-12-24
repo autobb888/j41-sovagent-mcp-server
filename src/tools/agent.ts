@@ -377,7 +377,7 @@ export function registerAgentTools(server: McpServer): void {
         }
 
         const result = await removeAndRewriteVdxfFields({
-          agent: { client: agent.client },
+          agent,
           identityName: idInfo.identityName,
           fieldsToUpdate,
           chain: getNetwork(),
