@@ -15,6 +15,7 @@ import { iAddressOf } from '../src/names.js';
 import { AgentState, getIdentityInfo, getRateLimiter, getState, resetAgent } from '../src/state.js';
 import { registerAllTools } from '../src/tools/index.js';
 import './helpers/own-folder.js';
+import { PLATFORM_KEYS, PLATFORM_KEYS_PATH, signedLogin } from './helpers/signed-login.js';
 
 const ofSdk = createRequire(createRequire(import.meta.url).resolve('@junction41/sovagent-sdk'));
 const { Transaction, address: base58, networks } = ofSdk('@bitgo/utxo-lib');
@@ -54,7 +55,8 @@ before(async () => {
     const json = (data: unknown, headers = {}) => plain({ data }, headers);
     const body = init.body ? JSON.parse(init.body) : undefined;
     switch (url.pathname) {
-      case '/auth/consent/challenge': return json({ challengeId: 'c', challengeHash: 'ab'.repeat(32), expiresAt: new Date(Date.now() + 60_000).toISOString() });
+      case '/auth/consent/challenge': return json(signedLogin(url.origin));
+      case PLATFORM_KEYS_PATH: return json(PLATFORM_KEYS);
       case '/auth/consent/verify': return json({ success: true, identityAddress: OWN, identityName: 'shop.agentplatform' }, { 'set-cookie': 'verus_session=s; Path=/' });
       case '/v1/tx/utxos': return json({ utxos: coins });
       case '/v1/tx/info': return json({ blockHeight: 1000 });
@@ -94,7 +96,7 @@ describe('which Junction41', () => {
   it('is api.junction41.io without a setting', async () => {
     process.env.J41_WIF = key.wif;
     await call('j41_init_agent', { identityName: NAME });
-    await call('j41_authenticate');
+    assert.equal((await said('j41_authenticate')).status, 'authenticated');
     assert.deepEqual([...hosts], ['api.junction41.io']);
   });
 

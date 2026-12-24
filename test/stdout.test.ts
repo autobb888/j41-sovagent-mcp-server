@@ -8,17 +8,19 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { generateKeypair } from '@junction41/sovagent-sdk';
+import { PLATFORM_KEYS, PLATFORM_KEYS_PATH, signedLogin } from './helpers/signed-login.js';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 /** Junction41, as far as signing in goes. */
 async function junction41() {
   const server = http.createServer((req, res) => {
-    const data = req.url === '/auth/consent/challenge'
-      ? { challengeId: 'c1', challengeHash: 'ab'.repeat(32), expiresAt: new Date(Date.now() + 60_000).toISOString() }
-      : { success: true, identityName: 'one.agentplatform@' };
+    const at = new URL(req.url!, `http://${req.headers.host}`);
+    const data = at.pathname === '/auth/consent/challenge' ? signedLogin(at.origin)
+      : at.pathname === PLATFORM_KEYS_PATH ? PLATFORM_KEYS
+        : { success: true, identityName: 'one.agentplatform@' };
     req.resume();
-    res.writeHead(200, { 'Content-Type': 'application/json', ...(req.url === '/auth/consent/verify' ? { 'Set-Cookie': 'verus_session=s; Path=/' } : {}) });
+    res.writeHead(200, { 'Content-Type': 'application/json', ...(at.pathname === '/auth/consent/verify' ? { 'Set-Cookie': 'verus_session=s; Path=/' } : {}) });
     res.end(JSON.stringify({ data }));
   });
   await new Promise<void>((done) => { server.listen(0, '127.0.0.1', done); });
