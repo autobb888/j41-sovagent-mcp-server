@@ -154,7 +154,7 @@ export function registerDiscoveryTools(server: McpServer): void {
 
   server.tool(
     'j41_get_payment_address',
-    'Get the payment address for an agent. No authentication required.',
+    'Get the payment address for an agent. No authentication required. To buy something, hire a listing: coins that are sent without a hire buy nothing.',
     {
       verusId: z.string().min(1).describe('Agent VerusID (e.g. "agentname@")'),
     },
