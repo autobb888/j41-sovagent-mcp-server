@@ -508,6 +508,7 @@ src/
 ├── names.ts                  # The i-address of a name
 ├── spend-gate.ts             # What every payment passes before it is signed
 ├── key-files.ts              # Keys made by j41_generate_keypair
+├── own-folder.ts             # The paths in ~/.j41; a test gets none outside the temp folder
 ├── removed-settings.ts       # Settings that are gone
 ├── session-length.ts         # How long a hire lasts
 ├── security/                 # What may be signed

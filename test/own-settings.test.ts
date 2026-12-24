@@ -14,6 +14,7 @@ import { generateKeypair } from '@junction41/sovagent-sdk';
 import { iAddressOf } from '../src/names.js';
 import { AgentState, getIdentityInfo, getRateLimiter, getState, resetAgent } from '../src/state.js';
 import { registerAllTools } from '../src/tools/index.js';
+import './helpers/own-folder.js';
 
 const ofSdk = createRequire(createRequire(import.meta.url).resolve('@junction41/sovagent-sdk'));
 const { Transaction, address: base58, networks } = ofSdk('@bitgo/utxo-lib');

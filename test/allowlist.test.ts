@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
+import './helpers/own-folder.js';
 
 // Tests import from build output (same pattern as state.test.ts).
 // We set J41_ALLOWLIST_PATH env var to a temp file for testing.

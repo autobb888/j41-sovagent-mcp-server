@@ -4,7 +4,7 @@
 // destination allowlists and rate limits on every financial operation.
 import fs from 'node:fs';
 import path from 'node:path';
-import os from 'node:os';
+import { allowed, inOwnFolder } from './own-folder.js';
 import { iAddressOf, isName, type Network } from './names.js';
 
 // ── Types ──
@@ -65,8 +65,6 @@ export const STANDALONE = '_standalone';
 
 // ── Constants ──
 
-const DEFAULT_ALLOWLIST_PATH = path.join(os.homedir(), '.j41', 'financial-allowlist.json');
-
 /**
  * Parse a positive-number env override, falling back to `fallback` when the
  * var is unset, non-numeric, or non-positive. Keeps a malformed env var from
@@ -107,12 +105,13 @@ const EMPTY_ALLOWLIST: FinancialAllowlist = {
  * at an attacker-controlled (or writable) file. This SUPERSEDES the earlier
  * audit L-MCP-auth-3 "warn on world-writable parent dir" fix — refusing the
  * override entirely in production is the stronger defense.
+ * A test gets a path in the temp folder only (own-folder.ts).
  */
 export function getAllowlistPath(): string {
   if (process.env.NODE_ENV === 'test' && process.env.J41_ALLOWLIST_PATH) {
-    return process.env.J41_ALLOWLIST_PATH;
+    return allowed(process.env.J41_ALLOWLIST_PATH);
   }
-  return DEFAULT_ALLOWLIST_PATH;
+  return inOwnFolder('financial-allowlist.json');
 }
 
 /** Where the sends of the last day are kept: beside the list, so also in tests. */
@@ -124,7 +123,7 @@ export const sendsPath = (): string => path.join(path.dirname(getAllowlistPath()
  * This is fail-closed: any parse error returns an empty (deny-all) list.
  */
 export function loadAllowlist(filePath?: string): FinancialAllowlist {
-  const p = filePath ?? getAllowlistPath();
+  const p = allowed(filePath ?? getAllowlistPath());
 
   if (!fs.existsSync(p)) {
     // Bootstrap a deny-all default. This is fail-safe (every financial op is
@@ -197,8 +196,9 @@ export class RateLimiter {
   /** The sends that count. null: the file can't be read, so nobody knows. */
   private read(): SendRecord[] | null {
     if (!this.file) return this.memory;
+    const p = this.file();
     try {
-      const { sends } = JSON.parse(fs.readFileSync(this.file(), 'utf-8'));
+      const { sends } = JSON.parse(fs.readFileSync(p, 'utf-8'));
       const good = Array.isArray(sends) && sends.every((s) => Number.isFinite(s?.timestamp) && Number.isFinite(s.amount) && typeof s.jobId === 'string');
       return good ? sends : null;
     } catch (err) {
@@ -364,7 +364,7 @@ export const feeOf = (amount: number): number => Math.ceil((toSats(amount) * 5) 
  * The new content replaces the file at once, so that nobody reads half of it; what others keep in it stays.
  */
 export function changeAllowlist(filePath: string | undefined, change: (list: FinancialAllowlist) => void): boolean {
-  const p = filePath ?? getAllowlistPath();
+  const p = allowed(filePath ?? getAllowlistPath());
   if (!fs.existsSync(p)) loadAllowlist(p); // makes the empty one
   const list = readAllowlist(p);
   if (!list) {

@@ -7,6 +7,7 @@ import { generateKeypair } from '@junction41/sovagent-sdk';
 import { registerChatTools } from '../src/tools/chat.js';
 import { registerJobTools } from '../src/tools/jobs.js';
 import { AgentState, getAgent, initAgent, resetAgent, setState } from '../src/state.js';
+import './helpers/own-folder.js';
 
 const { ChatClient } = createRequire(createRequire(import.meta.url).resolve('@junction41/sovagent-sdk'))('./chat/client.js');
 const tools: Record<string, any> = {};

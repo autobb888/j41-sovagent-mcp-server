@@ -7,6 +7,7 @@ import * as state from '../src/state.js';
 import { registerAllTools } from '../src/tools/index.js';
 import { shownHire, whoCanRead } from '../src/tools/sealed.js';
 import { sellerAnswer, type SellerSays } from './helpers/seller.js';
+import './helpers/own-folder.js';
 
 const SELLER = 'i5f5njYtso65186mo5WHMkRme9YG6hrZE2'; // alice@ on testnet
 const BUYER = 'i7xKUpKQDSriYFfgHYfRpFc2uzRKWLDkjW';

@@ -6,6 +6,7 @@ import path from 'node:path';
 import { z } from 'zod';
 import { J41Error, generateKeypair } from '@junction41/sovagent-sdk';
 import { guardedSend, txidOfRawhex } from '../src/tools/money-guard.js';
+import './helpers/own-folder.js';
 
 // Final review (lane C, I5), continued in its own process (the rate limiter is a process singleton):
 // j41_send_multi_payment and j41_transfer_funds through their handlers, and errorResult.

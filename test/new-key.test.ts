@@ -7,6 +7,7 @@ import { keypairFromWIF } from '@junction41/sovagent-sdk';
 import { registerIdentityTools } from '../src/tools/identity.js';
 import { registerAgentTools } from '../src/tools/agent.js';
 import { getIdentityInfo, getState, resetAgent, AgentState } from '../src/state.js';
+import './helpers/own-folder.js';
 
 // The key of j41_generate_keypair used to stay in memory, where no tool read it: whoever registered an identity to its
 // address had lost that identity.

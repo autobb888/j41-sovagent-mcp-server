@@ -12,6 +12,7 @@ import { isAddressAllowed } from '../src/allowlist.js';
 import { registerPaymentTools } from '../src/tools/payments.js';
 import { registerJobTools } from '../src/tools/jobs.js';
 import { sellerAnswer } from './helpers/seller.js';
+import './helpers/own-folder.js';
 
 const ALICE = 'i5f5njYtso65186mo5WHMkRme9YG6hrZE2'; // alice@ on testnet
 const SUB = 'i3pFWKrbubd3QUT5XapcDbWjvrX5DtPacd'; // alice.agentplatform@: somebody else

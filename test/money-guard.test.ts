@@ -6,6 +6,7 @@ import path from 'node:path';
 import { z } from 'zod';
 import { J41Error, generateKeypair } from '@junction41/sovagent-sdk';
 import { guardedSend, txidOfRawhex } from '../src/tools/money-guard.js';
+import './helpers/own-folder.js';
 
 // Final review (lane C, I5): the MCP money tools on the pinned SDK (2.14.1). A send that may have
 // gone out is reported as BROADCAST_AMBIGUOUS with the txid of the signed bytes and counted

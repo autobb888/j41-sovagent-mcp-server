@@ -8,6 +8,7 @@ import { generateKeypair } from '@junction41/sovagent-sdk';
 import { RateLimiter, STANDALONE, sendsPath } from '../src/allowlist.js';
 import * as state from '../src/state.js';
 import { registerPaymentTools } from '../src/tools/payments.js';
+import './helpers/own-folder.js';
 
 const PAYEE = generateKeypair('verustest').address;
 const HOUR = 3_600_000;

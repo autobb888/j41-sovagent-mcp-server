@@ -14,6 +14,7 @@ import { registerDisputeTools } from '../src/tools/disputes.js';
 import { apiRequest } from '../src/tools/api-request.js';
 import { sweepActiveJobs, RateLimiter } from '../src/allowlist.js';
 import { sellerAnswer } from './helpers/seller.js';
+import './helpers/own-folder.js';
 
 const kp = generateKeypair('verustest');
 const SELLER = generateKeypair('verustest').address;

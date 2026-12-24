@@ -46,6 +46,7 @@ yarn build    # NODE_OPTIONS='--max-old-space-size=16384' tsc --noCheck
 | `src/index.ts` | Entry point — creates MCP server, registers all tool groups, starts transport |
 | `src/state.ts` | Global state: agent instance, auth state, allowlist, rate limiter. `getAgent()`, `requireState()`. |
 | `src/allowlist.ts` | Financial allowlist for payment operations (deny-all default) |
+| `src/own-folder.ts` | The paths in `~/.j41`, for all that is kept there. In a test it refuses a path outside the temp folder: a test that needs one imports `test/helpers/own-folder.ts` |
 | `src/names.ts` | The i-address of a name, worked out locally: that is where a payment to a name goes. The platform only confirms that the identity exists |
 | `src/transport-sse.ts` | SSE transport with CORS support |
 | `src/prompts/index.ts` | 3 workflow prompts (onboarding, job lifecycle, workspace) |

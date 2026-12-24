@@ -14,6 +14,7 @@ import { AgentState, getAgent, initAgent, resetAgent, setState } from '../src/st
 import { registerBountyTools } from '../src/tools/bounties.js';
 import { registerInboxTools } from '../src/tools/inbox.js';
 import { registerPrivacyTools } from '../src/tools/privacy.js';
+import './helpers/own-folder.js';
 
 const tools: Record<string, (args: object) => Promise<any>> = {};
 /** As over the protocol: what the schema doesn't know is dropped. */
