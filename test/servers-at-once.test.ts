@@ -101,12 +101,31 @@ it('the number of a server that died is given to another program: that one is no
   assert.equal(own().allowed, true);
 });
 
-it('a lock from another container, whose programs can\'t be seen from here, holds', async () => {
+/** The lock that a server which died has left, with some parts of its mark changed: process, its start, container, random, start of the computer. */
+async function left(change: (mark: string[]) => string[]) {
   assert.equal(await (await server({ inside: 'dies' })).go(), null);
-  const [lock] = leftOver();
-  const file = path.join(dir, lock);
-  fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace(/:\d+:([^:]*)$/, ':1:$1'));
-  const r = own();
-  assert.equal(r.allowed, false);
-  assert.match((r as any).reason, /container.*delete/i);
+  const file = path.join(dir, leftOver()[0]);
+  fs.writeFileSync(file, change(fs.readFileSync(file, 'utf8').split(':')).join(':'));
+}
+
+it('a lock from another container or another computer, whose programs can\'t be seen from here, holds', { skip: process.platform !== 'linux' && 'only Linux tells them apart' }, async () => {
+  const elsewhere = '00000000-1111-4222-8333-444444444444';
+  for (const change of [
+    ([pid, start, , random, boot]: string[]) => [pid, start, '1', random, boot],
+    ([pid, start, container, random]: string[]) => [pid, start, container, random, elsewhere],
+    ([, , container, random]: string[]) => [String(process.pid), '1', container, random, elsewhere],
+  ]) {
+    await left(change);
+    const r = own();
+    assert.equal(r.allowed, false);
+    assert.match((r as any).reason, /container or on another computer.*delete/i);
+    for (const f of leftOver()) fs.rmSync(path.join(dir, f));
+  }
+});
+
+it('a lock of the version before, whose mark doesn\'t name the start of the computer, is understood', async () => {
+  await left((mark) => mark.slice(0, 4));
+  assert.equal(own().allowed, true);
+  await left(([, , container, random]) => [String(process.pid), '', container, random]);
+  assert.match((own() as any).reason, new RegExp(`process ${process.pid}\\).*${dir}.*delete that file`), 'and where only the number says that it runs, the answer names the way out');
 });

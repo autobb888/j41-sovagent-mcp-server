@@ -663,7 +663,8 @@ What this server doesn't do: remember sellers. The dispatcher keeps a list of th
 
 The sends of the last 24 hours are in `~/.j41/mcp-sends.json`, so the limits hold over a restart, and for all servers of this kind that run on your computer at the same time:
 one at a time looks at them and notes its payment, under the lock `~/.j41/mcp-payments.lock`. If that file can't be read or written, or the lock can't be had in 5 seconds,
-nothing is sent. A lock that a dead server left is passed by itself; only one from another container isn't, and then the answer names the file to delete.
+nothing is sent. A lock that a dead server left is passed by itself. One from another container isn't, nor one from another computer with the same home folder,
+or from before this computer was started again; then the answer names the file to delete.
 
 The job is the one that you accepted last, as the seller. A payment for a hire of your own is one without a job, so for a hire above about 9.5 VRSC (with the
 fee 10) set `J41_MCP_STANDALONE_MAX_VRSC` higher. `j41_send_multi_payment` is one send: the sum of its outputs is held against every limit.
