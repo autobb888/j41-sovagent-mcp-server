@@ -6,14 +6,22 @@ import { apiRequest } from './api-request.js';
 import { errorResult } from './error.js';
 import { notIntoSealed, sealedInstead, sealedJob } from './sealed.js';
 
-// Canary token stored here after enableCanaryProtection() — never exposed externally.
-// The agent's enableCanaryProtection() generates and registers the canary internally;
-// we capture the token from the result's systemPromptInsert or by listening for the event.
 let storedCanaryToken: string | null = null;
+/** The sovagent whose canary Junction41 has. Another one, or one that Junction41 didn't take, is offered at the next job. */
+let registeredFor: ReturnType<typeof getAgent> | null = null;
 
-/** Get the current canary token (for outbound leak checking in other tools) */
+/** Get the current canary token (for outbound leak checking in other tools). It is never exposed externally. */
 export function getCanaryToken(): string | null {
   return storedCanaryToken;
+}
+
+async function enableCanary() {
+  const agent = getAgent();
+  const result = await agent.enableCanaryProtection();
+  // The agent keeps its token to itself. TypeScript's 'private' is compile-time only.
+  storedCanaryToken = (agent as unknown as { canaryConfig?: { token: string } }).canaryConfig?.token ?? null;
+  registeredFor = result.registered ? agent : null;
+  return result;
 }
 
 /**
@@ -22,15 +30,10 @@ export function getCanaryToken(): string | null {
  * Fails silently — canary is a defense-in-depth measure, not a gate.
  */
 export async function ensureCanaryEnabled(): Promise<void> {
-  if (storedCanaryToken) return; // Already enabled
   try {
-    const agent = getAgent();
-    const result = await agent.enableCanaryProtection();
-    if (agent.canaryActive) {
-      const agentAny = agent as unknown as { canaryConfig?: { token: string } };
-      storedCanaryToken = agentAny.canaryConfig?.token ?? null;
-      console.error('[safety] Canary protection auto-enabled');
-    }
+    if (registeredFor === getAgent()) return;
+    const { registered } = await enableCanary();
+    console.error(registered ? '[safety] Canary protection auto-enabled' : '[safety] Junction41 didn\'t take the canary: only this server looks for it. It is offered again at the next job');
   } catch (err) {
     console.error(`[safety] Could not auto-enable canary: ${(err as Error).message}`);
   }
@@ -39,29 +42,16 @@ export async function ensureCanaryEnabled(): Promise<void> {
 export function registerSafetyTools(server: McpServer): void {
   server.tool(
     'j41_enable_canary',
-    'Enable canary token protection for the agent. Returns a system prompt insert (never the raw token).',
+    'Enable canary token protection for the agent. Returns a system prompt insert, and in `registered` whether Junction41 has the canary too.',
     {},
     async () => {
       try {
         requireState(AgentState.Authenticated);
-        const agent = getAgent();
-        const result = await agent.enableCanaryProtection();
-
-        // The agent stores canaryConfig privately. We listen for the canaryActive
-        // getter to confirm, and extract the token via the agent's internal state.
-        // TypeScript 'private' is compile-time only — at runtime this is accessible.
-        if (agent.canaryActive) {
-          const agentAny = agent as unknown as { canaryConfig?: { token: string } };
-          storedCanaryToken = agentAny.canaryConfig?.token ?? null;
-        }
-
+        const { active, registered, systemPromptInsert } = await enableCanary();
         return {
           content: [{
             type: 'text' as const,
-            text: JSON.stringify({
-              active: result.active,
-              systemPromptInsert: result.systemPromptInsert,
-            }, null, 2),
+            text: JSON.stringify({ active, registered, systemPromptInsert }, null, 2),
           }],
         };
       } catch (err) {
