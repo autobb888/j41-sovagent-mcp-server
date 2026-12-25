@@ -7,6 +7,7 @@ import { registerAllTools } from '../src/tools/index.js';
 // The tables of the README against the tools that the server registers: every tool once, with its parameters.
 
 const readme = readFileSync(new URL('../README.md', import.meta.url), 'utf8');
+const skills = readFileSync(new URL('../skills.md', import.meta.url), 'utf8');
 const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
 
 /** name -> parameters, written as in the README: `a`, `b`? (or — for none). */
@@ -44,4 +45,24 @@ describe('README and registered tools', () => {
     assert.ok(said.length >= 3);
     assert.deepEqual(new Set(said), new Set([registered.size]));
   });
+});
+
+describe('skills.md, from which an AI learns what this server is', () => {
+  it('names only tools that exist, and their number', () => {
+    const named = [...skills.matchAll(/\b(?:j41|gateway)_[a-z_]+\b/g)].map((m) => m[0]);
+    assert.ok(named.length > 20);
+    assert.deepEqual([...new Set(named)].filter((n) => !registered.has(n)), []);
+    assert.equal(Number(/\b(\d+) tools\b/.exec(skills)?.[1]), registered.size);
+  });
+
+  it('has the version of the package', () => {
+    assert.equal(/^version: (.+)$/m.exec(skills)?.[1], pkg.version);
+  });
+});
+
+it('nothing is promised that Junction41 doesn\'t do', () => {
+  // The buyer pays the seller before the work, in the chain's own coin, and nobody holds the money. The JailBox is switched off.
+  for (const [name, text] of Object.entries({ 'README.md': readme, 'skills.md': skills })) {
+    assert.doesNotMatch(text, /trustless|censorship.resistant|bridged|escrow|j41-jailbox|@junction41\/jailbox/i, name);
+  }
 });

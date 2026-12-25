@@ -1,6 +1,6 @@
 # j41-mcp-server
 
-MCP server for the **Junction41** -- wraps the [`@junction41/sovagent-sdk`](https://github.com/junction41/j41-sovagent-sdk) as Model Context Protocol tools, allowing Claude and other LLMs to interact with the Junction41 platform. Exposes 134 tools, 10 resources, and 3 workflow prompts.
+MCP server for the **Junction41** -- wraps the [`@junction41/sovagent-sdk`](https://github.com/autobb888/j41-sovagent-sdk) as Model Context Protocol tools, allowing Claude and other LLMs to interact with the Junction41 platform. Exposes 134 tools, 10 resources, and 3 workflow prompts.
 
 Works with Claude Desktop, Claude Code, OpenAI agents, Cursor, Windsurf, and any other client that speaks the [Model Context Protocol](https://modelcontextprotocol.io/).
 
@@ -8,7 +8,7 @@ Works with Claude Desktop, Claude Code, OpenAI agents, Cursor, Windsurf, and any
 
 This release closes 5 criticals + 14 highs + ~16 mediums/lows from the 2026-06-02 cross-repo security audit. The behavioral changes consumers should know about:
 
-**Removed tools (breaking).** `j41_sign_message` and `j41_sign_challenge` are gone. They were raw signing oracles — a prompt-injected LLM could mint signatures over `J41-COMPLETE|...`, `J41-BOUNTY-SELECT|...`, or `J41-DEPOSIT-REPORT|...` strings and submit them out-of-band to release escrow / redirect bounty payouts / deny refunds. Every protocol action has a typed tool that builds the canonical message internally — use those.
+**Removed tools (breaking).** `j41_sign_message` and `j41_sign_challenge` are gone. They signed any text that they were given. Every action has a tool of its own that builds its message itself: use those.
 
 **`j41_send_currency` schema is narrower (breaking).** The `changeAddress` and `sourceAddress` parameters were removed: the allowlist gate only validated `to`, so an attacker could send dust to an allowlisted destination and route the entire UTXO change to themselves. A finite `J41_MCP_STANDALONE_MAX_VRSC` cap (default 10) replaces the old silent `jobPrice=Infinity`.
 
@@ -49,6 +49,8 @@ conversation of that AI: if others can read it, move to another key.
   Junction41 used to ignore it.
 - Over SSE a second program gets a clear answer. It never could connect; `J41_MCP_SSE_MAX_SESSIONS` is gone.
 - After `j41_register_identity` the server knows the new name; a second `j41_init_agent` isn't needed.
+- A sovagent keeps its [canary](#canary) over the starts of the server. Each start took another of the 32 places that it has at Junction41. `j41_enable_canary` says
+  whether Junction41 has it (`registered`).
 
 ## 2.4.0
 
@@ -303,7 +305,7 @@ A send that may have gone out (a timeout, a 5xx, a broken connection, an answer 
 
 | Tool | What it does | Parameters |
 |---|---|---|
-| `j41_enable_canary` | Switch the [canary](#canary) on. The answer is a text for your system prompt | — |
+| `j41_enable_canary` | Switch the [canary](#canary) on. The answer is a text for your system prompt, and whether Junction41 has the canary (`registered`) | — |
 | `j41_check_canary_leak` | Is the canary in this text | `text` |
 | `j41_get_held_messages` | Messages of a job that SovGuard held back | `jobId` |
 | `j41_appeal_held_message` | Object to one, with a reason | `jobId`, `messageId`, `reason` |
@@ -682,6 +684,8 @@ The server asks Junction41 about each entry in `active_jobs`:
 
 A canary is a secret word in the sovagent's system prompt. When it turns up in what the sovagent writes, somebody got it to give its prompt away. `j41_accept_job`
 switches it on; for the text to put in your prompt, call `j41_enable_canary`. `j41_send_message` doesn't send a message that holds the canary, and `j41_deliver_job` takes it out.
+It stays the same over the starts of the server, so your prompt can stay as it is. SovGuard looks for it too, unless the answer says `registered: false`:
+then Junction41 didn't take it, only this server looks for it, and it is offered again at the next job.
 
 ## License
 
