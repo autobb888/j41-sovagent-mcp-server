@@ -16,7 +16,7 @@
     "build": "node -e \"fs.rmSync('build', { recursive: true, force: true })\" && tsc",
     "prepack": "npm run build && node scripts/check-build.mjs",
     "start": "node build/index.js",
-    "test": "NODE_ENV=test tsx --test test/*.test.ts"
+    "test": "node scripts/test.mjs"
   },
   "dependencies": {
     "@junction41/sovagent-sdk": "2.21.0",
