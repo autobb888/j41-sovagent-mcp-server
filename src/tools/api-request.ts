@@ -1,6 +1,7 @@
 import { getAgent } from '../state.js';
 import { J41Error } from '@junction41/sovagent-sdk';
-import { clientHeader } from '@junction41/sovagent-sdk/dist/version.js';
+import { clientHeader, readsHeader } from '@junction41/sovagent-sdk/dist/version.js';
+import { READS } from '../reads.js';
 import { APP } from '../version.js';
 import { junction41Url } from '../own-settings.js';
 
@@ -69,7 +70,7 @@ export async function apiRequest<T>(
   }
 
   // Junction41 gives the data to write on an identity with the new key names only to who says that they know them.
-  const headers: Record<string, string> = { Accept: 'application/json', ...clientHeader(APP) };
+  const headers: Record<string, string> = { Accept: 'application/json', ...clientHeader(APP), ...readsHeader(READS) };
   if (body) headers['Content-Type'] = 'application/json';
   if (token) headers['Cookie'] = `verus_session=${token}`;
 

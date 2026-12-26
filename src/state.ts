@@ -8,6 +8,7 @@ import {
 import { assertNotProtocolMessage } from './security/protocol-guard.js';
 import { RateLimiter, sendsPath } from './allowlist.js';
 import { disconnectAllWorkspaces } from './tools/workspace.js';
+import { READS } from './reads.js';
 import { APP } from './version.js';
 
 export enum AgentState {
@@ -121,6 +122,7 @@ export function initAgent(config: {
     iAddress: config.iAddress,
     network,
     app: APP,
+    reads: READS,
   };
 
   agent = new J41Agent(agentConfig);

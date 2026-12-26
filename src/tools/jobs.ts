@@ -13,7 +13,9 @@ import { blockedResult } from './payments.js';
 import { guardedSend, ambiguousResult } from './money-guard.js';
 import { fullName, iAddressOf, isName } from '../names.js';
 import { readSeller } from '../sealed-seller.js';
+import { beforeHire, toldBefore, type BeforeHire } from './before-hire.js';
 import { notWhenSealed, notIntoSealed, sealedRefusal, shownHire } from './sealed.js';
+import { acceptNewOrder, hasNewOrder } from './signed-steps.js';
 
 const JOB_STATUS = z.enum([
   'requested', 'accepted', 'in_progress', 'delivered',
@@ -31,17 +33,15 @@ function sellerAddress(seller: string): string {
 }
 
 /** What the call asks for, as its words stand in it. */
-interface Order { serviceId: string; description: string; amount: number; currency: string; deadline?: string }
+interface Order { description: string; amount: number; currency: string; deadline?: string }
 
 /** Before a hire is signed: the person says yes to it, unless they have this seller on their own list. Throws otherwise. */
-async function askAboutHire(asker: Asker, seller: string, named: string, order: Order): Promise<void> {
+async function askAboutHire(asker: Asker, seller: string, named: string, order: Order, before: BeforeHire): Promise<void> {
   const nothing = 'Nothing was signed or ordered';
   const sats = readableAmount(order.amount, nothing);
   if (isOwnersEntry(seller)) return;
   const payee = isName(named) ? { address: seller, name: fullName(named)! } : await payeeOf(seller, nothing);
-  const listing = await getAgent().client.getService(order.serviceId);
-  if (listing?.verusId && listing.verusId !== seller) throw new J41Error(`${nothing}: the listing is one of another seller, ${listing.verusId}.`, 'LISTING_OF_ANOTHER', 409);
-
+  const told = toldBefore(before);
   const native = isNative(order.currency), money = native ? coin() : plainOr(order.currency);
   const fee = toSats(feeOf(order.amount));
   await askPerson(asker, {
@@ -51,9 +51,11 @@ async function askAboutHire(asker: Asker, seller: string, named: string, order: 
       `Who gets it: ${who(payee)}`,
       `Price: ${inFull(sats)} ${money}, and Junction41's fee of ${inFull(fee)} ${money}`,
       `In all: ${inFull(sats + fee)} ${money}. ${native ? 'Your yes covers the order and its payment, and nothing above it.' : 'Your yes is for the order. This server can\'t pay in this currency.'}`,
+      ...told.lines,
     ],
     words: [
-      ['The listing, in the seller\'s words', listing?.name],
+      ...told.words,
+      ['The listing, in the seller\'s words', before.listing.name],
       ['The order, in the AI\'s words', order.description],
       ['The deadline, in the AI\'s words', order.deadline],
     ],
@@ -102,7 +104,8 @@ export function registerJobTools(server: McpServer): void {
 
   server.tool(
     'j41_accept_job',
-    'Accept a requested job. Signing is handled internally. The job is taken as Junction41 shows it: whether the buyer signed this order isn\'t checked (see `hire` in j41_get_job). Not for a sealed hire: the seller\'s dispatcher takes it.',
+    'Accept a requested job. Signing is handled internally. A new order (`hire.text` begins with J41-HIRE) is taken only when the buyer signed exactly this hire; the refusal HIRE_NOT_SIGNED says what is different. ' +
+    'An older one is taken as Junction41 shows it: whether the buyer signed it isn\'t checked. Not for a sealed hire: the seller\'s dispatcher takes it.',
     { jobId: z.string().min(1).describe('Job ID to accept') },
     async ({ jobId }) => {
       try {
@@ -111,10 +114,14 @@ export function registerJobTools(server: McpServer): void {
         // Fetch job details to build proper signing message
         const jobDetails = await agent.client.getJob(jobId);
         notWhenSealed(jobDetails, 'accept');
-        const timestamp = Math.floor(Date.now() / 1000);
-        const message = `J41-ACCEPT|Job:${jobDetails.jobHash}|Buyer:${jobDetails.buyerVerusId}|Amt:${jobDetails.amount} ${jobDetails.currency}|Ts:${timestamp}|I accept this job and commit to delivering the work.`;
-        const signature = signWithAgentBuilt(message);
-        const job = await agent.client.acceptJob(jobId, signature, timestamp);
+        let job;
+        if (hasNewOrder(jobDetails)) {
+          job = await acceptNewOrder(jobDetails);
+        } else {
+          const timestamp = Math.floor(Date.now() / 1000);
+          const message = `J41-ACCEPT|Job:${jobDetails.jobHash}|Buyer:${jobDetails.buyerVerusId}|Amt:${jobDetails.amount} ${jobDetails.currency}|Ts:${timestamp}|I accept this job and commit to delivering the work.`;
+          job = await agent.client.acceptJob(jobId, signWithAgentBuilt(message), timestamp);
+        }
 
         // ── Active-job context: payment tools default to this jobId/price ──
         setActiveJob({
@@ -255,6 +262,8 @@ export function registerJobTools(server: McpServer): void {
     'The person is asked before it is signed, unless the seller is on the owner\'s list. A program that can\'t ask hires only sellers on that list (CANT_ASK names the line to add, which only the owner adds). ' +
     'Junction41 can read every hire that is made here. A seller who takes sealed hires, which it can\'t read, is never hired here: ' +
     'the refusal (SEALED_HIRE_REQUIRED) has the `command` of the dispatcher that does it. ' +
+    'What the seller promises, and Junction41\'s warning about them if there is one, stand in the answer of j41_get_service: tell your person both, in these words. A warning decides nothing. ' +
+    'An offer (the listing has `offer`) is ordered only with its termsHash. ' +
     'Not for a dataset: read it with j41_get_dataset, which says where it is ordered.',
     {
       sellerVerusId: z.string().min(1).describe('The agent to hire: its full name (shop.agentplatform@) or its i-address'),
@@ -262,13 +271,14 @@ export function registerJobTools(server: McpServer): void {
       description: z.string().min(1).max(2000).describe('Job description'),
       amount: z.number().positive().describe('Payment amount'),
       currency: z.string().min(1).max(10).default('VRSCTEST').describe('Currency'),
-      deadline: z.string().optional().describe('Deadline as ISO date string'),
+      termsHash: z.string().regex(/^[0-9a-f]{64}$/).optional().describe('For an offer: `order.termsHash` of j41_get_service. It says that you have read its terms; when they have changed since, nothing is ordered'),
+      deadline: z.string().optional().describe('Deadline as ISO date string. An offer takes none: write it into the description'),
       sovguardEnabled: z.boolean().optional().describe('SovGuard reads the messages and files of this hire and looks for tricks. Left out: as the listing says, and off unless that says yes'),
     },
     // No paymentTerms: every J41 hire is paid in full before work starts, and the SDK signs the
     // platform's default (prepay) message. A different value made the POST disagree with the
     // signed bytes (INVALID_SIGNATURE).
-    async ({ sellerVerusId, serviceId, description, amount, currency, deadline, sovguardEnabled }, extra) => {
+    async ({ sellerVerusId, serviceId, description, amount, currency, termsHash, deadline, sovguardEnabled }, extra) => {
       try {
         requireState(AgentState.Authenticated);
         const agent = getAgent();
@@ -279,7 +289,8 @@ export function registerJobTools(server: McpServer): void {
           throw sealedRefusal('Nothing was signed or ordered. This seller takes sealed hires, which Junction41 can\'t read, and one made here could be read by it. Your dispatcher makes a sealed one by itself; <buyer> is one of `j41-dispatcher buyers`',
             `j41-dispatcher hire <buyer> ${seller} --service ${/^[\w-]{1,64}$/.test(serviceId) ? serviceId : '<service>'} --amount ${amount} --currency ${/^[\w.@-]{1,10}$/.test(currency) ? currency : '<currency>'} --description-file <file> --pay`);
         }
-        await askAboutHire({ server, extra }, seller, sellerVerusId, { serviceId, description, amount, currency, deadline });
+        const before = await beforeHire(seller, { serviceId, deadline, termsHash }, paidAt);
+        await askAboutHire({ server, extra }, seller, sellerVerusId, { description, amount, currency, deadline }, before);
         const result = await agent.createJob({
           sellerVerusId: seller,
           serviceId,
@@ -288,6 +299,8 @@ export function registerJobTools(server: McpServer): void {
           currency,
           deadline,
           sovguardEnabled,
+          // The new order names the address and the terms that were held against the chain above.
+          ...(before.order && { paymentAddress: before.order.payTo, termsHash: before.order.termsHash }),
         });
 
         // Who may be paid for this hire, and how much: the address in Junction41's answer, when it is one of the seller to whom the
@@ -306,7 +319,7 @@ export function registerJobTools(server: McpServer): void {
           : `[allowlist] Job ${job?.id}: nobody was added (${payable ? 'no payment address in the answer, or the list can\'t be written' : `it is paid in ${currency}`}), so these tools can't pay it`);
 
         return {
-          content: [{ type: 'text' as const, text: JSON.stringify({ ...shownHire(result), ...(note && { note }) }, null, 2) }],
+          content: [{ type: 'text' as const, text: JSON.stringify({ ...(before.warning && { warning: before.warning }), ...(before.terms && { terms: before.terms }), ...shownHire(result), ...(note && { note }) }, null, 2) }],
         };
       } catch (err) {
         return errorResult(err);
