@@ -1,6 +1,10 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import { requireState, signWithAgentBuilt, AgentState } from '../state.js';
+import { feeOf, toSats } from '../allowlist.js';
+import { askPerson, coin, inFull, isNative, plainOr, readableAmount, who } from '../ask-person.js';
+import { payeeOf, type Payee } from '../payee.js';
+import { isOwnersEntry } from '../spend-gate.js';
 import { apiRequest } from './api-request.js';
 import { errorResult } from './error.js';
 import { CAN_READ } from './sealed.js';
@@ -127,23 +131,43 @@ export function registerBountyTools(server: McpServer): void {
 
   server.tool(
     'j41_select_bounty_claimants',
-    'Select winning applicants for a bounty (poster only). Signing is handled internally.',
+    'Select winning applicants for a bounty (poster only). Each of them is hired with this, so the person is asked first, unless all of them are on the owner\'s list. Signing is handled internally.',
     {
       bountyId: z.string().min(1).describe('Bounty ID'),
       applicantIds: z.array(z.string().min(1)).min(1).describe('List of selected applicant IDs'),
     },
-    async ({ bountyId, applicantIds }) => {
+    async ({ bountyId, applicantIds }, extra) => {
       try {
         requireState(AgentState.Authenticated);
         // The award signature binds the applicants' i-addresses, not the row ids in the body.
-        const bounty = await apiRequest<{ data: { applications?: Array<{ id: string; applicant_verus_id: string }> } }>(
+        const bounty = await apiRequest<{ data: { title?: string; amount?: unknown; currency?: unknown; applications?: Array<{ id: string; applicant_verus_id: string }> } }>(
           'GET', `/v1/bounties/${encodeURIComponent(bountyId)}`,
         );
         const apps = bounty?.data?.applications ?? [];
         const verusIds = applicantIds.map((id) => apps.find((a) => a.id === id)?.applicant_verus_id);
         if (verusIds.some((v) => !v)) throw new Error('Could not resolve every selected application to an applicant VerusID');
+
+        const winners = verusIds as string[], nothing = 'Nothing was signed or awarded';
+        const sats = readableAmount(Number(bounty.data.amount), nothing);
+        const unlisted = new Map<string, Payee>();
+        for (const id of winners) if (!isOwnersEntry(id)) unlisted.set(id, await payeeOf(id, nothing));
+        if (unlisted.size > 0) {
+          const { title, currency } = bounty.data;
+          const money = isNative(currency) ? coin() : plainOr(currency);
+          const fee = toSats(feeOf(sats / 1e8));
+          await askPerson({ server, extra }, {
+            nothing, unlisted: [...unlisted.values()],
+            lines: [
+              `Your AI wants to award your bounty ${plainOr(bountyId)}. That hires ${winners.length === 1 ? 'this one' : `these ${winners.length}`}:`, '',
+              ...winners.map((id) => `${unlisted.has(id) ? who(unlisted.get(id)!) : `${id}, who is on your own list`}: ${inFull(sats)} ${money}`),
+              `In all: ${inFull((sats + fee) * winners.length)} ${money}, with Junction41's fee of ${inFull(fee)} ${money} for each.`,
+              'Nothing is paid yet. A payment to somebody who isn\'t on your own list is asked about when it comes.',
+            ],
+            words: [['The bounty, as Junction41 shows it', title]],
+          });
+        }
         const timestamp = Math.floor(Date.now() / 1000);
-        const signMsg = buildBountyAwardMessage(bountyId, verusIds as string[], timestamp);
+        const signMsg = buildBountyAwardMessage(bountyId, winners, timestamp);
         const signature = signWithAgentBuilt(signMsg);
         const result = await apiRequest<{ data: unknown }>(
           'POST',

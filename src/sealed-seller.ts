@@ -43,11 +43,15 @@ function isMarked(identity: ChainIdentity | undefined, network: Network): boolea
 const saysHires = (served: Served | null | undefined) => typeof served?.binding === 'string' && served.binding.split(/[|,]/).includes(HIRES);
 const keysOf = ({ primaryaddresses = [], minimumsignatures }: ChainIdentity) => JSON.stringify([[...primaryaddresses].sort(), minimumsignatures]);
 
-/** True: they take them. False: every source says that they don't. Throws where that can't be said; then nobody is hired. */
-export async function takesSealedHires(iAddress: string, network: Network): Promise<boolean> {
+/**
+ * `sealed`: they take them, or every source says that they don't. `paidAt`: the addresses that are this seller's on the chain, their
+ * i-address and the key that signs for it alone; Junction41 names one of them as the address to pay (its `payablePrimaryAddresses`).
+ * Throws where that can't be said; then nobody is hired.
+ */
+export async function readSeller(iAddress: string, network: Network): Promise<{ sealed: boolean; paidAt: string[] }> {
   const asked = await Promise.allSettled([identityByNode(iAddress, network), identityByJunction41(iAddress), bindingOf(iAddress)] as const);
   const [byNode, byJunction41, served] = asked.map((a) => (a.status === 'fulfilled' ? a.value : undefined)) as [ChainIdentity | undefined, ChainIdentity | undefined, Served | null | undefined];
-  if (isMarked(byNode, network) || isMarked(byJunction41, network) || saysHires(served)) return true;
+  if (isMarked(byNode, network) || isMarked(byJunction41, network) || saysHires(served)) return { sealed: true, paidAt: [] };
 
   const silent = asked.find((a) => a.status === 'rejected');
   if (silent) {
@@ -55,7 +59,9 @@ export async function takesSealedHires(iAddress: string, network: Network): Prom
   }
   const here = [byNode, byJunction41].filter((i): i is ChainIdentity => Boolean(i));
   if (here.some((i) => (Number(i.flags) & REVOKED) !== 0)) throw no('This seller\'s VerusID is revoked.', 'SELLER_REVOKED', 410);
-  if (!served) return false;
+  const { primaryaddresses = [], minimumsignatures } = byNode ?? {};
+  const readable = { sealed: false, paidAt: [iAddress, ...(minimumsignatures === 1 ? primaryaddresses : [])] };
+  if (!served) return readable;
 
   // They have a key, for something else, and it doesn't name hires. That counts when the seller has signed it: Junction41 could have left out the word.
   if (new Set(here.map(keysOf)).size > 1) {
@@ -67,5 +73,5 @@ export async function takesSealedHires(iAddress: string, network: Network): Prom
     primaryAddresses: here[0].primaryaddresses ?? [], minimumSignatures: here[0].minimumsignatures ?? 1,
   }).verified === true;
   if (!isTheirs) throw no('The key that Junction41 gives for this seller isn\'t one that the seller has signed, so nobody can say which hires they take. Ask the seller.', 'SELLER_KEY_WRONG', 409);
-  return false;
+  return readable;
 }

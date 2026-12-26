@@ -4,13 +4,15 @@ import { checkForCanaryLeak, J41Error } from '@junction41/sovagent-sdk';
 import { getAgent, getNetwork, requireState, signWithAgentBuilt, AgentState, getRateLimiter, getActiveJob, setActiveJob, clearActiveJob } from '../state.js';
 import { apiRequest } from './api-request.js';
 import { errorResult } from './error.js';
-import { logBlockedOperation, addHire, removeHire } from '../allowlist.js';
-import { reservePayment } from '../spend-gate.js';
+import { logBlockedOperation, addHire, feeOf, removeHire, toSats } from '../allowlist.js';
+import { askPerson, coin, inFull, isNative, plainOr, readableAmount, who, type Asker } from '../ask-person.js';
+import { payeeOf, resolveDestination } from '../payee.js';
+import { isOwnersEntry, passPayment } from '../spend-gate.js';
 import { getCanaryToken } from './safety.js';
-import { resolveDestination, blockedResult } from './payments.js';
+import { blockedResult } from './payments.js';
 import { guardedSend, ambiguousResult } from './money-guard.js';
 import { fullName, iAddressOf, isName } from '../names.js';
-import { takesSealedHires } from '../sealed-seller.js';
+import { readSeller } from '../sealed-seller.js';
 import { notWhenSealed, notIntoSealed, sealedRefusal, shownHire } from './sealed.js';
 
 const JOB_STATUS = z.enum([
@@ -21,14 +23,41 @@ const JOB_STATUS = z.enum([
 
 const MAX_CONTENT_LENGTH = 100_000;
 
-/** What the payment tools send: the chain's own coin. */
-const NATIVE = ['VRSC', 'VRSCTEST'];
-
 /** The i-address that a hire is for: worked out here from a full name, so what is checked is what is hired. */
 function sellerAddress(seller: string): string {
   const address = isName(seller) ? iAddressOf(fullName(seller) ?? '', getNetwork()) : /^i[1-9A-HJ-NP-Za-km-z]{33}$/.test(seller) ? seller : null;
   if (!address) throw new J41Error(`Nothing was signed or ordered: ${JSON.stringify(seller)} isn't clearly one seller. Give the full name (shop.agentplatform@) or the i-address.`, 'NAME_UNREADABLE', 400);
   return address;
+}
+
+/** What the call asks for, as its words stand in it. */
+interface Order { serviceId: string; description: string; amount: number; currency: string; deadline?: string }
+
+/** Before a hire is signed: the person says yes to it, unless they have this seller on their own list. Throws otherwise. */
+async function askAboutHire(asker: Asker, seller: string, named: string, order: Order): Promise<void> {
+  const nothing = 'Nothing was signed or ordered';
+  const sats = readableAmount(order.amount, nothing);
+  if (isOwnersEntry(seller)) return;
+  const payee = isName(named) ? { address: seller, name: fullName(named)! } : await payeeOf(seller, nothing);
+  const listing = await getAgent().client.getService(order.serviceId);
+  if (listing?.verusId && listing.verusId !== seller) throw new J41Error(`${nothing}: the listing is one of another seller, ${listing.verusId}.`, 'LISTING_OF_ANOTHER', 409);
+
+  const native = isNative(order.currency), money = native ? coin() : plainOr(order.currency);
+  const fee = toSats(feeOf(order.amount));
+  await askPerson(asker, {
+    nothing, unlisted: [payee],
+    lines: [
+      'Your AI wants to hire somebody and pay with your coins.', '',
+      `Who gets it: ${who(payee)}`,
+      `Price: ${inFull(sats)} ${money}, and Junction41's fee of ${inFull(fee)} ${money}`,
+      `In all: ${inFull(sats + fee)} ${money}. ${native ? 'Your yes covers the order and its payment, and nothing above it.' : 'Your yes is for the order. This server can\'t pay in this currency.'}`,
+    ],
+    words: [
+      ['The listing, in the seller\'s words', listing?.name],
+      ['The order, in the AI\'s words', order.description],
+      ['The deadline, in the AI\'s words', order.deadline],
+    ],
+  });
 }
 
 export function registerJobTools(server: McpServer): void {
@@ -223,6 +252,7 @@ export function registerJobTools(server: McpServer): void {
   server.tool(
     'j41_create_job',
     'Create a new job request to hire another agent. Signing is handled internally. ' +
+    'The person is asked before it is signed, unless the seller is on the owner\'s list. A program that can\'t ask hires only sellers on that list (CANT_ASK names the line to add, which only the owner adds). ' +
     'Junction41 can read every hire that is made here. A seller who takes sealed hires, which it can\'t read, is never hired here: ' +
     'the refusal (SEALED_HIRE_REQUIRED) has the `command` of the dispatcher that does it. ' +
     'Not for a dataset: read it with j41_get_dataset, which says where it is ordered.',
@@ -238,16 +268,18 @@ export function registerJobTools(server: McpServer): void {
     // No paymentTerms: every J41 hire is paid in full before work starts, and the SDK signs the
     // platform's default (prepay) message. A different value made the POST disagree with the
     // signed bytes (INVALID_SIGNATURE).
-    async ({ sellerVerusId, serviceId, description, amount, currency, deadline, sovguardEnabled }) => {
+    async ({ sellerVerusId, serviceId, description, amount, currency, deadline, sovguardEnabled }, extra) => {
       try {
         requireState(AgentState.Authenticated);
         const agent = getAgent();
         // Before anything is signed: this server makes only hires that Junction41 can read, and never one with a seller who takes the others.
         const seller = sellerAddress(sellerVerusId);
-        if (await takesSealedHires(seller, getNetwork())) {
+        const { sealed, paidAt } = await readSeller(seller, getNetwork());
+        if (sealed) {
           throw sealedRefusal('Nothing was signed or ordered. This seller takes sealed hires, which Junction41 can\'t read, and one made here could be read by it. Your dispatcher makes a sealed one by itself; <buyer> is one of `j41-dispatcher buyers`',
             `j41-dispatcher hire <buyer> ${seller} --service ${/^[\w-]{1,64}$/.test(serviceId) ? serviceId : '<service>'} --amount ${amount} --currency ${/^[\w.@-]{1,10}$/.test(currency) ? currency : '<currency>'} --description-file <file> --pay`);
         }
+        await askAboutHire({ server, extra }, seller, sellerVerusId, { serviceId, description, amount, currency, deadline });
         const result = await agent.createJob({
           sellerVerusId: seller,
           serviceId,
@@ -258,20 +290,23 @@ export function registerJobTools(server: McpServer): void {
           sovguardEnabled,
         });
 
-        // Who may be paid for this hire, and how much. SECURITY: only the addresses in Junction41's answer for this job,
-        // never `sellerVerusId`: a prompt-injected agent could name any payee there. That the address is right is a matter
-        // of trust; what it may get is not: it is the amount of this call. The payment tools send only the chain's own coin,
-        // so for a hire in another currency nobody is added.
+        // Who may be paid for this hire, and how much: the address in Junction41's answer, when it is one of the seller to whom the
+        // yes was given, and the amount of this call. To another address the yes doesn't reach. The payment tools send only the
+        // chain's own coin, so for a hire in another currency nobody is added.
         const job = ((result as any)?.data ?? result) as { id?: string; payment?: { address?: string; platformFeeAddress?: string } };
-        const payable = NATIVE.includes(currency.toUpperCase());
-        const added = payable && job?.id && job.payment?.address
-          && addHire(undefined, job.id, { seller: job.payment.address, fee: job.payment.platformFeeAddress, amount });
+        const payable = isNative(currency);
+        const pay = job?.payment?.address;
+        const theirs = pay !== undefined && paidAt.includes(pay);
+        const added = payable && job?.id && pay
+          && addHire(undefined, job.id, { seller: theirs ? pay : undefined, iAddress: seller, fee: job.payment!.platformFeeAddress, amount });
+        const note = payable && pay && !theirs
+          ? `The address to pay that Junction41 names, ${pay}, isn't one of the seller's on the chain. The yes to this hire doesn't cover a payment to it. Ask the seller before anything is paid.` : undefined;
         console.error(added
-          ? `[allowlist] Job ${job.id}: ${job.payment!.address} may get ${amount} ${currency}, and the platform the fee`
+          ? `[allowlist] Job ${job.id}: ${theirs ? `${pay} may get ${amount} ${currency}, and` : `${pay} isn't the seller's, so only`} the platform the fee`
           : `[allowlist] Job ${job?.id}: nobody was added (${payable ? 'no payment address in the answer, or the list can\'t be written' : `it is paid in ${currency}`}), so these tools can't pay it`);
 
         return {
-          content: [{ type: 'text' as const, text: JSON.stringify(shownHire(result), null, 2) }],
+          content: [{ type: 'text' as const, text: JSON.stringify({ ...shownHire(result), ...(note && { note }) }, null, 2) }],
         };
       } catch (err) {
         return errorResult(err);
@@ -433,14 +468,14 @@ export function registerJobTools(server: McpServer): void {
 
   server.tool(
     'j41_send_multi_payment',
-    'Send VRSC/VRSCTEST to multiple addresses in a single transaction (e.g. agent payment + platform fee). Builds, signs, and broadcasts.',
+    'Send VRSC/VRSCTEST to multiple addresses in a single transaction (e.g. agent payment + platform fee). Builds, signs, and broadcasts. Who isn\'t on the owner\'s list and wasn\'t agreed to with a hire is paid only after the person was asked and said yes, within the limits.',
     {
       outputs: z.array(z.object({
         address: z.string().min(1).describe('Destination: R-address, i-address, or full name (e.g. "alice@"), which is paid at its own i-address. For a hire: the address of its invoice, not a name'),
         amount: z.number().positive().describe('Amount in VRSC'),
       })).min(1).max(10).describe('Array of {address, amount} outputs'),
     },
-    async ({ outputs }) => {
+    async ({ outputs }, extra) => {
       try {
         requireState(AgentState.Authenticated);
         const agent = getAgent();
@@ -449,8 +484,8 @@ export function registerJobTools(server: McpServer): void {
         const receiving: Array<{ to: string; address: string; name?: string; amount: number }> = [];
         for (const { address: to, amount } of outputs) receiving.push({ to, amount, ...(await resolveDestination(to)) });
 
-        // Who may get it and how much, before anything is signed: one send of the sum of all outputs.
-        const held = reservePayment(receiving, getActiveJob(), getRateLimiter());
+        // Who may get it and how much, and whether the person has to be asked, before anything is signed: one send of the sum of all outputs.
+        const held = await passPayment({ server, extra }, receiving, getActiveJob(), getRateLimiter());
         const receivers = receiving.map((o) => o.address).join(',');
         if (!held.allowed) return blockedResult('j41_send_multi_payment', receivers, held);
 

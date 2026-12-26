@@ -1,11 +1,14 @@
 // The one gate of every payment to somebody else: who may get it, and how much. It is passed before anything is signed, and
 // what it lets through is noted in the same step, under a lock: two payments at the same time are held against each other, also
-// those of two servers.
+// those of two servers. Who isn't on the owner's list and wasn't agreed to with a hire gets something only after the person was
+// asked, and then all limits are looked at once more.
 import path from 'node:path';
 import {
   addressMatches, changeAllowlist, getAllowlistPath, hireOf, isAddressAllowed, loadAllowlist, toSats, STANDALONE,
   type ActiveJobEntry, type FinancialAllowlist, type RateLimiter,
 } from './allowlist.js';
+import { askPerson, canAsk, cantAsk, coin, inFull, plainOr, readableAmount, who, type Asker } from './ask-person.js';
+import { payeeOf, type Payee } from './payee.js';
 import { locked } from './payment-lock.js';
 import { getNetwork } from './state.js';
 
@@ -20,39 +23,53 @@ export interface PaymentOutput {
 export type Reservation =
   /** `release`: nothing went out, take everything back. */
   | { allowed: true; jobId: string; total: number; release: () => void }
-  | { allowed: false; jobId: string; total: number; reason: string };
+  /** `unasked`: only a yes is missing. What was seen of each output, for the question. */
+  | { allowed: false; jobId: string; total: number; reason: string; unasked?: Seen[] };
 
 interface Charge { entry: ActiveJobEntry; sats: number }
+
+/** An output of a payment: on the owner's list, or for a hire, or neither; and whether somebody has to say yes to it. */
+interface Seen { output: PaymentOutput; own?: true; hire?: string; needsYes: boolean }
 
 const left = (e: ActiveJobEntry): number => toSats(e.amount ?? 0) - toSats(e.sent ?? 0);
 const sameEntry = (a: ActiveJobEntry, b: ActiveJobEntry): boolean => a.jobId === b.jobId && a.address === b.address;
 
 /**
  * What each output is held against. Your own entries (`permanent`, `operator`) have no amount. An entry of a hire has one:
- * the output counts on the hire of which exactly that much is left, else on the oldest with enough left. An entry without
- * an amount (from before 2.3.0, or the dispatcher's) lets it through as before.
+ * the output counts on the hire of which exactly that much is left, else on the oldest with enough left, and first on one that
+ * was agreed to. An entry without an amount (from before 2.3.0, or the dispatcher's) has no limit of its own.
  */
-function charge(list: FinancialAllowlist, outputs: PaymentOutput[]): { charges: Charge[]; hiresOnly: boolean } | { reason: string } {
+function charge(list: FinancialAllowlist, outputs: PaymentOutput[]): { charges: Charge[]; hiresOnly: boolean; seen: Seen[] } | { reason: string } {
   const own = { ...list, active_jobs: [] };
   const network = getNetwork();
   const charges: Charge[] = [];
+  const seen: Seen[] = [];
   let hiresOnly = true;
   for (const o of outputs) {
-    if (isAddressAllowed(own, o.address, network)) { hiresOnly = false; continue; }
+    if (isAddressAllowed(own, o.address, network)) { hiresOnly = false; seen.push({ output: o, own: true, needsYes: false }); continue; }
     const entries = list.active_jobs.filter((e) => addressMatches(e.address, o.address, network));
     if (entries.length === 0) {
-      return {
-        reason: `BLOCKED: Address ${o.address}${o.name ? ` (${o.name})` : ''} is not in the financial allowlist. Only pre-approved addresses can receive funds.` +
-          (o.name ? ' If this is for a hire, pay the address of its invoice, not a name.' : ''),
-      };
+      const theirs = list.active_jobs.find((e) => e.seller === o.address && e.jobId === hireOf(e.jobId));
+      if (theirs) {
+        return { reason: `BLOCKED: ${o.address} is not in the financial allowlist. It is the seller of the hire ${theirs.jobId}, which is paid at the address of its invoice: ${theirs.address}. Sent elsewhere, it wouldn't count for the hire.` };
+      }
+      seen.push({ output: o, needsYes: true });
+      continue;
     }
     const sats = toSats(o.amount);
     const limited = entries.filter((e) => e.amount !== undefined);
-    const free = (e: ActiveJobEntry) => left(e) - charges.filter((c) => c.entry === e).reduce((sum, c) => sum + c.sats, 0);
-    const entry = limited.find((e) => free(e) === sats) ?? limited.find((e) => free(e) >= sats);
-    if (entry) charges.push({ entry, sats });
-    else if (limited.length < entries.length) hiresOnly = false;
-    else {
+    const here = (e: ActiveJobEntry) => charges.filter((c) => c.entry === e).reduce((sum, c) => sum + c.sats, 0);
+    const free = (e: ActiveJobEntry) => left(e) - here(e);
+    const agreedTo = (e: ActiveJobEntry) => e.agreed !== undefined && toSats(e.sent ?? 0) + here(e) + sats <= toSats(e.agreed);
+    const fits = (some: ActiveJobEntry[]) => some.find((e) => free(e) === sats) ?? some.find((e) => free(e) >= sats);
+    const entry = fits(limited.filter(agreedTo)) ?? fits(limited);
+    if (entry) {
+      seen.push({ output: o, hire: hireOf(entry.jobId), needsYes: !agreedTo(entry) });
+      charges.push({ entry, sats });
+    } else if (limited.length < entries.length) {
+      hiresOnly = false;
+      seen.push({ output: o, hire: hireOf(entries.find((e) => e.amount === undefined)!.jobId), needsYes: true });
+    } else {
       const agreed = limited.map((e) => `${hireOf(e.jobId)}: agreed ${e.amount}, sent ${e.sent ?? 0}`).join('; ');
       return {
         reason: `BLOCKED: ${o.amount} to ${o.address} is more than what is left of what was agreed for the hire (${agreed}). ` +
@@ -60,7 +77,7 @@ function charge(list: FinancialAllowlist, outputs: PaymentOutput[]): { charges: 
       };
     }
   }
-  return { charges, hiresOnly };
+  return { charges, hiresOnly, seen };
 }
 
 /** Is it an address that you put on the list yourself (`permanent`, `operator`)? */
@@ -75,22 +92,25 @@ function standaloneMax(): number {
 
 /**
  * One payment, to one or several receivers: its sum is held against every limit, and it counts as one send.
- * `job` is the job that this agent accepted last. A payment that only hires others isn't one of that job.
+ * `job` is the job that this agent accepted last. A payment that only hires others isn't one of that job, and neither is one to
+ * somebody who is on no list. `agreed`: the person said yes to exactly this payment (passPayment). It takes the place of the
+ * list, not of a limit.
  */
 export function reservePayment(
   outputs: PaymentOutput[],
   job: { jobId: string; amount: number } | null,
   limiter: RateLimiter,
+  agreed = false,
 ): Reservation {
   const total = outputs.reduce((sum, o) => sum + toSats(o.amount), 0) / 1e8;
-  return locked(path.dirname(getAllowlistPath()), () => reserve(outputs, total, job, limiter), (why) => ({
+  return locked(path.dirname(getAllowlistPath()), () => reserve(outputs, total, job, limiter, agreed), (why) => ({
     allowed: false, jobId: job?.jobId ?? STANDALONE, total, reason: `BLOCKED: this payment can't be noted now: ${why}. Nothing was sent.`,
   }));
 }
 
-function reserve(outputs: PaymentOutput[], total: number, job: { jobId: string; amount: number } | null, limiter: RateLimiter): Reservation {
+function reserve(outputs: PaymentOutput[], total: number, job: { jobId: string; amount: number } | null, limiter: RateLimiter, agreed: boolean): Reservation {
   const plan = charge(loadAllowlist(), outputs);
-  const ofJob = 'reason' in plan || !plan.hiresOnly ? job : null;
+  const ofJob = 'reason' in plan || (!plan.hiresOnly && plan.seen.every((s) => s.own || s.hire)) ? job : null;
   const jobId = ofJob?.jobId ?? STANDALONE;
   const no = (reason: string): Reservation => ({ allowed: false, jobId, total, reason });
   if ('reason' in plan) return no(plan.reason);
@@ -100,6 +120,11 @@ function reserve(outputs: PaymentOutput[], total: number, job: { jobId: string; 
   }
   const limits = limiter.checkSend(jobId, total, ofJob?.amount ?? Infinity);
   if (!limits.allowed) return no(`RATE LIMITED: ${limits.reason}`);
+  const missing = agreed ? [] : plan.seen.filter((s) => s.needsYes);
+  if (missing.length > 0) {
+    const names = missing.map(({ output: { address, name }, hire }) => `${address}${name ? ` (${name})` : ''}${hire ? ` for the hire ${hire}` : ''}`).join(', ');
+    return { allowed: false, jobId, total, unasked: plan.seen, reason: `BLOCKED: ${names} is not in the financial allowlist as an entry of your own, and nobody has agreed to this payment.` };
+  }
 
   const note = (sign: 1 | -1) => plan.charges.length === 0 || changeAllowlist(undefined, (list) => {
     for (const c of plan.charges) {
@@ -114,4 +139,34 @@ function reserve(outputs: PaymentOutput[], total: number, job: { jobId: string; 
     return no('BLOCKED: this payment can\'t be noted in mcp-sends.json, so the limits for the hour and the day couldn\'t be kept to. Nothing was sent.');
   }
   return { allowed: true, jobId, total, release: () => { note(-1); limiter.undoSend(record); } };
+}
+
+/**
+ * One payment through the gate, as the payment tools take it. When nothing but a yes is missing, the person is asked, and with it
+ * everything is looked at again: a limit that was reached while the question was open holds.
+ */
+export async function passPayment(asker: Asker, outputs: PaymentOutput[], job: { jobId: string; amount: number } | null, limiter: RateLimiter): Promise<Reservation> {
+  const held = reservePayment(outputs, job, limiter);
+  if (held.allowed || !held.unasked) return held;
+
+  const nothing = 'Nothing was sent';
+  const unlisted: Payee[] = [];
+  const lines: string[] = [];
+  for (const { output: { address, name, amount }, own, hire, needsYes } of held.unasked) {
+    const payee = name || !needsYes ? { address, name } : await payeeOf(address, nothing);
+    if (needsYes) unlisted.push(payee);
+    const why = own ? ', who is on your own list' : hire ? `, for the hire ${plainOr(hire)}, to which you ${needsYes ? 'haven\'t said yes here' : 'said yes'}` : '';
+    lines.push(`${inFull(readableAmount(amount, nothing))} ${coin()} to ${own ? address : who(payee)}${why}`);
+  }
+  if (!canAsk(asker)) return { ...held, reason: `${held.reason} ${cantAsk(unlisted)}` };
+  await askPerson(asker, {
+    nothing, unlisted,
+    lines: [
+      'Your AI wants to send coins of yours. Sent coins don\'t come back.', '',
+      ...lines,
+      `In all: ${inFull(toSats(held.total))} ${coin()}. Your yes is for this one payment.`,
+      ...(held.unasked.some((s) => s.needsYes && !s.hire) ? ['This server doesn\'t know what it is for. Ask your AI if you don\'t either.'] : []),
+    ],
+  });
+  return reservePayment(outputs, job, limiter, true);
 }

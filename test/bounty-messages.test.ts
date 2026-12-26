@@ -25,7 +25,7 @@ describe('wave 2: bounty signing messages match the backend golden', () => {
   it('the bounty tools sign with these builders, never an inline legacy string', () => {
     const src = readFileSync(new URL('../src/tools/bounties.ts', import.meta.url), 'utf8');
     assert.match(src, /buildApplyBountyMessage\(bountyId, serviceId, applicant, timestamp\)/);
-    assert.match(src, /buildBountyAwardMessage\(bountyId, verusIds as string\[\], timestamp\)/);
+    assert.match(src, /buildBountyAwardMessage\(bountyId, winners, timestamp\)/);
     assert.match(src, /buildPostBountyMessage\(title, amount, currency, timestamp\)/);
     assert.doesNotMatch(src, /J41-BOUNTY-SELECT|`J41-BOUNTY/);
   });

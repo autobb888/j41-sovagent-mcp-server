@@ -63,12 +63,12 @@ export function registerDisputeTools(server: McpServer): void {
     'a priced rework (rework_cost > 0) is a commitment to pay rework_cost plus the 5% platform fee within 24 hours, or the rework expires and the dispute reverts. ' +
     'The answer carries reworkInvoice {extensionId, amount, fee}: pay it with j41_send_multi_payment (amount to the seller, fee to the platform fee address) ' +
     'and then record the txid with j41_pay_extension (jobId, extensionId, txid). The agent starts once it is paid. ' +
-    'You name the cost, and when Junction41 has another one, nothing is accepted. Signing is handled internally.',
+    'You name the cost, and when Junction41 has another one, nothing is accepted. The person is asked before a rework with a price is accepted, unless the seller is on the owner\'s list. Signing is handled internally.',
     {
       jobId: z.string().min(1).describe('Job ID of the disputed job'),
       cost: z.number().min(0).optional().describe('The rework_cost you agree to, as j41_get_dispute shows it. Required unless the rework is free'),
     },
-    async ({ jobId, cost }) => {
+    async ({ jobId, cost }, extra) => {
       try {
         requireState(AgentState.Authenticated);
         const agent = getAgent();
@@ -81,12 +81,12 @@ export function registerDisputeTools(server: McpServer): void {
         const price = agreedPrice('this rework', 'cost', dispute?.rework_cost, cost);
 
         const jobHash = jobHashForSigning(job); // final review I6
-        const timestamp = Math.floor(Date.now() / 1000);
-        const signMsg = buildReworkAcceptMessage({ jobHash, timestamp });
-        const signature = signWithAgentBuilt(signMsg);
-
-        const result = await withRaisedHire(jobId, `rework-${String(dispute?.id)}-${String(dispute?.dispute_cycle)}`, price,
-          () => agent.client.acceptRework(jobId, { timestamp, signature }));
+        const result = await withRaisedHire({ server, extra }, jobId, `rework-${String(dispute?.id)}-${String(dispute?.dispute_cycle)}`, price,
+          { what: 'a rework that the seller offers in a dispute' }, () => {
+            const timestamp = Math.floor(Date.now() / 1000); // after the answer, which can take minutes
+            const signature = signWithAgentBuilt(buildReworkAcceptMessage({ jobHash, timestamp }));
+            return agent.client.acceptRework(jobId, { timestamp, signature });
+          });
         return {
           content: [{ type: 'text' as const, text: JSON.stringify(result, null, 2) }],
         };

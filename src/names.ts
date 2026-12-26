@@ -6,9 +6,9 @@ export type Network = 'verus' | 'verustest';
 
 // Verus' own function, out of the copy that the SDK brings with it: asked for from where the SDK is, so it is always the
 // version that the SDK pins, wherever the installer has put it.
-const { toIAddress } = createRequire(createRequire(import.meta.url).resolve('@junction41/sovagent-sdk'))(
+const { toIAddress, fromBase58Check } = createRequire(createRequire(import.meta.url).resolve('@junction41/sovagent-sdk'))(
   'verus-typescript-primitives',
-) as { toIAddress(fullName: string, root: string): string };
+) as { toIAddress(fullName: string, root: string): string; fromBase58Check(address: string): { version: number } };
 
 const ROOT: Record<Network, string> = { verus: 'VRSC', verustest: 'VRSCTEST' };
 
@@ -23,6 +23,11 @@ export function fullName(s: string): string | null {
   const name = s.trim().replace(/@$/, '');
   const parts = name.split('.');
   return isName(s) && !name.includes('@') && parts.every((p) => p !== '' && p === p.trim()) ? `${name}@` : null;
+}
+
+/** An R-address or an i-address, with a right checksum: a typing mistake makes it none. */
+export function isAddress(s: string): boolean {
+  try { return fromBase58Check(s).version === ({ R: 60, i: 102 } as Record<string, number>)[s[0]]; } catch { return false; }
 }
 
 /** The i-address of a full name (`friend@`, `friend.agentplatform@`, with or without the network's own name at its end). */

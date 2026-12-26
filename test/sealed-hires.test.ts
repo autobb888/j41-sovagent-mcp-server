@@ -6,6 +6,7 @@ import { generateKeypair } from '@junction41/sovagent-sdk';
 import * as state from '../src/state.js';
 import { registerAllTools } from '../src/tools/index.js';
 import { shownHire, whoCanRead } from '../src/tools/sealed.js';
+import { person, lookedUp } from './helpers/person.js';
 import { sellerAnswer, type SellerSays } from './helpers/seller.js';
 import './helpers/own-folder.js';
 
@@ -15,7 +16,7 @@ const HASH = 'cd'.repeat(16);
 const SEALED = { v: 2, accepted: true, sovguard: { toBuyer: null, toSeller: null }, last: { seller: null }, order: 'AAAAORDER', accept: 'AAAAACCEPT', delivery: 'AAAADELIVERY' };
 
 const tools = new Map<string, any>();
-registerAllTools({ tool: (name: string, _d: string, _s: unknown, handler: any) => { tools.set(name, handler); } } as any);
+registerAllTools({ server: person().server, tool: (name: string, _d: string, _s: unknown, handler: any) => { tools.set(name, handler); } } as any);
 const run = async (name: string, args: any) => { const out = await tools.get(name)(args); return { isError: out.isError === true, ...JSON.parse(out.content[0].text) }; };
 
 let says: SellerSays, job: any, asked: string[], hired: any[], dispute: any, realFetch: typeof fetch, n = 0;
@@ -37,7 +38,7 @@ beforeEach(() => {
   globalThis.fetch = (async (url: string, init: any = {}) => {
     const { pathname } = new URL(url), method = init.method ?? 'GET';
     asked.push(`${method} ${pathname}`);
-    const about = sellerAnswer(url, init, says);
+    const about = sellerAnswer(url, init, says) ?? lookedUp(url);
     if (about) return about;
     const body = pathname.endsWith('/dispute') && method === 'GET' ? dispute
       : pathname === '/v1/me/jobs' ? { data: [job, { id: 'r', buyerVerusId: BUYER }], meta: { total: 2 } }

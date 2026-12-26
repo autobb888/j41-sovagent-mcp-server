@@ -11,7 +11,8 @@ import { iAddressOf } from '../src/names.js';
 import { isAddressAllowed } from '../src/allowlist.js';
 import { registerPaymentTools } from '../src/tools/payments.js';
 import { registerJobTools } from '../src/tools/jobs.js';
-import { sellerAnswer } from './helpers/seller.js';
+import { person, lookedUp } from './helpers/person.js';
+import { sellerAnswer, SELLER_KEY } from './helpers/seller.js';
 import './helpers/own-folder.js';
 
 const ALICE = 'i5f5njYtso65186mo5WHMkRme9YG6hrZE2'; // alice@ on testnet
@@ -23,7 +24,8 @@ const FEE = generateKeypair('verustest').address;
 const TXID = 'ab'.repeat(32);
 
 const tools = new Map<string, any>();
-const server = { tool: (name: string, _d: string, _s: unknown, handler: any) => { tools.set(name, handler); } } as any;
+const program = person(false); // it can't ask: only who is on the list gets something
+const server = { server: program.server, tool: (name: string, _d: string, _s: unknown, handler: any) => { tools.set(name, handler); } } as any;
 registerPaymentTools(server); registerJobTools(server);
 
 type Answer = { status?: number; body: unknown };
@@ -56,11 +58,12 @@ beforeEach(() => {
   file = process.env.J41_ALLOWLIST_PATH = path.join(dir, 'financial-allowlist.json');
   now += 86_400_000 * 2; Date.now = () => now; // the limits in memory have forgotten the test before
   sent = []; asked = [];
-  identity = (name) => registered(iAddressOf(name, state.getNetwork()));
+  identity = (name) => registered(name.includes('@') ? iAddressOf(name, state.getNetwork()) : name);
+  program.can = false;
   start('verustest');
   realFetch = globalThis.fetch;
   globalThis.fetch = (async (url: string, init: any) => {
-    const about = sellerAnswer(url, init);
+    const about = sellerAnswer(url, init) ?? (url.includes('/v1/services/') ? lookedUp(url) : undefined);
     if (about) return about;
     const p = new URL(url).pathname;
     asked.push(decodeURIComponent(p));
@@ -215,7 +218,7 @@ describe('a hire is paid at the address of its invoice', () => {
     (state.getAgent() as any).createJob = async () => ({ id: 'job-1', payment: { address, platformFeeAddress: FEE } });
     await call('j41_create_job', { sellerVerusId: 'alice@', serviceId: 's1', description: 'd', amount: 4, currency: 'VRSCTEST', sovguardEnabled: true });
   };
-  beforeEach(() => put({}));
+  beforeEach(() => { put({}); program.can = true; });
 
   it('by the seller\'s name when that is the same address, and it counts for the hire', async () => {
     await hire(ALICE);
@@ -225,13 +228,13 @@ describe('a hire is paid at the address of its invoice', () => {
   });
 
   it('another pay address is paid as it is written, and not by the seller\'s name', async () => {
-    await hire(ELSEWHERE);
+    await hire(SELLER_KEY.address);
     const r = await payAll(['alice@', 4], [FEE, 0.2]);
     assert.equal(r.code, 'FINANCIAL_OP_BLOCKED');
     assert.match(r.error, /address of its invoice/);
     assert.deepEqual(sent, []);
-    assert.equal((await payAll([ELSEWHERE, 4], [FEE, 0.2])).txid, TXID);
-    assert.deepEqual(sent.map((s) => s.address), [ELSEWHERE, FEE]);
+    assert.equal((await payAll([SELLER_KEY.address, 4], [FEE, 0.2])).txid, TXID);
+    assert.deepEqual(sent.map((s) => s.address), [SELLER_KEY.address, FEE]);
   });
 });
 

@@ -26,6 +26,13 @@ export interface ActiveJobEntry {
    * the amount of that call. Not there: an entry from before 2.3.0, or one of the dispatcher's.
    */
   amount?: number;
+  /**
+   * How much of `amount` was agreed to: by a person who was asked, or because the seller stands on the owner's list. What goes
+   * beyond it is asked about when it is paid. Not there: an entry from before 2.6.0, or one of the dispatcher's.
+   */
+  agreed?: number;
+  /** The i-address of the seller who was hired. */
+  seller?: string;
   /** What has been sent of it, or may have been. Written before a payment is signed. */
   sent?: number;
   /** The extensions and reworks that raised `amount`: none of them counts twice. */
@@ -392,14 +399,15 @@ export function changeAllowlist(filePath: string | undefined, change: (list: Fin
 }
 
 /**
- * j41_create_job: the seller's address may get `amount` for this hire, the fee's address the fee on it. The addresses come
- * from Junction41, which this server can't check; the amounts come from the call, so a wrong address costs this hire at most.
+ * j41_create_job, once the hire is agreed to: the seller's address to pay may get `amount` for it, the fee's address the fee on
+ * it. `iAddress` is who was hired. `fee` comes from Junction41, which this server can't check; the amounts come from the call, so a wrong one costs
+ * the fee of this hire at most.
  */
-export function addHire(filePath: string | undefined, jobId: string, hire: { seller?: string; fee?: string; amount: number }): boolean {
+export function addHire(filePath: string | undefined, jobId: string, hire: { seller?: string; iAddress?: string; fee?: string; amount: number }): boolean {
   return changeAllowlist(filePath, (list) => {
     const added = new Date().toISOString();
     const add = (address: string | undefined, id: string, amount: number) => {
-      if (address && !list.active_jobs.some((e) => e.jobId === id)) list.active_jobs.push({ address, jobId: id, added, amount });
+      if (address && !list.active_jobs.some((e) => e.jobId === id)) list.active_jobs.push({ address, jobId: id, added, amount, agreed: amount, ...(hire.iAddress && { seller: hire.iAddress }) });
     };
     add(hire.seller, jobId, hire.amount);
     add(hire.fee, `${FEE_PREFIX}${jobId}`, feeOf(hire.amount));
@@ -415,6 +423,7 @@ export function removeHire(filePath: string | undefined, jobId: string): void {
 
 /**
  * A price that was agreed after the hire (an extension, a rework): its entries may get that much more, and the fee on it.
+ * An entry to which nobody has said yes stays one: its payment is asked about.
  * `key` names the extension or the offer, which counts once. True: this call raised them. Without an entry, or with one
  * that has no amount, there is nothing to raise.
  */
@@ -425,6 +434,7 @@ export function raiseHire(filePath: string | undefined, jobId: string, key: stri
       if (hireOf(e.jobId) !== jobId || e.amount === undefined || e.raised?.includes(key)) continue;
       const more = e.jobId === jobId ? amount : feeOf(amount);
       e.amount = (toSats(e.amount) + toSats(more)) / 1e8;
+      if (e.agreed !== undefined) e.agreed = (toSats(e.agreed) + toSats(more)) / 1e8;
       e.raised = [...(e.raised ?? []), key];
       raised = true;
     }
@@ -439,6 +449,7 @@ export function lowerHire(filePath: string | undefined, jobId: string, key: stri
       if (hireOf(e.jobId) !== jobId || e.amount === undefined || !e.raised?.includes(key)) continue;
       const less = e.jobId === jobId ? amount : feeOf(amount);
       e.amount = (toSats(e.amount) - toSats(less)) / 1e8;
+      if (e.agreed !== undefined) e.agreed = (toSats(e.agreed) - toSats(less)) / 1e8;
       e.raised = e.raised.filter((k) => k !== key);
     }
   });

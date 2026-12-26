@@ -13,11 +13,13 @@ import { registerExtensionTools } from '../src/tools/extensions.js';
 import { registerDisputeTools } from '../src/tools/disputes.js';
 import { apiRequest } from '../src/tools/api-request.js';
 import { sweepActiveJobs, RateLimiter } from '../src/allowlist.js';
-import { sellerAnswer } from './helpers/seller.js';
+import { iAddressOf } from '../src/names.js';
+import { person, lookedUp } from './helpers/person.js';
+import { sellerAnswer, SELLER_KEY } from './helpers/seller.js';
 import './helpers/own-folder.js';
 
 const kp = generateKeypair('verustest');
-const SELLER = generateKeypair('verustest').address;
+const SELLER = SELLER_KEY.address;
 const FEE = generateKeypair('verustest').address;
 const MINE = generateKeypair('verustest').address;
 const JOB = 'c0ffee00-0000-4000-8000-000000000001';
@@ -34,7 +36,8 @@ let jobs: Record<string, any>;
 const tools = new Map<string, any>();
 
 const schemas = new Map<string, any>();
-const server = { tool: (name: string, _d: string, schema: unknown, handler: any) => { tools.set(name, handler); schemas.set(name, schema); } } as any;
+const program = person();
+const server = { server: program.server, tool: (name: string, _d: string, schema: unknown, handler: any) => { tools.set(name, handler); schemas.set(name, schema); } } as any;
 registerPaymentTools(server); registerJobTools(server); registerExtensionTools(server); registerDisputeTools(server);
 
 const call = async (name: string, args: any) => JSON.parse((await tools.get(name)(args)).content[0].text);
@@ -53,7 +56,7 @@ beforeEach(() => {
   file = process.env.J41_ALLOWLIST_PATH = path.join(dir, 'financial-allowlist.json');
   put({});
   realNow = Date.now; now += 86_400_000 * 2; Date.now = () => now; // the limits in memory have forgotten the test before
-  sent = []; calls = []; jobs = {}; answer = () => undefined;
+  sent = []; calls = []; jobs = {}; answer = () => undefined; program.can = true;
   onSend = async () => TXID;
   state.initAgent({ apiUrl: 'https://api.example.test', wif: kp.wif, network: 'verustest', iAddress: 'iJhCezBExJHvtyH3fGhNnt2NhU4Ztkf2yq' });
   state.setState(state.AgentState.Authenticated);
@@ -65,7 +68,7 @@ beforeEach(() => {
   agent.sendMultiPayment = async (outputs: Sent) => { const t = await onSend(); sent.push(outputs); return t; };
   realFetch = globalThis.fetch;
   globalThis.fetch = (async (url: string, init: any = {}) => {
-    const about = sellerAnswer(url, init);
+    const about = sellerAnswer(url, init) ?? lookedUp(url);
     if (about) return about;
     const p = new URL(url).pathname, method = init.method ?? 'GET', body = init.body ? JSON.parse(init.body) : undefined;
     calls.push({ method, path: p, body });
@@ -182,7 +185,7 @@ describe('what a hire may cost at most', () => {
     assert.equal(list().active_jobs[0].sent ?? 0, 0);
   });
 
-  it('an entry from before, without an amount, works as before', async () => {
+  it('an entry from before, without an amount, has no limit of its own, and each payment is asked about', async () => {
     put({ active_jobs: [{ address: SELLER, jobId: 'old', added: 'x' }] });
     assert.equal((await pay(SELLER, 5)).txid, TXID);
     later(60);
@@ -242,6 +245,7 @@ describe('the limits', () => {
   });
 
   it('one receiver that isn\'t on the list stops the whole payment', async () => {
+    program.can = false;
     blocked(await payAll([MINE, 1], [FEE, 1]), /not in the financial allowlist/i);
     assert.equal(sent.length, 0);
   });
@@ -378,7 +382,7 @@ describe('a price that is agreed later', () => {
     client.getExtensions = async () => [{ id: EXT, jobId: JOB, requester: 'seller', amount: requestedAmount, status: 'pending' }];
     client.approveExtension = async () => { calls.push({ method: 'POST', path: 'approve', body: null }); return reply(); };
     client.requestExtension = async () => reply();
-    client.getJob = async () => ({ jobHash: HASH, buyerVerusId: 'iMe' });
+    client.getJob = async () => ({ jobHash: HASH, buyerVerusId: 'iMe', sellerVerusId: iAddressOf('seller@', 'verustest') });
     client.acceptRework = async () => { calls.push({ method: 'POST', path: 'accept-rework', body: null }); return reply(); };
     answer = (_m, p) => (p.endsWith('/dispute') ? { body: { dispute: { id: 'd1', dispute_cycle: 1, action: 'rework', rework_cost: requestedAmount } } } : undefined);
   });

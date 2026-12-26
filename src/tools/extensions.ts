@@ -10,18 +10,19 @@ import { notIntoSealed } from './sealed.js';
 export function registerExtensionTools(server: McpServer): void {
   server.tool(
     'j41_request_extension',
-    'Request a payment extension for a job (additional funds for expanded scope). As the buyer you agree to its amount with this call: once the seller has approved it, the hire\'s addresses may be paid that much more, and the fee on it.',
+    'Request a payment extension for a job (additional funds for expanded scope). As the buyer you agree to its amount with this call, so the person is asked first, unless the seller is on the owner\'s list. Once the seller has approved it, the hire\'s addresses may be paid that much more, and the fee on it.',
     {
       jobId: z.string().min(1).describe('Job ID'),
       amount: z.number().positive().describe('Extension amount in VRSC'),
       reason: z.string().max(5000).optional().describe('Reason for the extension request'),
     },
-    async ({ jobId, amount, reason }) => {
+    async ({ jobId, amount, reason }, extra) => {
       try {
         requireState(AgentState.Authenticated);
         const agent = getAgent();
         await notIntoSealed(jobId, 'extension');
-        const result = await withRaisedHire(jobId, null, amount, () => agent.client.requestExtension(jobId, amount, reason));
+        const result = await withRaisedHire({ server, extra }, jobId, null, amount,
+          { what: 'an extension that your AI asks the seller for', words: ['The reason, in the AI\'s words', reason] }, () => agent.client.requestExtension(jobId, amount, reason));
         return {
           content: [{ type: 'text' as const, text: JSON.stringify(result, null, 2) }],
         };
@@ -34,13 +35,13 @@ export function registerExtensionTools(server: McpServer): void {
   server.tool(
     'j41_approve_extension',
     'Approve a payment extension request. You name its amount, and when Junction41 has another one, nothing is approved. ' +
-    'As the buyer you then pay it (see j41_pay_extension): the hire\'s addresses may be paid that much more, and the fee on it.',
+    'As the buyer you then pay it (see j41_pay_extension), so the person is asked first, unless the seller is on the owner\'s list: the hire\'s addresses may be paid that much more, and the fee on it.',
     {
       jobId: z.string().min(1).describe('Job ID'),
       extensionId: z.string().min(1).describe('Extension ID to approve'),
       amount: z.number().min(0).optional().describe('The amount you agree to, as j41_list_extensions shows it. Required unless the extension is free'),
     },
-    async ({ jobId, extensionId, amount }) => {
+    async ({ jobId, extensionId, amount }, extra) => {
       try {
         requireState(AgentState.Authenticated);
         const agent = getAgent();
@@ -48,7 +49,8 @@ export function registerExtensionTools(server: McpServer): void {
         const extension = (await agent.client.getExtensions(jobId)).find((e) => e.id === extensionId);
         if (!extension) throw new J41Error(`Nothing was approved: job ${jobId} has no extension ${extensionId}.`, 'NOT_FOUND', 404);
         const price = agreedPrice('this extension', 'amount', extension.amount, amount);
-        const result = await withRaisedHire(jobId, `extension-${extensionId}`, price, () => agent.client.approveExtension(jobId, extensionId));
+        const result = await withRaisedHire({ server, extra }, jobId, `extension-${extensionId}`, price,
+          { what: 'an extension that was asked for', words: ['The reason, in the words of the one who asked', extension.reason] }, () => agent.client.approveExtension(jobId, extensionId));
         return {
           content: [{ type: 'text' as const, text: JSON.stringify(result) }],
         };
