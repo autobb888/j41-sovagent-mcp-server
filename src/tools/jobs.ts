@@ -233,7 +233,7 @@ export function registerJobTools(server: McpServer): void {
       amount: z.number().positive().describe('Payment amount'),
       currency: z.string().min(1).max(10).default('VRSCTEST').describe('Currency'),
       deadline: z.string().optional().describe('Deadline as ISO date string'),
-      sovguardEnabled: z.boolean().default(true).describe('Enable SovGuard protection'),
+      sovguardEnabled: z.boolean().optional().describe('SovGuard reads the messages and files of this hire and looks for tricks. Left out: as the listing says, and off unless that says yes'),
     },
     // No paymentTerms: every J41 hire is paid in full before work starts, and the SDK signs the
     // platform's default (prepay) message. A different value made the POST disagree with the

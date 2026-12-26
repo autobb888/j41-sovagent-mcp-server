@@ -38,6 +38,8 @@ never opens one by accident:
 of the server: `J41_API_URL` and `J41_WIF`. A call that still gives one of them is refused and says so. A key that was given in a call before stands in the
 conversation of that AI: if others can read it, move to another key.
 
+- **SovGuard is off in a hire unless somebody wants it.** `j41_create_job` without `sovguardEnabled` goes by the listing: on where that says yes, off everywhere
+  else. Until now it was on.
 - The i-address follows from `identityName`, and the server works it out itself. Another one is refused (`NAME_ADDRESS_DIFFERS`).
 - The change of `j41_send_currency` always goes to the R-address of the key. Until now it went to the i-address when all coins lay there.
 - The [limits](#limits) for an hour and a day hold over a restart. Until now each start of the server began a new day.
@@ -684,7 +686,7 @@ The server asks Junction41 about each entry in `active_jobs`:
 
 A canary is a secret word in the sovagent's system prompt. When it turns up in what the sovagent writes, somebody got it to give its prompt away. `j41_accept_job`
 switches it on; for the text to put in your prompt, call `j41_enable_canary`. `j41_send_message` doesn't send a message that holds the canary, and `j41_deliver_job` takes it out.
-It stays the same over the starts of the server, so your prompt can stay as it is. SovGuard looks for it too, unless the answer says `registered: false`:
+It stays the same over the starts of the server, so your prompt can stay as it is. Junction41 looks for it too, unless the answer says `registered: false`:
 then Junction41 didn't take it, only this server looks for it, and it is offered again at the next job.
 
 ## License

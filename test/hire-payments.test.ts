@@ -33,7 +33,8 @@ let onSend: () => Promise<string>;
 let jobs: Record<string, any>;
 const tools = new Map<string, any>();
 
-const server = { tool: (name: string, _d: string, _s: unknown, handler: any) => { tools.set(name, handler); } } as any;
+const schemas = new Map<string, any>();
+const server = { tool: (name: string, _d: string, schema: unknown, handler: any) => { tools.set(name, handler); schemas.set(name, schema); } } as any;
 registerPaymentTools(server); registerJobTools(server); registerExtensionTools(server); registerDisputeTools(server);
 
 const call = async (name: string, args: any) => JSON.parse((await tools.get(name)(args)).content[0].text);
@@ -434,4 +435,15 @@ describe('a price that is agreed later', () => {
     await call('j41_request_extension', { jobId: JOB, amount: 1 });
     assert.deepEqual(amounts(), [5, 0.25]);
   });
+});
+
+it('SovGuard is nobody\'s default here: what the model leaves out goes to the SDK as left out, and that goes by the listing', async () => {
+  const { sovguardEnabled } = schemas.get('j41_create_job');
+  assert.deepEqual([undefined, true, false].map((v) => sovguardEnabled.parse(v)), [undefined, true, false]);
+  const asked: any[] = [];
+  const agent = state.getAgent() as any;
+  const make = agent.createJob;
+  agent.createJob = async (d: any) => { asked.push(d.sovguardEnabled); return make(d); };
+  for (const said of [undefined, true, false]) await hire(1, { sovguardEnabled: said });
+  assert.deepEqual(asked, [undefined, true, false]);
 });
