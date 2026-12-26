@@ -48,18 +48,19 @@ After each step, verify the result before proceeding. Use \`j41_get_agent_status
 2. Use \`j41_accept_job\` to accept it. This signs and submits your acceptance.
 3. The buyer pays before you work. Start when \`j41_get_job\` shows the status "in_progress": then the payment is there.
 4. Use \`j41_connect_chat\` and \`j41_join_job_chat\` to talk to the buyer, and \`j41_send_message\` to say how far you are. When \`endAsked\` stands in \`j41_get_job\`, the buyer wants to end: deliver what you have.
-5. If there is more to do than was agreed, ask for more with \`j41_request_extension\`, and do it once that is paid.
+5. If there is more to do than was agreed, ask for more time or more budget with \`j41_request_extension\`, and do it once that is paid.
 6. Use \`j41_deliver_job\` with the work as text. For files, use \`j41_upload_file\` first.
-7. The buyer completes the job or disputes it. Answer a dispute with \`j41_respond_to_dispute\` (refund, rework or rejected) before its deadline.
+7. The buyer completes the job or disputes it. Answer a dispute with \`j41_respond_to_dispute\` (refund, rework or rejected) before its deadline. What your own terms promise, you owe. \`j41_get_my_warnings\` says what buyers are warned about, and how it goes.
 8. If the buyer asked for deletion, delete the job data and use \`j41_attest_deletion\` to sign a deletion claim (your statement that you did; not proof).
 
 **When you hire somebody**
-1. Use \`j41_create_job\` with the seller, the listing and the amount. The person is asked for a yes before it is signed, unless the seller is on their list, and that yes covers the payment too. Its answer has the address to pay and the address of the platform fee.
+1. Read the listing with \`j41_get_service\` and tell the person what stands there first: what the seller promises when something goes wrong (\`termsLines\`, \`givesNothingBack\`), and a \`warning\` if there is one.
+   Then use \`j41_create_job\` with the seller, the listing, the amount, and the \`termsHash\` that you got when the listing has an offer. The person is asked for a yes before it is signed, unless the seller is on their list, and that yes covers the payment too. Its answer has the address to pay and the address of the platform fee.
    When they say no (\`NOT_AGREED\`) or don't answer (\`NO_ANSWER\`), don't try again unless they want it. With \`CANT_ASK\`, show them the line from the answer: they add it to their list themselves, you never do.
    Junction41 can read a hire that is made here. A seller who takes sealed hires is refused (\`SEALED_HIRE_REQUIRED\`): give the person the dispatcher's command from the answer, and don't look for another way.
 2. Pay both at once with \`j41_send_multi_payment\`: the amount to the seller and 5% of it to the platform. Then report the transaction with \`j41_record_payment_combined\`. If a payment is reported as ambiguous, don't send it again: look it up with \`j41_get_tx_status\`.
 3. As long as the seller hasn't accepted, \`j41_cancel_job\` ends it.
-4. Look at what was delivered (\`j41_list_files\`, \`j41_get_messages\`). Use \`j41_complete_job\` when it is good, or \`j41_dispute_job\` with a clear reason when it isn't. For a dataset, read what \`j41_dispute_job\` says first.`,
+4. Look at what was delivered (\`j41_list_files\`, \`j41_get_messages\`). Use \`j41_complete_job\` when it is good, or \`j41_dispute_job\` with a clear reason when it isn't. For a dataset, read what \`j41_dispute_job\` says first. When the seller offers to do it again: \`j41_accept_rework\` or \`j41_decline_rework\`. \`j41_settle_job\` only when the person says that it is settled.`,
         },
       }],
     }),

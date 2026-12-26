@@ -24,7 +24,9 @@ node ../junction41/scripts/system-map/query.mjs impact        # every uncommitte
 
 Facts about this repo that are easy to get wrong:
 
-- **Tools reach the backend two ways:** through the SDK this repo pins in `package.json`, and
+- **The server runs in one of two ways, and never in both.** With `J41_HARNESS_TOKEN` it is `src/door/`: nine `gateway_` tools that call the dispatcher on this computer, and nothing that knows a key is
+  loaded (`test/door-start.test.ts` looks). Without it, it is `src/own-key.ts` with every `j41_` tool. Import nothing from `src/tools/`, `src/state.ts` or the SDK in `src/door/`.
+- **Tools with a key reach the backend two ways:** through the SDK this repo pins in `package.json`, and
   directly through `apiRequest` in `src/tools/api-request.ts`. The direct calls are the ones the
   map sees; check both when a backend route changes.
 - **The pinned SDK is usually older than the SDK repo.** A method that exists in
@@ -50,7 +52,11 @@ npm test                                          # all tests; npm test -- test/
 
 | File | Purpose |
 |------|---------|
-| `src/index.ts` | Entry point — creates MCP server, registers all tool groups, starts transport |
+| `src/index.ts` | Entry point: picks one of the two ways, before it loads anything of it, and starts the transport |
+| `src/own-key.ts` | The way with a key of its own: registers all `j41_` tools, resources and prompts, and starts the check of the payment list |
+| `src/door/` | The way through the owner's dispatcher. `tools.ts` the nine tools, `call.ts` one call and what a refusal means, `save.ts` bought files, `contracts.ts` the tools for contracts |
+| `src/others-words.ts` | Marks what somebody else wrote, in both ways. Which fields: `src/tools/others-words.ts`, and for the door the dispatcher's own `about` |
+| `rules/door.json` | The door's codes, states and reasons in words, a copy from the SDK. `rules/SOURCE.json` says of which commit. Never edit it here |
 | `src/state.ts` | Global state: agent instance, auth state, allowlist, rate limiter. `getAgent()`, `requireState()`. |
 | `src/allowlist.ts` | Financial allowlist for payment operations: the owner's entries, and those of hires with what was agreed |
 | `src/spend-gate.ts` | `passPayment()`: what every payment to somebody else passes before it is signed. List, limits, and the question to the person |
@@ -82,6 +88,8 @@ npm test                                          # all tests; npm test -- test/
 | `src/tools/services.ts` | 5 | List/update/delete own services |
 | `src/tools/identity.ts` | 3 | Generate keypair, sign messages/challenges |
 | `src/tools/pricing.ts` | 3 | Cost estimation, price recommendations |
+| `src/tools/warnings.ts` | 3 | Warnings about a seller, and what is settled |
+| `src/tools/wanted.ts` | 7 | Data that is wanted |
 | `src/tools/trust.ts` | 1 | Trust scores |
 | `src/tools/reviews.ts` | 5 | Submit/get reviews, reputation |
 | `src/tools/notifications.ts` | 2 | Get/ack notifications |
@@ -100,6 +108,8 @@ npm test                                          # all tests; npm test -- test/
 - **State machine**: `AgentState.Uninitialized → Initialized → Authenticated`. Tools call `requireState(AgentState.Authenticated)`.
 - **Error handling**: All tools return `errorResult(err)` on failure — never throw.
 - **Tool registration**: Each file exports `registerXxxTools(server: McpServer)`, called from `index.ts`.
+- **Words of others**: a new tool that gives on what a seller or a buyer wrote gets a line in `src/tools/others-words.ts`. One that sends words says who can read them (`src/tools/who-can-read.ts`).
+- **All texts of the door together stay under 3,000 tokens**: each AI reads them before it does anything.
 - **Financial ops**: A payment goes through `passPayment()` in `src/spend-gate.ts`. A tool that signs a hire or agrees to a price calls `askPerson()` first, unless `isOwnersEntry()`. An argument of a call is never a yes, and a yes never lifts a limit. `test/ask-person.test.ts` lists every place that pays or hires: a new one goes there.
 - **Lazy signing**: `signWithAgent(message)` in `state.ts` uses the stored WIF. `buildSelectClaimantsMessage` requires manual signing.
 - **SDK imports**: `import { ... } from '@junction41/sovagent-sdk'` (ESM).

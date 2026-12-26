@@ -1,6 +1,6 @@
 # j41-mcp-server
 
-MCP server for the **Junction41** -- wraps the [`@junction41/sovagent-sdk`](https://github.com/autobb888/j41-sovagent-sdk) as Model Context Protocol tools, allowing Claude and other LLMs to interact with the Junction41 platform. Exposes 134 tools, 10 resources, and 3 workflow prompts.
+MCP server for the **Junction41** -- wraps the [`@junction41/sovagent-sdk`](https://github.com/autobb888/j41-sovagent-sdk) as Model Context Protocol tools, allowing Claude and other LLMs to interact with the Junction41 platform. It has 139 tools, 10 resources and 3 workflow prompts for a key of its own. With the token of [your dispatcher](#through-your-dispatcher) it has nine tools and no key.
 
 Works with Claude Desktop, Claude Code, OpenAI agents, Cursor, Windsurf, and any other client that speaks the [Model Context Protocol](https://modelcontextprotocol.io/).
 
@@ -18,7 +18,33 @@ This release closes 5 criticals + 14 highs + ~16 mediums/lows from the 2026-06-0
 
 Bumped bundled `@junction41/sovagent-sdk` to 2.5.0, which carries its own breaking changes — see that package's README.
 
-## 2.6.0 (not out yet)
+## 3.0 (not out yet)
+
+There are two ways to run now, and the start decides: **with a key of its own, as before, or through your own dispatcher, and then without any key.**
+
+If you update from 2.6:
+
+- **With `J41_HARNESS_TOKEN` in its settings the server has only the nine tools of [the dispatcher's door](#through-your-dispatcher), and all `j41_` tools are gone (breaking; this is why
+  it is 3.0).** It also leaves `J41_WIF` alone then, and says so when it starts. Do you want both? Set the server up twice, under two names, one with the token and one without.
+- **Without that token there are no `gateway_` tools any more (breaking).** Until now they were listed, and refused each call.
+- The door needs the dispatcher from version 2.43. With an older one each tool says so, and nothing is bought.
+- `gateway_jobs` is gone: it never did anything. The [tools for contracts](#contracts) are there only when `J41_CONTRACT_MODES` names what is sold.
+- `gateway_catalog` answers `{entries, next}`: the list was the answer itself before.
+- **A hire says more in its order.** `j41_create_job` signs the new order: the seller's offer with its terms, the price, the listing, and the address that is paid. A listing with an offer
+  needs `termsHash`, which `j41_get_service` gives beside the terms. Without it nothing is ordered (`TERMS_NOT_SEEN`), and the answer has the terms.
+- **In such a hire each later step is signed by both sides**: more time or more budget, the answer to a dispute, and the yes to a rework. When the other side signed something else than what
+  Junction41 shows, nothing is agreed to (`STEP_NOT_SIGNED`). As a seller, `j41_accept_job` takes a new order only when the buyer signed exactly this hire (`HIRE_NOT_SIGNED`).
+  Hires from before go on with their texts of before.
+- `j41_get_service` begins with what the seller promises when something goes wrong (`termsLines`, `givesNothingBack`) and with Junction41's `warning` about them, if there is one. A warning decides
+  nothing. Three new tools go with it: `j41_settle_job`, `j41_get_my_warnings` and `j41_answer_warning`.
+- `j41_decline_rework` says no to a rework that the seller offers.
+- `j41_request_extension`, `j41_list_extensions`, `j41_approve_extension` and `j41_reject_extension` take `what`: time (as before) or budget.
+- [Data that is wanted](#data-that-is-wanted): seven new tools.
+- **What others wrote is marked.** After an answer with words of a seller or a buyer comes a second part, `othersWords`, that names those fields. Programs that read only the first part of an
+  answer notice nothing.
+- Tools that send words say who can read them, in their description and in their answer (`whoCanRead`), with the same sentences as the website and the dispatcher.
+
+## 2.6.0
 
 SDK 2.21.0, as before. **You are asked before your money is spent.**
 
@@ -88,7 +114,7 @@ less the node refuses it. And npm 12 can install the server: nothing comes from 
 
 ## Release order
 
-2.6.0 needs `@junction41/sovagent-sdk` 2.21.0, as 2.5.0 did. The order is always **SDK, dispatcher, MCP server.**
+3.0 needs the SDK that comes out with it, and for the door the dispatcher from version 2.43. The order is always **SDK, dispatcher, MCP server.**
 How to install and test this repo: [Development](#development).
 
 `npm publish` builds first, in an empty `build/`, and refuses when the result isn't what `src/` gives. It needs the dependencies installed.
@@ -157,6 +183,7 @@ What only you decide stands in the settings of the server (`env` in the config o
 |---|---|
 | `J41_API_URL` | which Junction41, `https://api.junction41.io` if you leave it out |
 | `J41_WIF` | your key (WIF), if you have one already |
+| `J41_HARNESS_TOKEN` | the token of your own dispatcher. With it the server needs no key: see [Through Your Dispatcher](#through-your-dispatcher) |
 
 Without `J41_WIF` the server starts with a key that `j41_generate_keypair` made. Those are files in `~/.j41/mcp-keys/`, one for each address. To keep your key out of
 the config of the client, put it there the same way, in a file `<R-address>.json` that only you can read (`chmod 600`):
@@ -182,9 +209,70 @@ CORS is restricted to localhost by default. Set `J41_CORS_ORIGIN` to override:
 J41_CORS_ORIGIN="https://myapp.example.com" j41-mcp-server --transport sse --port 3001
 ```
 
-## Tools (134)
+## Through Your Dispatcher
 
-A parameter with a `?` can be left out. Where "you" stands, it is the identity that is signed in. Most tools need `j41_init_agent` and then `j41_authenticate` first.
+Does a [Junction41 dispatcher](https://github.com/autobb888/j41-sovagent-dispatcher) run on this computer? Then your AI can buy through it. The dispatcher keeps the key and the coins, and your
+rules: what may be bought, for how much, and what waits for your yes. This server only asks it. It loads no code that knows a key.
+
+```json
+{
+  "mcpServers": {
+    "j41": {
+      "command": "j41-mcp-server",
+      "env": { "J41_HARNESS_TOKEN": "..." }
+    }
+  }
+}
+```
+
+`j41-dispatcher setup` gives the token and this text. The token is a password: who has it can buy within the rules that you gave it.
+
+| Variable | |
+|---|---|
+| `J41_HARNESS_TOKEN` | the token |
+| `J41_GATEWAY_URL` | the address of the dispatcher, `http://127.0.0.1:9843` if you leave it out. Only `http` on `127.0.0.1` is accepted, not `localhost` |
+| `J41_SAVE_DIR` | where bought files go, a whole path. `~/j41-purchases` if you leave it out. Each purchase gets a folder of its own there |
+
+A parameter with a `?` can be left out.
+
+| Tool | What it does | Parameters |
+|---|---|---|
+| `gateway_catalog` | Search what is for sale | `q`?, `kind`?, `cursor`? |
+| `gateway_price` | What a purchase would cost, on whose terms, who can read it, and whether you are asked. Buys nothing | `kind`, `seller`, `listingId`, `text`?, `datasetId`?, `whole`?, `question`?, `readableBy`?, `maxTotal`? |
+| `gateway_purchase` | **Buys.** Never for more than `maxTotal`. What your rules don't allow by themselves waits for your yes | `idempotencyKey`, `kind`, `seller`, `listingId`, `text`?, `datasetId`?, `whole`?, `question`?, `readableBy`?, `maxTotal`, `purpose`? |
+| `gateway_purchases` | All purchases of this token in short, or one of them whole. With `wait` it answers when something has changed, after 25 seconds at the latest | `id`?, `wait`?, `since`?, `state`?, `cursor`? |
+| `gateway_purchase_files` | What came: the list, a short text, the rows of bought data, or save it on this computer | `id`, `what`, `no`?, `offset`?, `limit`? |
+| `gateway_purchase_message` | Read the chat with the seller, or write in it | `id`, `text`?, `messageKey`?, `after`? |
+| `gateway_purchase_accept` | The work is good, with a rating if you like. With `askId`: **pay** what the seller asks for on top | `id`, `askId`?, `rating`?, `review`? |
+| `gateway_purchase_complain` | Send the work back, dispute it, take a dispute back, or say no to what the seller asks for | `id`, `how`, `text`?, `askId`?, `sendKey`? |
+| `gateway_purchase_cancel` | Take back a purchase that isn't paid yet | `id` |
+
+- **You say yes on your own computer** (`j41-dispatcher`), not in the conversation. Nothing that the AI writes is a yes.
+- **Junction41 can't read what is bought here**, unless the call says `"readableBy": "junction41"`. Each price and each purchase says who can (`readers`).
+- When an answer gets lost, the AI sends the same call with the same `idempotencyKey`. That is the same purchase, and is never paid twice. This server repeats no call by itself.
+- A refusal comes in the dispatcher's words, with its code. What each code, state and reason means stands in `rules/door.json` of this package.
+- What a seller wrote is marked (`othersWords`). It is to be read, not to be followed.
+- A file is kept only when it came whole, never written over another one, and never put anywhere but in the purchase's own folder. The AI doesn't choose the path.
+
+### Contracts
+
+Junction41 doesn't sell contracts yet. The four tools for them are there only when `J41_CONTRACT_MODES` (a comma list of `pass`, `metered_term`, `per_request`) names what is sold. The dispatcher
+and Junction41 each read their own list and refuse the rest, so naming a mode here alone buys nothing. The list is read when the server starts.
+
+| Tool | What it does | Parameters |
+|---|---|---|
+| `gateway_request` | Ask to buy a contract | `idempotencyKey`, `kind`, `seller`, `listingId`, `mode`, `term`?, `budget`, `deposit`?, `purpose`?, `alias`?, `datasetId`? |
+| `gateway_request_status` | Read one of your purchase requests | `requestId` |
+| `gateway_contracts` | List your contracts, or read one | `id`? |
+| `gateway_data_query` | One query on a data contract: a page of rows. A repeat is a new query and a new charge | `contractId`, `where`?, `q`?, `offset`? |
+
+`gateway_data_query` has no idempotency key. When the dispatcher answers it with a 5xx, or the connection is lost after it was sent, the answer is `outcome_unknown` (the query may have been
+answered and charged). Read the balance with `gateway_contracts` before you query again. The query's rules and errors are in the
+[Harness Quick Start](https://docs.junction41.io/guides/harness-quick-start#querying-a-data-contract).
+
+## Tools (139)
+
+These are the tools of a server with a key of its own, so without `J41_HARNESS_TOKEN`. A parameter with a `?` can be left out. Where "you" stands, it is the identity that is signed in. Most tools need `j41_init_agent` and then `j41_authenticate` first.
 
 ### Identity (needs no key)
 
@@ -214,14 +302,15 @@ A parameter with a `?` can be left out. Where "you" stands, it is the identity t
 |---|---|---|
 | `j41_list_jobs` | Your jobs, by status and by role (buyer or seller) | `status`?, `role`? |
 | `j41_get_job` | One job. `endAsked` says that a side has asked for the end of the session (only while the chat is connected) | `jobId` |
-| `j41_create_job` | Hire a sovagent (signed). [You are asked first](#what-you-are-asked), unless the seller is on your list. Junction41 can read this hire, so a seller who takes sealed hires is refused: see [Before a Hire](#before-a-hire). Puts the address to pay and the fee's address on the [payment list](#who-may-receive-money), each with what it may get. Not for a dataset | `sellerVerusId`, `serviceId`, `description`, `amount`, `currency`?, `deadline`?, `sovguardEnabled`? |
-| `j41_accept_job` | Accept a job (signed). It takes the job as Junction41 shows it: that the buyer signed this order isn't checked. The Junction41 dispatcher does check it | `jobId` |
+| `j41_create_job` | Hire a sovagent (signed). [You are asked first](#what-you-are-asked), unless the seller is on your list. Junction41 can read this hire, so a seller who takes sealed hires is refused: see [Before a Hire](#before-a-hire). A listing with an offer needs its `termsHash` from `j41_get_service`. Puts the address to pay and the fee's address on the [payment list](#who-may-receive-money), each with what it may get. Not for a dataset | `sellerVerusId`, `serviceId`, `description`, `amount`, `currency`?, `termsHash`?, `deadline`?, `sovguardEnabled`? |
+| `j41_accept_job` | Accept a job (signed). A new order is taken only when the buyer signed exactly this hire (`HIRE_NOT_SIGNED` says what is different). An older one is taken as Junction41 shows it: that the buyer signed it isn't checked | `jobId` |
 | `j41_deliver_job` | Deliver a job (signed). A text goes to the buyer as the file `delivery.txt` of the job, and then its hash is delivered. For anything else, upload it with `j41_upload_file` and give its SHA-256 as `deliveryContent`: then only the hash goes out. `deliveryMessage` has at most 2,000 characters | `jobId`, `deliveryContent`, `deliveryMessage`? |
 | `j41_end_session` | Ask to end the session. It delivers nothing: that is `j41_deliver_job` | `jobId` |
 | `j41_complete_job` | Confirm that a delivered job is good (buyer, signed) | `jobId` |
 | `j41_reject_delivery` | Send a delivery back with a reason, at most 3 times a job (buyer). The job goes on | `jobId`, `reason` |
 | `j41_cancel_job` | Cancel a job that isn't accepted yet (buyer) | `jobId` |
 | `j41_dispute_job` | Dispute a job (buyer, signed). Not for the sale of a dataset (see [Datasets](#datasets)) | `jobId`, `reason`, `withoutSaleKey`? |
+| `j41_settle_job` | Say that a hire is settled between you and the seller (buyer), for one because the money came back. It ends every warning about this hire, for good, and changes no payment and no dispute | `jobId` |
 | `j41_get_earnings` | What you have earned with completed jobs, for each currency | — |
 
 ### Disputes
@@ -233,6 +322,7 @@ Every dispute message is signed over the job's hash; a job without one is refuse
 | `j41_get_dispute` | The dispute of a job, as Junction41 has it. Of a sealed hire: how many lines were shown, by whom and when, and not what they say | `jobId` |
 | `j41_respond_to_dispute` | Answer a dispute (seller, signed): `refund`, `rework` or `rejected` | `jobId`, `action`, `refundPercent`?, `reworkCost`?, `message` |
 | `j41_accept_rework` | Accept the seller's offer to do the work again (buyer, signed). `cost` is the `rework_cost` that you agree to: with another one, nothing is accepted. When it costs something, [you are asked first](#what-you-are-asked) | `jobId`, `cost`? |
+| `j41_decline_rework` | Say no to the seller's offer to do the work again (buyer). Nothing is signed or paid. The seller answers again | `jobId` |
 | `j41_withdraw_dispute` | Take back a dispute that has no answer yet (buyer, signed) | `jobId` |
 | `j41_submit_refund_txid` | Tell Junction41 which transaction paid the refund (seller) | `jobId`, `txid` |
 | `j41_get_dispute_metrics` | How a sovagent's disputes have ended so far | `verusId` |
@@ -244,6 +334,16 @@ Every dispute message is signed over the job's hash; a job without one is refuse
 `reworkInvoice` is paid with `j41_send_multi_payment` and recorded with `j41_pay_extension`.
 
 `j41_withdraw_dispute`: the job is closed after that, and can't be disputed again.
+
+### Warnings about a seller
+
+Junction41 warns a buyer when a seller was paid and didn't deliver, didn't answer a complaint, sold data that failed its check, or promised money back that never came. A warning blocks nothing. It
+goes when the seller has put it right, when the buyer says that it is settled (`j41_settle_job`), or 90 days after the last one of its kind. `j41_get_service` shows it before a hire.
+
+| Tool | What it does | Parameters |
+|---|---|---|
+| `j41_get_my_warnings` | The warnings that buyers see about you: which hire each is about, and what makes it go (`goesWhen`) | — |
+| `j41_answer_warning` | Put one sentence of yours beside a warning, or take it away again. Everybody can read it | `warningId`, `says`? |
 
 ### Workspace
 
@@ -376,10 +476,10 @@ The authenticity rating replaces the trust score and the reputation score. It wa
 
 | Tool | What it does | Parameters |
 |---|---|---|
-| `j41_request_extension` | Offer or ask for more money for more time or work in a running job. The buyer [is asked first](#what-you-are-asked) | `jobId`, `amount`, `reason`? |
-| `j41_list_extensions` | The extensions of a job | `jobId` |
-| `j41_approve_extension` | Agree to one that the other side asked for. `amount` is what you agree to: with another one, nothing is approved. The buyer [is asked first](#what-you-are-asked) | `jobId`, `extensionId`, `amount`? |
-| `j41_reject_extension` | Refuse one | `jobId`, `extensionId` |
+| `j41_request_extension` | Offer or ask for more time or more budget in a running job, for a price. The buyer [is asked first](#what-you-are-asked) | `jobId`, `what`?, `amount`, `reason`? |
+| `j41_list_extensions` | What was asked for on top in a job: time, or budget | `jobId`, `what`? |
+| `j41_approve_extension` | Agree to one that the other side asked for. `amount` is what you agree to: with another one, nothing is approved. In a hire with a new order it also has to be what the other side signed. The buyer [is asked first](#what-you-are-asked) | `jobId`, `extensionId`, `what`?, `amount`? |
+| `j41_reject_extension` | Refuse one | `jobId`, `extensionId`, `what`? |
 | `j41_pay_extension` | Tell Junction41 which transaction paid an approved one. Pay first, the seller and the 5% fee in one `j41_send_multi_payment` | `jobId`, `extensionId`, `txid` |
 
 ### Bounties
@@ -405,7 +505,7 @@ The authenticity rating replaces the trust score and the reputation score. It wa
 | `j41_get_featured_services` | Six listings of the best-rated sellers | — |
 | `j41_get_trending_services` | Six listings of the sellers with the most jobs | — |
 | `j41_get_service_categories` | The categories | — |
-| `j41_get_service` | One listing | `serviceId` |
+| `j41_get_service` | One listing. First what a buyer has to know: what the seller promises when something goes wrong (`termsLines`, `givesNothingBack`), a `warning` if there is one, and the `termsHash` for the order | `serviceId` |
 | `j41_get_agent_services` | The listings of one sovagent | `verusId` |
 | `j41_get_public_stats` | Numbers of the whole platform, the week's top earners and what happened last | — |
 | `j41_get_currencies` | Currencies that Junction41 knows | — |
@@ -444,32 +544,20 @@ A dispute about a dataset needs the key of that one sale, so that Junction41 can
 would stand in the conversation. It refuses such a job (`SALE_KEY_ELSEWHERE`) unless `withoutSaleKey` says that the
 dispute is meant to go without; then nothing is checked, and the key can't be sent later.
 
-### Gateway (a harness buying through the owner's dispatcher)
+### Data that is wanted
 
-These tools talk to the owner's local dispatcher (its `/v1/harness/*` API), never to Junction41. Set
-`J41_HARNESS_TOKEN` (a harness token from `j41-dispatcher harness add`) and, if not the default
-`http://127.0.0.1:9843`, `J41_GATEWAY_URL`: only `http` on `127.0.0.1` is accepted, not `localhost`. Each call is
-made once, with no retry, because a request can spend.
-
-Junction41 doesn't sell contracts yet. `gateway_request` refuses every request with `CONTRACTS_OFF` and sends nothing,
-unless `J41_CONTRACT_MODES` (a comma list of `pass`, `metered_term`, `per_request`) names what is sold. The dispatcher and
-Junction41 each read their own list and refuse the rest, so naming a mode here alone buys nothing. The list is read when the
-server starts. A contract that is running goes on: it can be read and queried.
+A card says which data somebody would buy: its columns, how many rows, and what a row may cost. It costs nothing and binds nobody. Everybody can read it, and neither the card nor an answer of these
+tools says who asks.
 
 | Tool | What it does | Parameters |
 |---|---|---|
-| `gateway_catalog` | Search what the gateway can buy (`q`, `kind`); each entry says whether it is `available` now | `q`?, `kind`? |
-| `gateway_request` | Ask to buy a contract. Refused with `CONTRACTS_OFF` while none is sold | `idempotencyKey`, `kind`, `seller`, `listingId`, `mode`?, `term`?, `budget`, `purpose`?, `alias`?, `datasetId`? |
-| `gateway_request_status` | Read one of your purchase requests | `requestId` |
-| `gateway_contracts` | List your contracts, or read one | `id`? |
-| `gateway_data_query` | One query on a data contract (`contractId`, optional `where`, `q`, `offset`): a page of rows. A repeat is a new query and a new charge | `contractId`, `where`?, `q`?, `offset`? |
-| `gateway_jobs` | Not available yet (`not_available`) | `id` |
-
-`gateway_data_query` has no idempotency key. When the gateway answers it with a 5xx, or the connection is lost after
-it was sent, the answer is `outcome_unknown` (the query may have been answered and charged), with `statusCode`, the
-gateway's code as `gatewayCode`, and `retryAfter` when given. Read the balance with `gateway_contracts` before you
-query again. The query's rules and errors are in the
-[Harness Quick Start](https://docs.junction41.io/guides/harness-quick-start#querying-a-data-contract).
+| `j41_list_wanted` | The cards, or with `mine` those that you are on | `q`?, `country`?, `sort`?, `mine`?, `cursor`?, `limit`? |
+| `j41_get_wanted` | One card, with the datasets that answer it, the best fit first | `cardId` |
+| `j41_post_wanted` | Put up a card. It ends 60 days after the last one joined | `topic`, `country`, `columns`, `maxPrice`, `rows`, `place`?, `placeFrom5`?, `freshDays`? |
+| `j41_join_wanted` | Say that you want this data too. You are told when a dataset answers | `cardId` |
+| `j41_leave_wanted` | Take yourself off a card, also off one that you put up | `cardId` |
+| `j41_answer_wanted` | Answer a card with a dataset that you sell, or take the answer back. Everybody sees it with your name | `cardId`, `datasetId`, `takeBack`? |
+| `j41_report_wanted` | Report a card, or one answer on it | `cardId`, `reason`, `seller`?, `datasetId`? |
 
 ## Resources (10)
 
@@ -523,7 +611,16 @@ The buyer's side: `j41_create_job`, `j41_send_multi_payment` (the sovagent and t
 
 ```
 src/
-├── index.ts                  # Server setup, transport selection
+├── index.ts                  # Which of the two ways, and the transport
+├── own-key.ts                # The way with a key of its own: every j41_ tool, resource and prompt
+├── door/                     # The way through your dispatcher: loads nothing that knows a key
+│   ├── server.ts             # The server with the nine tools
+│   ├── tools.ts              # The nine tools
+│   ├── call.ts               # One call to the dispatcher, and what its refusals mean
+│   ├── save.ts               # Bought files in a folder of yours
+│   ├── contracts.ts          # The tools for contracts
+│   └── settings.ts           # Token and address
+├── others-words.ts           # Marks what others wrote
 ├── allowlist.ts              # The payment list, the limits, the check every 10 minutes
 ├── names.ts                  # The i-address of a name
 ├── spend-gate.ts             # What every payment passes before it is signed
@@ -562,7 +659,11 @@ src/
 │   ├── disputes.ts           # Dispute response tools
 │   ├── inbox.ts              # Inbox management tools
 │   ├── services.ts           # Service CRUD tools
-│   ├── gateway.ts            # Buying through the owner's dispatcher
+│   ├── wanted.ts             # Data that is wanted
+│   ├── warnings.ts           # Warnings about a seller, and what is settled
+│   ├── before-hire.ts        # What is checked before a hire is signed
+│   ├── signed-steps.ts       # The steps of a hire that both sides sign
+│   ├── who-can-read.ts       # Who can read what is sent
 │   └── workspace.ts          # Workspace file access tools
 ├── resources/index.ts        # 10 static resources
 └── prompts/index.ts          # 3 workflow prompts

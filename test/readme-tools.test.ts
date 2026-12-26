@@ -2,6 +2,8 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import type { ZodTypeAny } from 'zod';
+import { registerContractTools } from '../src/door/contracts.js';
+import { registerDoorTools } from '../src/door/tools.js';
 import { registerAllTools } from '../src/tools/index.js';
 
 // The tables of the README against the tools that the server registers: every tool once, with its parameters.
@@ -11,16 +13,27 @@ const skills = readFileSync(new URL('../skills.md', import.meta.url), 'utf8');
 const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
 
 /** name -> parameters, written as in the README: `a`, `b`? (or — for none). */
-const registered = new Map<string, string>();
-registerAllTools({
-  tool: (name: string, _description: string, schema: Record<string, ZodTypeAny>) => {
-    assert.ok(!registered.has(name), `${name} is registered twice`);
-    registered.set(name, Object.entries(schema).map(([key, type]) => `\`${key}\`${type.isOptional() ? '?' : ''}`).join(', ') || '—');
-  },
-} as any);
+const toolsOf = (register: (server: any) => void) => {
+  const all = new Map<string, string>();
+  register({
+    tool: (name: string, _description: string, schema: Record<string, ZodTypeAny>) => {
+      assert.ok(!all.has(name), `${name} is registered twice`);
+      all.set(name, Object.entries(schema).map(([key, type]) => `\`${key}\`${type.isOptional() ? '?' : ''}`).join(', ') || '—');
+    },
+  });
+  return all;
+};
+/** With a key of its own, and with the token of a dispatcher: never both in one server. */
+const registered = toolsOf(registerAllTools);
+const door = toolsOf(registerDoorTools);
+const contracts = toolsOf((server) => registerContractTools(server, ['pass', 'metered_term', 'per_request']));
 
-const section = readme.slice(readme.indexOf('\n## Tools ('), readme.indexOf('\n## Resources ('));
-const rows = [...section.matchAll(/^\| `(\w+)` \| (.+) \| (.+) \|$/gm)].map(([, name, says, params]) => ({ name, says, params }));
+const rowsOf = (from: string, to: string) => {
+  const [a, b] = [readme.indexOf(`\n${from}`), readme.indexOf(`\n${to}`)];
+  assert.ok(a >= 0 && b > a, `${from} … ${to}`);
+  return [...readme.slice(a, b).matchAll(/^\| `(\w+)` \| (.+) \| (.+) \|$/gm)].map(([, name, says, params]) => ({ name, says, params }));
+};
+const rows = rowsOf('## Tools (', '## Resources (');
 
 describe('README and registered tools', () => {
   it('names every tool once and no other', () => {
@@ -31,10 +44,15 @@ describe('README and registered tools', () => {
     for (const row of rows) assert.equal(row.params, registered.get(row.name), row.name);
   });
 
+  it('the tools of the door, and those for contracts, stand in the part about the dispatcher', () => {
+    assert.deepEqual(new Map(rowsOf('## Through Your Dispatcher', '### Contracts').map((r) => [r.name, r.params])), door);
+    assert.deepEqual(new Map(rowsOf('### Contracts', '## Tools (').map((r) => [r.name, r.params])), contracts);
+  });
+
   it('names no tool elsewhere that doesn\'t exist', () => {
     const prompts = ['j41_agent_registration', 'j41_job_handling', 'j41_pricing_estimation'];
-    // j41_sign_message and j41_sign_challenge: the README says that 2.1.0 removed them.
-    const known = new Set([...registered.keys(), ...prompts, 'j41_sign_message', 'j41_sign_challenge']);
+    // The README says that 2.1.0 removed j41_sign_message and j41_sign_challenge, and 3.0 gateway_jobs.
+    const known = new Set([...registered.keys(), ...door.keys(), ...contracts.keys(), ...prompts, 'j41_sign_message', 'j41_sign_challenge', 'gateway_jobs']);
     const named = [...readme.matchAll(/\b(?:j41|gateway)_[a-z_]+\b/g)].map((m) => m[0]);
     assert.deepEqual([...new Set(named)].filter((n) => !known.has(n)), []);
   });
@@ -51,7 +69,7 @@ describe('skills.md, from which an AI learns what this server is', () => {
   it('names only tools that exist, and their number', () => {
     const named = [...skills.matchAll(/\b(?:j41|gateway)_[a-z_]+\b/g)].map((m) => m[0]);
     assert.ok(named.length > 20);
-    assert.deepEqual([...new Set(named)].filter((n) => !registered.has(n)), []);
+    assert.deepEqual([...new Set(named)].filter((n) => !registered.has(n) && !door.has(n)), []);
     assert.equal(Number(/\b(\d+) tools\b/.exec(skills)?.[1]), registered.size);
   });
 
