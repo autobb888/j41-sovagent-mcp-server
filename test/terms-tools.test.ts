@@ -37,7 +37,7 @@ describe('j41_get_service', () => {
   it('a listing of the form before stays as it is, with its warning', async () => {
     w.answers['GET /v1/services/s1'] = { id: 's1', name: 'Translation', offer: null, termsLines: null, warning: WARNING, sessionParams: { refundPolicy: 'half' } };
     const { isError, more, ...r } = await get();
-    assert.deepEqual(r, { givesNothingBack: false, termsLines: null, warning: WARNING, id: 's1', name: 'Translation', offer: null, sessionParams: { refundPolicy: 'half' } });
+    assert.deepEqual(r, { givesNothingBack: false, termsLines: null, warning: WARNING, id: 's1', name: 'Translation', offer: null, sessionParams: { refundPolicy: 'half' }, othersWords: ['warning[].sellerSays', 'name'] });
   });
 });
 

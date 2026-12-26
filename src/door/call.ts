@@ -29,7 +29,8 @@ async function open(method: 'GET' | 'POST', path: string, body: object | undefin
   try {
     res = await fetch(`${at.base}${path}`, {
       method, redirect: 'error', signal: AbortSignal.timeout(seconds * 1000),
-      headers: { Authorization: `Bearer ${doorToken()}`, ...(body ? { 'Content-Type': 'application/json' } : {}) },
+      // A connection of its own for each call: one that was kept could be closed already, and then a call that was never sent looks like a lost answer.
+      headers: { Authorization: `Bearer ${doorToken()}`, Connection: 'close', ...(body ? { 'Content-Type': 'application/json' } : {}) },
       ...(body ? { body: JSON.stringify(body) } : {}),
     });
   } catch (e) {

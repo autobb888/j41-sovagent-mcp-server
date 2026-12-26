@@ -13,7 +13,7 @@ import { programAt, type DoorProgram } from './helpers/door.js';
 const ID = `pur_${'a'.repeat(32)}`;
 const sha = (text: string | Buffer) => createHash('sha256').update(text).digest('hex');
 type Reply = { status?: number; body?: unknown; raw?: string | Buffer; breaks?: boolean; headers?: Record<string, string> };
-let door: http.Server, says: Record<string, Reply | ((body: any) => Reply)>, seen: { at: string; body: any; auth?: string }[], p: DoorProgram, dir: string;
+let door: http.Server, says: Record<string, Reply | ((body: any) => Reply)>, seen: { at: string; body: any; auth?: string; connection?: string }[], p: DoorProgram, dir: string;
 const ABOUT = { door: 1, version: '2.43.0', sellersWords: { purchase: ['sellerName', 'warning[].sellerSays', 'files[].name'], messages: ['text'], files: ['*'], rows: ['*'], catalog: ['*'] } };
 
 beforeEach(async () => {
@@ -23,7 +23,7 @@ beforeEach(async () => {
     req.on('data', (c) => { raw += c; });
     req.on('end', () => {
       const at = `${req.method} ${req.url}`, is = says[at], body = raw ? JSON.parse(raw) : undefined;
-      seen.push({ at, body, auth: req.headers.authorization });
+      seen.push({ at, body, auth: req.headers.authorization, connection: req.headers.connection });
       const { status = 200, body: out, raw: bytes, breaks, headers = {} } = typeof is === 'function' ? is(body) : is ?? { status: 404, body: { error: 'Not found' } };
       if (breaks) { req.socket.destroy(); return; }
       res.writeHead(status, { 'content-type': 'application/json', ...headers });
@@ -62,6 +62,11 @@ describe('which dispatcher it is', () => {
     await p.call('gateway_purchases');
     assert.equal(calls().filter((c) => c === 'GET /v1/harness/about').length, 1);
     assert.ok(seen.every((s) => /^Bearer a-token-/.test(s.auth!)));
+  });
+  it('no connection is kept for the next call: the dispatcher may have closed it by then, and a purchase that was never sent would look like a lost answer', async () => {
+    says['GET /v1/harness/purchases'] = { body: { data: [], next: null } }; says['POST /v1/harness/purchases'] = { body: { data: { id: ID, state: 'placed' } } };
+    await p.call('gateway_purchases'); await p.call('gateway_purchase', wish);
+    assert.deepEqual(seen.map((s) => s.connection), ['close', 'close', 'close']);
   });
   it('one that doesn\'t run, or an address that isn\'t this computer', async () => {
     const url = process.env.J41_GATEWAY_URL!;
