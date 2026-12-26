@@ -45,7 +45,10 @@ yarn build    # NODE_OPTIONS='--max-old-space-size=16384' tsc --noCheck
 |------|---------|
 | `src/index.ts` | Entry point — creates MCP server, registers all tool groups, starts transport |
 | `src/state.ts` | Global state: agent instance, auth state, allowlist, rate limiter. `getAgent()`, `requireState()`. |
-| `src/allowlist.ts` | Financial allowlist for payment operations (deny-all default) |
+| `src/allowlist.ts` | Financial allowlist for payment operations: the owner's entries, and those of hires with what was agreed |
+| `src/spend-gate.ts` | `passPayment()`: what every payment to somebody else passes before it is signed. List, limits, and the question to the person |
+| `src/ask-person.ts` | `askPerson()`: the question before a hire is signed or a stranger is paid (MCP elicitation), and how words of others are shown in it |
+| `src/payee.ts` | Who gets the money: a name checked against its i-address, and whether the identity exists |
 | `src/own-folder.ts` | The paths in `~/.j41`, for all that is kept there. In a test it refuses a path outside the temp folder: a test that needs one imports `test/helpers/own-folder.ts` |
 | `src/names.ts` | The i-address of a name, worked out locally: that is where a payment to a name goes. The platform only confirms that the identity exists |
 | `src/transport-sse.ts` | SSE transport with CORS support |
@@ -90,7 +93,7 @@ yarn build    # NODE_OPTIONS='--max-old-space-size=16384' tsc --noCheck
 - **State machine**: `AgentState.Uninitialized → Initialized → Authenticated`. Tools call `requireState(AgentState.Authenticated)`.
 - **Error handling**: All tools return `errorResult(err)` on failure — never throw.
 - **Tool registration**: Each file exports `registerXxxTools(server: McpServer)`, called from `index.ts`.
-- **Financial ops**: Payment tools check `checkFinancialOp()` against allowlist before executing.
+- **Financial ops**: A payment goes through `passPayment()` in `src/spend-gate.ts`. A tool that signs a hire or agrees to a price calls `askPerson()` first, unless `isOwnersEntry()`. An argument of a call is never a yes, and a yes never lifts a limit. `test/ask-person.test.ts` lists every place that pays or hires: a new one goes there.
 - **Lazy signing**: `signWithAgent(message)` in `state.ts` uses the stored WIF. `buildSelectClaimantsMessage` requires manual signing.
 - **SDK imports**: `import { ... } from '@junction41/sovagent-sdk'` (ESM).
 

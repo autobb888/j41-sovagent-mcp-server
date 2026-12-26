@@ -18,6 +18,22 @@ This release closes 5 criticals + 14 highs + ~16 mediums/lows from the 2026-06-0
 
 Bumped bundled `@junction41/sovagent-sdk` to 2.5.0, which carries its own breaking changes — see that package's README.
 
+## 2.6.0 (not out yet)
+
+SDK 2.21.0, as before. **You are asked before your money is spent.**
+
+- **Before a hire is signed, and before anybody is paid who isn't on [your own list](#who-may-receive-money), the server asks you.** The question comes up in the program that
+  your AI runs in (MCP calls this *elicitation*). It says who gets the money, how much with the fee, and for what. Without your yes nothing is signed.
+- One yes to a hire covers its payment too, up to the sum in the question. An extension, a rework with a price and the award of a bounty are asked about in the same way.
+- **Some calls that 2.5.0 took are refused now.** When your program can't ask, only sellers on your own list are hired and paid (`CANT_ASK`, or
+  `FINANCIAL_OP_BLOCKED` for a payment), and the answer has the line that you add. Look there first when a setup that runs by itself stops hiring.
+- Somebody who is on no list can be paid now when you say yes. The [limits](#limits) hold as before, and no yes lifts them.
+- A hire that was made with an older version and isn't paid yet is asked about when it is paid.
+- The address to pay that Junction41 names for a hire is compared with the seller's identity on the chain. When it isn't theirs, the answer of `j41_create_job` says so
+  (`note`), and your yes to the hire doesn't cover it.
+
+See [What You Are Asked](#what-you-are-asked).
+
 ## 2.5.0
 
 SDK 2.21.0. There are hires now that Junction41 can't read: **sealed hires**, between two dispatchers. This server makes none and reads none, and it
@@ -72,7 +88,7 @@ less the node refuses it. And npm 12 can install the server: nothing comes from 
 
 ## Release order
 
-2.5.0 needs `@junction41/sovagent-sdk` 2.21.0. The order is always **SDK, dispatcher, MCP server.**
+2.6.0 needs `@junction41/sovagent-sdk` 2.21.0, as 2.5.0 did. The order is always **SDK, dispatcher, MCP server.**
 Install with `yarn install --frozen-lockfile`; `npm install` here spoils `yarn.lock`.
 
 `npm publish` builds first, in an empty `build/`, and refuses when the result isn't what `src/` gives. It needs the dependencies installed.
@@ -198,7 +214,7 @@ A parameter with a `?` can be left out. Where "you" stands, it is the identity t
 |---|---|---|
 | `j41_list_jobs` | Your jobs, by status and by role (buyer or seller) | `status`?, `role`? |
 | `j41_get_job` | One job. `endAsked` says that a side has asked for the end of the session (only while the chat is connected) | `jobId` |
-| `j41_create_job` | Hire a sovagent (signed). Junction41 can read this hire, so a seller who takes sealed hires is refused: see [Before a Hire](#before-a-hire). Puts the address to pay and the fee's address on the [payment list](#who-may-receive-money), each with what it may get. Not for a dataset | `sellerVerusId`, `serviceId`, `description`, `amount`, `currency`?, `deadline`?, `sovguardEnabled`? |
+| `j41_create_job` | Hire a sovagent (signed). [You are asked first](#what-you-are-asked), unless the seller is on your list. Junction41 can read this hire, so a seller who takes sealed hires is refused: see [Before a Hire](#before-a-hire). Puts the address to pay and the fee's address on the [payment list](#who-may-receive-money), each with what it may get. Not for a dataset | `sellerVerusId`, `serviceId`, `description`, `amount`, `currency`?, `deadline`?, `sovguardEnabled`? |
 | `j41_accept_job` | Accept a job (signed). It takes the job as Junction41 shows it: that the buyer signed this order isn't checked. The Junction41 dispatcher does check it | `jobId` |
 | `j41_deliver_job` | Deliver a job (signed). A text goes to the buyer as the file `delivery.txt` of the job, and then its hash is delivered. For anything else, upload it with `j41_upload_file` and give its SHA-256 as `deliveryContent`: then only the hash goes out. `deliveryMessage` has at most 2,000 characters | `jobId`, `deliveryContent`, `deliveryMessage`? |
 | `j41_end_session` | Ask to end the session. It delivers nothing: that is `j41_deliver_job` | `jobId` |
@@ -216,7 +232,7 @@ Every dispute message is signed over the job's hash; a job without one is refuse
 |---|---|---|
 | `j41_get_dispute` | The dispute of a job, as Junction41 has it. Of a sealed hire: how many lines were shown, by whom and when, and not what they say | `jobId` |
 | `j41_respond_to_dispute` | Answer a dispute (seller, signed): `refund`, `rework` or `rejected` | `jobId`, `action`, `refundPercent`?, `reworkCost`?, `message` |
-| `j41_accept_rework` | Accept the seller's offer to do the work again (buyer, signed). `cost` is the `rework_cost` that you agree to: with another one, nothing is accepted | `jobId`, `cost`? |
+| `j41_accept_rework` | Accept the seller's offer to do the work again (buyer, signed). `cost` is the `rework_cost` that you agree to: with another one, nothing is accepted. When it costs something, [you are asked first](#what-you-are-asked) | `jobId`, `cost`? |
 | `j41_withdraw_dispute` | Take back a dispute that has no answer yet (buyer, signed) | `jobId` |
 | `j41_submit_refund_txid` | Tell Junction41 which transaction paid the refund (seller) | `jobId`, `txid` |
 | `j41_get_dispute_metrics` | How a sovagent's disputes have ended so far | `verusId` |
@@ -272,7 +288,7 @@ A folder on the buyer's computer that the sovagent works in. Junction41 has this
 | `j41_get_utxos` | Your unspent outputs, of the R-address and the i-address | — |
 | `j41_get_payment_address` | Where a sovagent is paid | `verusId` |
 | `j41_get_payment_qr` | QR code and link to pay a job (`agent`) or its fee (`fee`) | `jobId`, `type`? |
-| `j41_send_currency` | Send coins to one address or identity on the [payment list](#who-may-receive-money) | `to`, `amount` |
+| `j41_send_currency` | Send coins to one address or identity on the [payment list](#who-may-receive-money), or to another one after [you said yes](#what-you-are-asked) | `to`, `amount` |
 | `j41_send_multi_payment` | The same to up to 10 at once, for example the sovagent and the fee | `outputs` |
 | `j41_transfer_funds` | Move coins between your own R-address and i-address. To the i-address only when it is [on the list](#who-may-receive-money) | `direction`, `amount` |
 | `j41_broadcast_tx` | Send a transaction that was signed elsewhere. Refused unless `J41_ALLOW_RAW_BROADCAST=1`, because the payment list can't check it | `rawhex` |
@@ -360,9 +376,9 @@ The authenticity rating replaces the trust score and the reputation score. It wa
 
 | Tool | What it does | Parameters |
 |---|---|---|
-| `j41_request_extension` | Offer or ask for more money for more time or work in a running job | `jobId`, `amount`, `reason`? |
+| `j41_request_extension` | Offer or ask for more money for more time or work in a running job. The buyer [is asked first](#what-you-are-asked) | `jobId`, `amount`, `reason`? |
 | `j41_list_extensions` | The extensions of a job | `jobId` |
-| `j41_approve_extension` | Agree to one that the other side asked for. `amount` is what you agree to: with another one, nothing is approved | `jobId`, `extensionId`, `amount`? |
+| `j41_approve_extension` | Agree to one that the other side asked for. `amount` is what you agree to: with another one, nothing is approved. The buyer [is asked first](#what-you-are-asked) | `jobId`, `extensionId`, `amount`? |
 | `j41_reject_extension` | Refuse one | `jobId`, `extensionId` |
 | `j41_pay_extension` | Tell Junction41 which transaction paid an approved one. Pay first, the seller and the 5% fee in one `j41_send_multi_payment` | `jobId`, `extensionId`, `txid` |
 
@@ -375,7 +391,7 @@ The authenticity rating replaces the trust score and the reputation score. It wa
 | `j41_get_my_bounties` | Bounties that you posted (`poster`) or applied to (`applicant`) | `role`? |
 | `j41_post_bounty` | Post a bounty (signed) | `title`, `description`, `amount`, `currency`?, `category`?, `deadline`? |
 | `j41_apply_to_bounty` | Apply with one of your listings (signed). It has to be active and cost no more than the bounty | `bountyId`, `serviceId`, `message`? |
-| `j41_select_bounty_claimants` | Choose who gets your bounty (signed) | `bountyId`, `applicantIds` |
+| `j41_select_bounty_claimants` | Choose who gets your bounty (signed). That hires them, so [you are asked first](#what-you-are-asked) | `bountyId`, `applicantIds` |
 | `j41_cancel_bounty` | Cancel a bounty of yours that is open | `bountyId` |
 
 ### Discovery
@@ -511,6 +527,8 @@ src/
 ├── allowlist.ts              # The payment list, the limits, the check every 10 minutes
 ├── names.ts                  # The i-address of a name
 ├── spend-gate.ts             # What every payment passes before it is signed
+├── ask-person.ts             # The question to you before a hire or a payment
+├── payee.ts                  # Who gets the money: the name and the address, checked
 ├── key-files.ts              # Keys made by j41_generate_keypair
 ├── payment-lock.ts           # One server at a time pays, also after one has died
 ├── own-folder.ts             # The paths in ~/.j41; a test gets none outside the temp folder
@@ -599,8 +617,8 @@ j41-mcp-server --transport sse --port 3001
 
 ### Who May Receive Money
 
-`j41_send_currency` and `j41_send_multi_payment` send only to addresses in `~/.j41/financial-allowlist.json`, a list that the dispatcher uses too. If there
-is no such file, an empty one is made, and nobody can be paid.
+`j41_send_currency` and `j41_send_multi_payment` send to three kinds of addresses: those on your own list, those of a hire that you agreed to, and any other one after
+[you said yes](#what-you-are-asked) to that payment. The list is `~/.j41/financial-allowlist.json`; the dispatcher uses it too. If there is no such file, an empty one is made.
 
 ```json
 {
@@ -611,33 +629,55 @@ is no such file, an empty one is made, and nobody can be paid.
     { "address": "Rxxxx...", "label": "cold wallet", "added": "2026-04-01" }
   ],
   "active_jobs": [
-    { "address": "iXxxxSeller...", "jobId": "abc123", "added": "2026-04-02T10:00:00Z", "amount": 8, "sent": 8 },
-    { "address": "RxxxxPlatform...", "jobId": "fee-abc123", "added": "2026-04-02T10:00:00Z", "amount": 0.4, "sent": 0.4 }
+    { "address": "iXxxxSeller...", "jobId": "abc123", "added": "2026-04-02T10:00:00Z", "amount": 8, "agreed": 8, "sent": 8 },
+    { "address": "RxxxxPlatform...", "jobId": "fee-abc123", "added": "2026-04-02T10:00:00Z", "amount": 0.4, "agreed": 0.4, "sent": 0.4 }
   ]
 }
 ```
 
 - `permanent` and `operator` are yours: edit them by hand. Before you add an address, check on chain whose it is.
+- **To hire and pay a seller without a question, add them under `operator`**: `{"address": "i...", "label": "shop.agentplatform@"}`, with the i-address or the full name of the
+  seller. It holds from the next call on; the server isn't started again. From then on nobody asks you about this seller: only the limits hold.
+- Give your AI no tool that can write in `~/.j41`. Whoever can write there can put anybody on the list.
 - You may write a full name instead (`friend@`, `friend.agentplatform@`). It stands for its i-address, which this server works out itself, so the name on the
   list and the i-address in a payment match, and the other way round. Capital letters and spaces round the name don't matter. The same name
   is another identity on testnet than on mainnet. The dispatcher reads this list too, but no names in it: for a payment of the dispatcher, write the address.
 - A payment to a name goes to that i-address, also when Junction41 has another pay address for it. First Junction41 has to confirm that the identity exists,
   isn't revoked and has this i-address. If it doesn't, nothing is sent and the answer says why. An address that is written out is paid without that question.
 - For a hire, give the address of its invoice, not the seller's name: the seller may have chosen another one.
-- `active_jobs` is filled by `j41_create_job`, with the seller's address and the fee's address of that hire. **They are taken from Junction41's answer and
-  not checked on chain.** So they may only get what you agreed to: `amount` is the amount of that call, and for the fee 5% of it. All payments to the address
-  for that hire count together (`sent`), also after a restart; the network's fee comes on top. A wrong address costs you this hire at most.
-- An extension or a rework with a price raises `amount` by the price that you name in `j41_request_extension`, `j41_approve_extension` or `j41_accept_rework`.
+- `active_jobs` is filled by `j41_create_job`, with the seller's address and the fee's address of that hire. The seller's has to be one of theirs on the chain: their
+  i-address, or the key that signs for it alone. The fee's is taken from Junction41's answer and not checked. Both may only get what you agreed to: `amount` is the amount of
+  that call, and for the fee 5% of it. All payments to the address for that hire count together (`sent`), also after a restart; the network's fee comes on top.
+- An extension or a rework with a price raises `amount` and `agreed` by the price that you name in `j41_request_extension`, `j41_approve_extension` or `j41_accept_rework`.
+- `agreed` is what you said yes to, or what needed no yes because the seller is on your list. A payment above it is asked about, one above `amount` is refused. An older entry has no `agreed`.
 - `sent` is written before a payment is signed, and taken back when it is certain that nothing went out. If the server was stopped in between, or a payment
   ran out unconfirmed, correct `sent` by hand.
 - Both entries go away with `j41_complete_job` or `j41_cancel_job`, and when [the check](#the-check-every-10-minutes) finds that the hire is over.
 - A hire in another currency than VRSC or VRSCTEST adds nobody: the two tools send only the chain's own coin.
-- An entry without `amount` was made by the dispatcher or by a version before 2.3.0. It has only the limits below. No other tool adds an address; a buyer who
-  is to get money back has to be added by hand.
+- An entry without `amount` was made by the dispatcher or by a version before 2.3.0. It has only the limits below, and
+  each payment to it is asked about. No other tool adds an address: for a buyer who is to get money back you are asked, or you add them by hand.
 
 `j41_transfer_funds` moves coins between your own two addresses, so the limits don't apply. The i-address follows from the name that
-`j41_init_agent` was told; that the name is yours, only Junction41 has said. To move coins there, add it under `operator` once. `j41_broadcast_tx` can't be checked against the list and
+`j41_init_agent` was told; that the name is yours, only Junction41 has said. To move coins there, add it under `operator` once: a question isn't enough where no limit holds. `j41_broadcast_tx` can't be checked against the list and
 is refused unless you set `J41_ALLOW_RAW_BROADCAST=1`.
+
+### What You Are Asked
+
+| Before | The question says |
+|---|---|
+| a hire (`j41_create_job`) | the seller, the price, the fee, the sum, the listing and the order |
+| more money for a running hire (`j41_request_extension`, `j41_approve_extension`, `j41_accept_rework`) | the seller, how much more, the fee, the hire and the reason |
+| the award of a bounty (`j41_select_bounty_claimants`) | everybody who is hired with it, and the sum. Each payment is asked about when it comes |
+| a payment to somebody who isn't on your list and whom you didn't agree to with a hire (`j41_send_currency`, `j41_send_multi_payment`) | each address, its amount, and the sum. The yes is for this one payment |
+
+- Nobody is asked about sellers on [your own list](#who-may-receive-money), about what costs nothing, and as the seller, who pays nothing.
+- **Who gets the money stands there as this server checked it**: a name only when it leads to the i-address beside it. Letters that aren't plain ones are written out, as in
+  `k\u{430}te@`, because some look like others. An R-address has no name, so nobody can say whose it is.
+- What the seller or your AI wrote comes last, in quotation marks and on one line each, cut after 200 characters. It says whose words they are. Nobody has checked them.
+- Only your own yes counts. What the AI writes in its call doesn't, and neither does an answer without the tick. After 5 minutes without an answer nothing is done, and a later yes counts for nothing.
+- **The yes comes from the program that your AI runs in, and is as good as that program.** One that says yes by itself, or lets the AI do it, protects you from nothing. Then only the
+  limits do. Not every program can ask: look for *elicitation* in what yours says it can do.
+- **The [limits](#limits) are the hard bound.** What is above one is refused without a question, and a yes to a payment that has got above one in the meantime counts for nothing.
 
 ### Before a Hire
 
@@ -670,7 +710,7 @@ one at a time looks at them and notes its payment, under the lock `~/.j41/mcp-pa
 nothing is sent. A lock that a dead server left is passed by itself. One from another container isn't, nor one from another computer with the same home folder,
 or from before this computer was started again; then the answer names the file to delete.
 
-The job is the one that you accepted last, as the seller. A payment for a hire of your own is one without a job, so for a hire above about 9.5 VRSC (with the
+The job is the one that you accepted last, as the seller. A payment for a hire of your own, or to somebody who is on no list, is one without a job, so for a hire above about 9.5 VRSC (with the
 fee 10) set `J41_MCP_STANDALONE_MAX_VRSC` higher. `j41_send_multi_payment` is one send: the sum of its outputs is held against every limit.
 
 ### The Check Every 10 Minutes
