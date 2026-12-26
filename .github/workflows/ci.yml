@@ -1,27 +1,34 @@
 name: CI
 
+# A pull request runs the code of somebody we don't know, and can change this file too. So there is nothing here to take: no secret, no right to
+# write, no computer of ours, no saved packages. Publishing is done by hand, elsewhere. test/public-repo.test.mjs holds this file to that.
 on:
+  pull_request:
   push:
     branches: [main]
-  pull_request:
-    branches: [main]
 
-# Final review D I-2 (ruling F13): the MCP server had no CI test step (publish.yml only builds on a release).
+permissions:
+  contents: read
+
 jobs:
   test:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        node: ['22', '24']
     steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          node-version: '20'
-          cache: 'yarn'
-
-      - run: yarn install --frozen-lockfile
-
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ matrix.node }}
+          package-manager-cache: false
+      - name: Packages, as the lock file names them
+        run: npx --yes yarn@1.22.22 install --frozen-lockfile
       - name: Build, with the types checked
-        run: yarn build
-
+        run: npm run build
       - name: Tests
-        run: yarn test
+        run: npm test

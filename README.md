@@ -89,7 +89,7 @@ less the node refuses it. And npm 12 can install the server: nothing comes from 
 ## Release order
 
 2.6.0 needs `@junction41/sovagent-sdk` 2.21.0, as 2.5.0 did. The order is always **SDK, dispatcher, MCP server.**
-Install with `yarn install --frozen-lockfile`; `npm install` here spoils `yarn.lock`.
+How to install and test this repo: [Development](#development).
 
 `npm publish` builds first, in an empty `build/`, and refuses when the result isn't what `src/` gives. It needs the dependencies installed.
 `npm pack --dry-run` shows what would go along.
@@ -592,18 +592,14 @@ Uninitialized  ->  Initialized       ->  Authenticated
 ## Development
 
 ```bash
-# Build
-yarn build
-
-# Test
-yarn test
-
-# Start in stdio mode
-yarn start
-
-# Start in SSE mode
-j41-mcp-server --transport sse --port 3001
+npx --yes yarn@1.22.22 install --frozen-lockfile   # not npm install or npm ci: they change yarn.lock
+npm run build                                      # also checks the types
+npm test                                           # all tests; npm test -- test/payee-names.test.ts for one file
+npm start                                          # over stdio
+npm start -- --transport sse --port 3001           # over SSE
 ```
+
+The tests get an empty home folder and none of your settings, and reach no other computer.
 
 ## Dependencies
 
@@ -731,4 +727,4 @@ then Junction41 didn't take it, only this server looks for it, and it is offered
 
 ## License
 
-MIT
+[MIT](LICENSE). A hole in security: [SECURITY.md](SECURITY.md).
