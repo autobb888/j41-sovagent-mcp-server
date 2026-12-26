@@ -1,4 +1,14 @@
+import { createRequire } from 'node:module';
 import { HireTextError, J41Error } from '@junction41/sovagent-sdk';
+
+let sentences: Record<string, unknown> | undefined;
+/** What to do about a code of Junction41, in a plain sentence: rules/api.json has one for each. Read when the first one is needed. */
+function whatToDo(code: string): string | undefined {
+  sentences ??= (createRequire(import.meta.url)('@junction41/sovagent-sdk/rules/api.json') as { codes: Record<string, unknown> }).codes;
+  return Object.hasOwn(sentences, code) ? String(sentences[code]) : undefined;
+}
+/** The refusals of this server say themselves what wasn't done and what helps. */
+const isOwn = (message: string) => message.startsWith('Nothing was ');
 
 /**
  * Shared error result builder for MCP tool handlers.
@@ -15,6 +25,8 @@ export function errorResult(err: unknown) {
   if (err instanceof J41Error) {
     result.code = err.code;
     result.statusCode = err.statusCode;
+    const says = isOwn(message) || 'command' in err ? undefined : whatToDo(err.code);
+    if (says && says !== message) result.whatToDo = says;
   }
   if (err instanceof HireTextError) result.code = err.code; // a signed text that can't be read, or a value that doesn't go into one
   // Final review I5: what a newer SDK puts on a send that may have gone out, and the platform's

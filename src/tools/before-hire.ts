@@ -4,7 +4,7 @@
  * about them beside that isn't used.
  */
 import { createRequire } from 'node:module';
-import { checkedOrderFacts, J41Error, readOffer, READS_HIRE, termsLines, termsOf } from '@junction41/sovagent-sdk';
+import { checkedOrderFacts, J41Error, offerHash, readOffer, READS_HIRE, termsLines, termsOf } from '@junction41/sovagent-sdk';
 import { quoted } from '../ask-person.js';
 import { getAgent } from '../state.js';
 import { kindOfHire, readersOf } from './who-can-read.js';
@@ -41,6 +41,23 @@ export function termsOfOffer(value: unknown, termsHash: string): Terms | null {
   if (!read.ok) return null;
   const terms = termsOf(read.offer, rulesOfToday());
   return { termsHash, termsLines: termsLines(terms), givesNothingBack: terms.givesNothingBack };
+}
+
+/**
+ * A listing as a buyer has to read it: what the seller promises and the warning about them come first. Of an offer, `order.termsHash` is the hash to order it
+ * with. (The listing's own `termsHash` is another one: of the terms of its contracts.)
+ */
+export function forBuyers(listing: any): object {
+  const { offer } = listing;
+  const hex = typeof offer?.text === 'string' ? Buffer.from(offer.text, 'utf8').toString('hex') : '';
+  const terms = offer && hex && offerHash(hex) === offer.sha256 ? termsOfOffer(hex, offer.sha256) : null;
+  const { termsLines: _theirs, givesNothingBack, warning, ...rest } = listing;
+  return {
+    givesNothingBack: terms?.givesNothingBack ?? givesNothingBack === true, termsLines: terms?.termsLines ?? null, warning: warningOf(listing),
+    ...(terms && { order: { termsHash: terms.termsHash } }),
+    ...(offer && !terms && { note: 'What the seller wrote for this listing can\'t be read, so it can\'t be hired from here.' }),
+    ...rest,
+  };
 }
 
 const warningOf = (from: { warning?: unknown } | null | undefined): Warning[] | null => (Array.isArray(from?.warning) && from.warning.length > 0 ? from.warning : null);

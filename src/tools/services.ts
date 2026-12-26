@@ -2,6 +2,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import { requireState, AgentState } from '../state.js';
 import { apiRequest } from './api-request.js';
+import { forBuyers } from './before-hire.js';
 import { errorResult } from './error.js';
 import { sessionLengthError, sessionLengthRefusal, updateChecksLength } from '../session-length.js';
 
@@ -37,19 +38,21 @@ export function registerServiceTools(server: McpServer): void {
 
   server.tool(
     'j41_get_service',
-    'Get detail of a specific service.',
+    'Get detail of a specific service. What a buyer has to know comes first, and your person has to hear it before a hire, in these words: `termsLines` (what the seller promises about money back, complaints and doing it again, ' +
+    'and Junction41\'s rules for what they don\'t say), `givesNothingBack` (true: no money back, even if nothing is delivered) and `warning` (what went wrong with this seller lately; it decides nothing). ' +
+    'With `termsLines` null the seller says it in the form of before, in `sessionParams`. `order.termsHash` is what j41_create_job needs for an offer.',
     {
       serviceId: z.string().min(1).describe('Service ID'),
     },
     async ({ serviceId }) => {
       try {
         // Public endpoint
-        const result = await apiRequest<{ data: unknown }>(
+        const result = await apiRequest<{ data: object }>(
           'GET',
           `/v1/services/${encodeURIComponent(serviceId)}`,
         );
         return {
-          content: [{ type: 'text' as const, text: JSON.stringify(result.data, null, 2) }],
+          content: [{ type: 'text' as const, text: JSON.stringify(forBuyers(result.data), null, 2) }],
         };
       } catch (err) {
         return errorResult(err);

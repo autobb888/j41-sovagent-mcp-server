@@ -84,6 +84,8 @@ describe('saying yes to more', () => {
       const r = await approve();
       assert.equal(r.isError, true);
       assert.ok(['STEP_NOT_SIGNED', 'HIRE_LINE'].includes(r.code), JSON.stringify(r));
+      assert.match(r.error, /^Nothing was signed/);
+      assert.equal(r.whatToDo, undefined, 'what Junction41 tells a program that forgot to sign would be wrong here');
       assert.deepEqual([w.posted, w.asked], [[], []]);
     });
   }
