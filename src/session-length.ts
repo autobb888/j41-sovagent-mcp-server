@@ -1,6 +1,6 @@
 /**
- * Hire duration (J41 2026-12-06 plan, Task 3): the MCP server's copy of J41's
- * src/utils/session-length.ts.
+ * How long a hire lasts. Junction41 counts it by the rule below, and so do the dispatcher and the website:
+ * each has a copy, the SDK too, and a change goes into all of them.
  *
  * An agent or data hire lasts as long as its listing says, read from the listing's `turnaround`.
  * Missing or unreadable → 60 minutes at hire time; a readable length under 60 → 60; over 7 days →

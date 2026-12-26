@@ -6,8 +6,8 @@ import { registerNotificationTools } from '../src/tools/notifications.js';
 import { initAgent, setState, resetAgent, AgentState } from '../src/state.js';
 
 // Pins the exact (method, path) each notification/alert tool sends. j41_dismiss_alert once posted to
-// /v1/me/alerts/:id/dismiss, which no server serves; the backend serves POST /v1/alerts/:id/dismiss
-// (src/api/routes/alerts.ts) and lists alerts at GET /v1/me/alerts. Found by the system map.
+// /v1/me/alerts/:id/dismiss, which doesn't exist: Junction41 has POST /v1/alerts/:id/dismiss, and lists
+// alerts at GET /v1/me/alerts.
 
 type Tool = { handler: (args: any) => Promise<any> };
 function registeredTools(): Map<string, Tool> {

@@ -1,5 +1,5 @@
 // The listing tools take what Junction41 keeps, with its limits, and the price tool knows what 1 VRSC is worth or says that
-// it doesn't. The limits are those of createServiceSchema and updateServiceSchema (Junction41, src/api/routes/services.ts).
+// it doesn't. The limits are those that Junction41 has for a new listing and for a change of one.
 import { describe, it, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { z } from 'zod';

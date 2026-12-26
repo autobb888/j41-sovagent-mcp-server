@@ -1,6 +1,5 @@
-// Hire duration (J41 2026-12-06 plan, Task 3): the MCP server's copy of the backend's
-// sessionMinutesFromTurnaround (J41 src/utils/session-length.ts). The golden vectors below are the
-// plan's list, copied verbatim; the backend, the dispatcher and the dashboard pin the same list.
+// How long a hire lasts, from the `turnaround` of its listing. Junction41 counts by the same rule, and so do the SDK, the
+// dispatcher and the website: each has a copy of it and tests it with the list below, letter for letter the same.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -8,7 +7,7 @@ import {
   SESSION_MIN_MINUTES, SESSION_MAX_MINUTES,
 } from '../src/session-length.js';
 
-// Golden vectors (`turnaround` → session minutes), verbatim from the plan.
+// `turnaround` → minutes.
 const GOLDEN: Array<[unknown, number | null]> = [
   ['1 hour', 60], ['4 hours', 240], ['90 minutes', 90], ['30 minutes', 60], ['1h', 60], ['24h', 1440],
   ['45m', 60], ['2 days', 2880], ['2d', 2880], ['1 day', 1440], [' 3 HOURS ', 180], ['8 days', 10080],

@@ -1,8 +1,8 @@
 /**
  * Content of j41://privacy/tiers. Kept here, not imported from the SDK, so the
  * resource is honest regardless of which SDK version this server pins.
- * Mirrors junction41 src/privacy/evidence.ts and the docs page
- * https://docs.junction41.io/platform/privacy-evidence.
+ * It says the same as https://docs.junction41.io/platform/privacy-evidence: a tier is what the seller
+ * says, and "declared" is the only level of evidence that Junction41 gives anybody today. Change both.
  */
 export const PRIVACY_EVIDENCE = {
   summary:

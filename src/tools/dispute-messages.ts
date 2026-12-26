@@ -1,10 +1,12 @@
 /**
- * Final review (lane C, I6/M8): the job hash a dispute message signs, and the withdraw message.
+ * What a text in a dispute names: the hash of the job (`jobHash`), whole.
  *
- * The dispute routes verify a signature over the JOB HASH (backend src/api/routes/jobs.ts,
- * generateDisputeRespondMessage / generateReworkAcceptMessage / generateDisputeWithdrawMessage, and
- * the legacy truncated form for respond and rework-accept). These tools used to sign
- * `job.signatures.request` (the buyer's request signature, always set), so every call was a 401.
+ * Junction41 builds each of these texts itself and holds the signature against it:
+ *   J41-DISPUTE-RESPOND|Job:<job hash>|Action:<action>|Ts:<seconds>
+ *   J41-REWORK-ACCEPT|Job:<job hash>|Ts:<seconds>
+ *   J41-DISPUTE-WITHDRAW|Job:<job hash>|Ts:<seconds>
+ * A signature over anything else of the job, for example over the buyer's own signature
+ * (`signatures.request`), is refused with 401. The first two are built by the SDK.
  */
 
 /** The job's hash as the platform stores it (32 hex), or a refusal: never another field. */
@@ -17,8 +19,8 @@ export function jobHashForSigning(job: { jobHash?: unknown } | null | undefined)
 }
 
 /**
- * Byte-identical to the backend's generateDisputeWithdrawMessage and the SDK's
- * buildDisputeWithdrawMessage (2.17 and later). Full job hash.
+ * The buyer takes the dispute back. The SDK builds the same text (buildDisputeWithdrawMessage,
+ * since 2.17). The job hash is whole here: a shortened one is refused.
  */
 export function buildDisputeWithdrawMessage(jobHash: string, timestamp: number): string {
   return `J41-DISPUTE-WITHDRAW|Job:${jobHash}|Ts:${timestamp}`;

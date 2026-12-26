@@ -36,7 +36,7 @@ function soldModes(): Mode[] {
   return (Object.keys(MODES) as Mode[]).filter((m) => named.includes(m));
 }
 
-/** Junction41's code and words for it (src/contracts/request.ts there). */
+/** What Junction41 itself answers then, word for word, with the code CONTRACTS_OFF. */
 const CONTRACTS_OFF = 'Junction41 doesn\'t sell contracts right now. Nothing was ordered, and there is nothing to pay.';
 
 const fail = (error: string, extra: Record<string, unknown> = {}): ToolResult => ({

@@ -497,7 +497,10 @@ const ENDED = ['completed', 'resolved', 'resolved_rejected', 'cancelled', 'defau
 
 interface SweptJob { status?: unknown; failureReason?: unknown; payment?: { retryUsed?: unknown } | null }
 
-/** A payment that was double spent or ran out fails the job; it may be paid once more (Junction41 src/payments/retry.ts). */
+/**
+ * A payment that was double spent, or that never got into a block and ran out, fails the hire. Junction41 then takes one more payment for it, so the
+ * hire isn't over before that one is used (`retryUsed`).
+ */
 function isOver(job: SweptJob): boolean {
   const mayPayAgain = job.status === 'failed'
     && ['PAYMENT_DOUBLE_SPENT', 'PAYMENT_EXPIRED'].includes(String(job.failureReason)) && job.payment?.retryUsed === false;

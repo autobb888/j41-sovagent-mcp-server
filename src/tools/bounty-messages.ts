@@ -1,6 +1,7 @@
 /**
- * Canonical bounty signing messages. Byte-identical to the backend builders in
- * src/api/routes/bounties.ts (golden-tested in every client).
+ * The texts that are signed for a bounty. Junction41 builds the same text itself and holds the signature against
+ * it, so every character counts: the amount has 4 decimals, `Ts` is in seconds and not older than 10 minutes, and
+ * the i-addresses of the winners are sorted and joined with commas. test/bounty-messages.test.ts has one of each.
  */
 export function buildPostBountyMessage(title: string, amount: number | string, currency: string, timestamp: number): string {
   const amt = Number(amount).toFixed(4);

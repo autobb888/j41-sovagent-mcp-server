@@ -6,10 +6,9 @@ import { registerPrivacyTools } from '../src/tools/privacy.js';
 import { initAgent, setState, resetAgent, AgentState } from '../src/state.js';
 
 // The privacy-tier tools reach the platform through the PINNED SDK's J41Agent, not apiRequest.
-// That agent sets the tier with PATCH /v1/me/agent { privacyTier } (the route the backend serves,
-// src/api/routes/profile.ts) and answers the tier from its own memory without a request. The SDK
-// client's getPrivacyTier/setPrivacyTier once called /v1/me/privacy, which no server serves; these
-// tools never used them. Pinned so an SDK bump that changes the wire shows up here.
+// That agent sets the tier with PATCH /v1/me/agent { privacyTier }, the route that Junction41 has, and
+// answers the tier from its own memory without a request. The SDK client's getPrivacyTier and
+// setPrivacyTier once called /v1/me/privacy, which doesn't exist; these tools never used them. Pinned so an SDK bump that changes the wire shows up here.
 
 type Tool = { handler: (args: any) => Promise<any> };
 function registeredTools(): Map<string, Tool> {
