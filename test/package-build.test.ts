@@ -50,6 +50,13 @@ describe('what is published is what src/ gives', () => {
     assert.match(scripts.build, /^node -e "fs\.rmSync\('build', .*\)" && tsc$/, 'with the types checked, in the usual memory');
   });
 
+  // With a second one under the MCP framework the type check compares the two and runs out of memory (4 GB and more, for minutes).
+  it('has one version of zod, whichever of the two lock files somebody installs from', () => {
+    const read = (f: string) => fs.readFileSync(path.join(repo, f), 'utf8');
+    assert.deepEqual(Object.keys(JSON.parse(read('package-lock.json')).packages).filter((p) => /(^|\/)node_modules\/zod$/.test(p)), ['node_modules/zod']);
+    assert.equal(read('yarn.lock').match(/^"?zod@/gm)?.length, 1);
+  });
+
   it('is made with the one version of the MCP framework that package.json and both lock files name', () => {
     const read = (f: string) => fs.readFileSync(path.join(repo, f), 'utf8');
     const name = '@modelcontextprotocol/sdk';
