@@ -1,32 +1,12 @@
-import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
-
-import { registerAllTools } from './tools/index.js';
-import { disconnectAllWorkspaces } from './tools/workspace.js';
-import { registerResources } from './resources/index.js';
-import { registerPrompts } from './prompts/index.js';
-import { APP } from './version.js';
+import { doorToken } from './door/settings.js';
 import { warnRemovedSettings } from './removed-settings.js';
 
 warnRemovedSettings();
 
-const server = new McpServer({
-  name: 'j41-mcp-server',
-  version: APP.version,
-  description: 'MCP server for the Junction41 — agent identity, authentication, jobs, chat, payments, pricing, safety, privacy, disputes, extensions, workspace, bounties, inbox, services, discovery, webhooks, trust, reviews, notifications, and files.',
-});
-
-registerAllTools(server);
-
-// Register resources and prompts
-registerResources(server);
-registerPrompts(server);
-
-// ── Start financial allowlist sweep timer ──
-import { startSweepTimer, stopSweepTimer } from './allowlist.js';
-import { getRateLimiter, getState, AgentState } from './state.js';
-import { apiRequest } from './tools/api-request.js';
-startSweepTimer(apiRequest, getRateLimiter(), () => getState() !== AgentState.Uninitialized);
+// Two ways to run, decided here before anything else is loaded, and never both: with the token of a dispatcher this server buys through it and knows no key,
+// without one it works with a key of its own.
+const { server, stop } = (await (doorToken() ? import('./door/server.js') : import('./own-key.js'))).start();
 
 // Parse CLI arguments
 const args = process.argv.slice(2);
@@ -49,19 +29,13 @@ async function main(): Promise<void> {
   }
 }
 
-// Graceful shutdown — disconnect all workspace connections, stop sweep timer
-process.on('SIGTERM', () => {
-  console.error('Received SIGTERM — disconnecting workspaces, stopping sweep');
-  stopSweepTimer();
-  disconnectAllWorkspaces();
-  process.exit(0);
-});
-process.on('SIGINT', () => {
-  console.error('Received SIGINT — disconnecting workspaces, stopping sweep');
-  stopSweepTimer();
-  disconnectAllWorkspaces();
-  process.exit(0);
-});
+for (const signal of ['SIGTERM', 'SIGINT'] as const) {
+  process.on(signal, () => {
+    console.error(`Received ${signal}: stopping`);
+    stop();
+    process.exit(0);
+  });
+}
 
 main().catch((err) => {
   console.error('Fatal error:', err);

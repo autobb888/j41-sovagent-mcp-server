@@ -1,0 +1,179 @@
+// What the real door never answers, or not on demand: a dispatcher that is too old, too new or away, answers that break off, and a file that isn't what it
+// should be. So this one is made up. How the tools and the real door get on: test/door.test.ts.
+import { describe, it, beforeEach, afterEach } from 'node:test';
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import fs from 'node:fs';
+import http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
+import { DOOR } from '../src/door/call.js';
+import { programAt, type DoorProgram } from './helpers/door.js';
+
+const ID = `pur_${'a'.repeat(32)}`;
+const sha = (text: string | Buffer) => createHash('sha256').update(text).digest('hex');
+type Reply = { status?: number; body?: unknown; raw?: string | Buffer; breaks?: boolean; headers?: Record<string, string> };
+let door: http.Server, says: Record<string, Reply | ((body: any) => Reply)>, seen: { at: string; body: any; auth?: string }[], p: DoorProgram, dir: string;
+const ABOUT = { door: 1, version: '2.43.0', sellersWords: { purchase: ['sellerName', 'warning[].sellerSays', 'files[].name'], messages: ['text'], files: ['*'], rows: ['*'], catalog: ['*'] } };
+
+beforeEach(async () => {
+  seen = []; says = { 'GET /v1/harness/about': { body: { data: ABOUT } } };
+  door = http.createServer((req, res) => {
+    let raw = '';
+    req.on('data', (c) => { raw += c; });
+    req.on('end', () => {
+      const at = `${req.method} ${req.url}`, is = says[at], body = raw ? JSON.parse(raw) : undefined;
+      seen.push({ at, body, auth: req.headers.authorization });
+      const { status = 200, body: out, raw: bytes, breaks, headers = {} } = typeof is === 'function' ? is(body) : is ?? { status: 404, body: { error: 'Not found' } };
+      if (breaks) { req.socket.destroy(); return; }
+      res.writeHead(status, { 'content-type': 'application/json', ...headers });
+      res.end(bytes ?? JSON.stringify(out));
+    });
+  });
+  await new Promise<void>((go) => door.listen(0, '127.0.0.1', go));
+  dir = process.env.J41_SAVE_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'j41-bought-'));
+  p = await programAt((door.address() as any).port, `a-token-${Math.random()}`);
+});
+afterEach(async () => {
+  await p.close(); door.closeAllConnections(); await new Promise((go) => door.close(go));
+  fs.rmSync(dir, { recursive: true, force: true }); delete process.env.J41_SAVE_DIR;
+});
+const wish = { idempotencyKey: 'k', kind: 'agent', seller: 'iA', listingId: 'l', text: 'Do it', maxTotal: '2' };
+const calls = () => seen.map((s) => s.at);
+
+describe('which dispatcher it is', () => {
+  it('one that has no door yet: that sentence, and nothing else is tried', async () => {
+    for (const old of [{ status: 404, body: { error: 'Not found' } }, { status: 404, body: { error: 'x', code: 'not_found' } }, { body: { data: { version: '2.42.0' } } }] as Reply[]) {
+      seen = []; says = { 'GET /v1/harness/about': old, 'POST /v1/harness/purchases': { body: { data: {} } } };
+      const r = await p.call('gateway_purchase', wish);
+      assert.deepEqual([r.isError, r.error, r.code, calls()], [true, 'Your dispatcher needs version 2.43', 'dispatcher_too_old', ['GET /v1/harness/about']]);
+    }
+    says = { 'GET /v1/harness/about': { body: { data: ABOUT } }, 'GET /v1/harness/purchases': { body: { data: [], next: null } } };
+    assert.equal((await p.call('gateway_purchases')).isError, false, 'after an update it works without a new start');
+  });
+  it('one whose door has changed since: nothing is tried either', async () => {
+    says['GET /v1/harness/about'] = { body: { data: { ...ABOUT, door: 2 } } };
+    const r = await p.call('gateway_purchase', wish);
+    assert.deepEqual([r.code, calls()], ['server_too_old', ['GET /v1/harness/about']]);
+  });
+  it('it is asked once, and each call has the token', async () => {
+    says['GET /v1/harness/purchases'] = { body: { data: [], next: null } };
+    await Promise.all([p.call('gateway_purchases'), p.call('gateway_purchases')]);
+    await p.call('gateway_purchases');
+    assert.equal(calls().filter((c) => c === 'GET /v1/harness/about').length, 1);
+    assert.ok(seen.every((s) => /^Bearer a-token-/.test(s.auth!)));
+  });
+  it('one that doesn\'t run, or an address that isn\'t this computer', async () => {
+    const url = process.env.J41_GATEWAY_URL!;
+    await new Promise((go) => { door.closeAllConnections(); door.close(go); });
+    const away = await p.call('gateway_purchase', wish);
+    assert.deepEqual([away.code, away.error], ['dispatcher_away', `Your dispatcher doesn't answer at ${url}. It has to run: j41-dispatcher start`]);
+    await new Promise<void>((go) => door.listen(0, '127.0.0.1', go));
+    for (const bad of ['http://localhost:9843', 'https://127.0.0.1:9843', 'http://10.0.0.1:9843', 'nothing']) {
+      process.env.J41_GATEWAY_URL = bad;
+      assert.equal((await p.call('gateway_purchases')).code, 'gateway_url_refused', bad);
+    }
+    assert.deepEqual(seen, []);
+  });
+});
+
+describe('what it answers', () => {
+  it('a refusal in its words, with its code, its cause and how long to wait', async () => {
+    says['POST /v1/harness/purchases'] = { status: 429, body: { error: 'At most 60 new purchases', code: 'too_many_new', retryAfter: 30, path: '/home/me' } };
+    assert.deepEqual(await p.call('gateway_purchase', wish), { isError: true, error: 'At most 60 new purchases', code: 'too_many_new', retryAfter: 30 });
+    says['POST /v1/harness/purchases'] = { status: 409, body: { code: 'wrong_state', cause: 'X' } };
+    assert.deepEqual(await p.call('gateway_purchase', wish), { isError: true, error: DOOR.callCodes.wrong_state.what, code: 'wrong_state', cause: 'X' });
+  });
+  it('a word that is newer than this server goes on as it came', async () => {
+    says[`GET /v1/harness/purchases/${ID}`] = { body: { data: { id: ID, state: 'dreaming', reason: 'toString', sellerName: 'Marta' } } };
+    assert.deepEqual(await p.call('gateway_purchases', { id: ID }), { isError: false, id: ID, state: 'dreaming', reason: 'toString', sellerName: 'Marta', othersWords: ['sellerName'] });
+  });
+  it('an answer that got lost, or that can\'t be read: for a purchase the same key again, for a step a look first', async () => {
+    for (const lost of [{ breaks: true }, { status: 502, raw: '<html>' }, { status: 500, body: { error: 'Internal error', code: 'internal' } }, { raw: '{"data":' }] as Reply[]) {
+      says['POST /v1/harness/purchases'] = lost; says[`POST /v1/harness/purchases/${ID}/accept`] = lost;
+      seen = [];
+      const bought = await p.call('gateway_purchase', wish), accepted = await p.call('gateway_purchase_accept', { id: ID });
+      assert.match(bought.error, /Send the same call again with the same idempotencyKey \("k"\)/, JSON.stringify(lost));
+      assert.match(accepted.error, /Look at it with gateway_purchases before you do it again/);
+      assert.deepEqual(calls().filter((c) => c.startsWith('POST')), ['POST /v1/harness/purchases', `POST /v1/harness/purchases/${ID}/accept`], 'nothing is sent twice');
+    }
+  });
+  it('an address that it sends on to isn\'t followed: the token would go along', async () => {
+    says['GET /v1/harness/purchases'] = { status: 302, body: {}, headers: { location: '/v1/harness/elsewhere' } };
+    assert.equal((await p.call('gateway_purchases')).isError, true);
+    assert.ok(!calls().includes('GET /v1/harness/elsewhere'));
+  });
+  it('the search and the list pass on what is asked, and the page after', async () => {
+    says['GET /v1/harness/catalog?q=a+b&kind=data&cursor=c1'] = { body: { data: [{ name: 'Houses' }], next: 'c2' } };
+    const r = await p.call('gateway_catalog', { q: 'a b', kind: 'data', cursor: 'c1' });
+    assert.deepEqual([r.entries, r.next, r.othersWords], [[{ name: 'Houses' }], 'c2', ['all of it']]);
+  });
+  it('a rating of what is completed already is only a review, and one that is taken comes with the purchase', async () => {
+    says[`GET /v1/harness/purchases/${ID}`] = { body: { data: { id: ID, state: 'completed' } } };
+    says[`POST /v1/harness/purchases/${ID}/review`] = (body) => ({ body: { data: { id: ID, state: 'completed', next: [], rated: body } } });
+    const r = await p.call('gateway_purchase_accept', { id: ID, rating: 4, review: 'Fine' });
+    assert.deepEqual([r.isError, r.rated], [false, { rating: 4, text: 'Fine' }]);
+    assert.ok(!calls().some((c) => c.endsWith('/accept')));
+  });
+  it('a number of a purchase can\'t lead to another address', async () => {
+    await p.call('gateway_purchase_cancel', { id: '../../owner/x' });
+    assert.deepEqual(calls().slice(1), ['POST /v1/harness/purchases/..%2F..%2Fowner%2Fx/cancel']);
+  });
+});
+
+describe('files', () => {
+  const file = (over: object = {}, content: string | Buffer = 'hello') => {
+    const f = { no: 1, name: 'a.txt', safeName: 'a.txt', size: Buffer.byteLength(content), sha256: sha(content), ...over };
+    says[`GET /v1/harness/purchases/${ID}/files`] = { body: { data: [f] } };
+    says[`GET /v1/harness/purchases/${ID}/files/1`] = { raw: content, headers: { 'content-type': 'application/octet-stream' } };
+  };
+  const save = () => p.call('gateway_purchase_files', { id: ID, what: 'save' });
+  const read = () => p.call('gateway_purchase_files', { id: ID, what: 'read', no: 1 });
+
+  it('a name that would lead out of the folder isn\'t used', async () => {
+    for (const safeName of ['../out.txt', '/etc/out', '..', 'a/b', 'a\\b', 'a\u0000b', '', 7]) {
+      file({ safeName });
+      assert.deepEqual((await save()).saved.map((s: any) => s.file), [path.join(dir, ID, 'file-1')], String(safeName));
+    }
+    assert.deepEqual(fs.readdirSync(dir), [ID]);
+    assert.deepEqual(fs.readdirSync(path.join(dir, ID)), ['file-1']);
+  });
+  it('a link that lies in the folder isn\'t followed', async () => {
+    const other = path.join(dir, 'other.txt');
+    fs.writeFileSync(other, 'hello'); fs.mkdirSync(path.join(dir, ID)); fs.symlinkSync(other, path.join(dir, ID, 'a.txt'));
+    file();
+    assert.deepEqual([(await save()).saved[0].file, fs.readFileSync(other, 'utf8')], [path.join(dir, ID, '2-a.txt'), 'hello']);
+  });
+  it('what somebody changed isn\'t written over, also where it is as long as before', async () => {
+    file();
+    const first = (await save()).saved[0].file;
+    assert.equal((await save()).saved[0].file, first);
+    fs.writeFileSync(first, 'hallo');
+    assert.deepEqual([(await save()).saved[0].file, fs.readFileSync(first, 'utf8')], [path.join(dir, ID, '2-a.txt'), 'hallo']);
+  });
+  it('what doesn\'t come whole isn\'t kept, and isn\'t read out', async () => {
+    file({ sha256: sha('something else') });
+    assert.deepEqual([(await save()).code, (await read()).code, fs.readdirSync(path.join(dir, ID))], ['file_not_whole', 'file_not_whole', []]);
+  });
+  it('only a short text is read out', async () => {
+    file({ size: 50_001 });
+    assert.deepEqual([(await read()).code, calls().includes(`GET /v1/harness/purchases/${ID}/files/1`)], ['not_a_short_text', false]);
+    for (const bytes of [Buffer.from([0xff, 0xfe, 0x41]), Buffer.from('a\0b')]) { file({}, bytes); assert.equal((await read()).code, 'not_a_short_text'); }
+    file();
+    assert.equal((await read()).text, 'hello');
+  });
+  it('a purchase that isn\'t one makes no folder, and a folder has to be a whole path', async () => {
+    says['GET /v1/harness/purchases/..%2Fx/files'] = { body: { data: [{ no: 1, name: 'a', safeName: 'a', size: 1, sha256: 'x' }] } };
+    assert.equal((await p.call('gateway_purchase_files', { id: '../x', what: 'save' })).code, 'bad_request');
+    file(); process.env.J41_SAVE_DIR = 'here';
+    assert.equal((await save()).code, 'save_dir_refused');
+    assert.deepEqual([fs.readdirSync(dir), fs.existsSync('here')], [[], false]);
+  });
+  it('without a setting it is j41-purchases in the home folder', async () => {
+    file(); delete process.env.J41_SAVE_DIR;
+    const { saved } = await save();
+    assert.equal(saved[0].file, path.join(os.homedir(), 'j41-purchases', ID, 'a.txt'));
+    assert.deepEqual([fs.statSync(path.dirname(saved[0].file)).mode & 0o777, fs.statSync(saved[0].file).mode & 0o777], [0o700, 0o600]);
+    fs.rmSync(path.join(os.homedir(), 'j41-purchases'), { recursive: true });
+  });
+});

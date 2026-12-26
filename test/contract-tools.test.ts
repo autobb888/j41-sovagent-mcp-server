@@ -3,18 +3,18 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { z } from 'zod';
-import { registerGatewayTools } from '../src/tools/gateway.js';
+import { registerContractTools, soldModes } from '../src/door/contracts.js';
 
 type Tool = { description: string; schema: Record<string, z.ZodTypeAny>; handler: (args: any) => Promise<any> };
 function registeredTools(): Map<string, Tool> {
   const tools = new Map<string, Tool>();
   const server = { tool: (name: string, description: string, schema: Record<string, z.ZodTypeAny>, handler: Tool['handler']) => { tools.set(name, { description, schema, handler }); } };
-  registerGatewayTools(server as any);
+  registerContractTools(server as any, soldModes());
   return tools;
 }
 const payload = (out: any) => JSON.parse(out.content[0].text);
 
-describe('gateway tools (mock gateway on loopback)', () => {
+describe('the tools for contracts (made-up dispatcher on loopback)', () => {
   let srv: http.Server;
   let seen: Array<{ method: string; url: string; auth: string | undefined; body: any }> = [];
   let reply: { status: number; body: unknown } = { status: 200, body: { data: {} } };
@@ -59,14 +59,11 @@ describe('gateway tools (mock gateway on loopback)', () => {
   const queryArgs = { contractId: 'c/1', where: RED, q: 'apple', offset: 100 };
   // [tool, args, method, path, the body sent (POST; default: the args)]
   const cases: Array<[string, any, string, string, any?]> = [
-    ['gateway_catalog', {}, 'GET', '/v1/harness/catalog'],
-    ['gateway_catalog', { q: 'llama', kind: 'model' }, 'GET', '/v1/harness/catalog?q=llama&kind=model'],
     ['gateway_request', reqArgs, 'POST', '/v1/harness/requests'],
     ['gateway_request', dataReqArgs, 'POST', '/v1/harness/requests'],
     ['gateway_request_status', { requestId: 'req_1' }, 'GET', '/v1/harness/requests/req_1'],
     ['gateway_contracts', {}, 'GET', '/v1/harness/contracts'],
     ['gateway_contracts', { id: 'c/1' }, 'GET', '/v1/harness/contracts/c%2F1'],
-    ['gateway_jobs', { id: 'j1' }, 'GET', '/v1/harness/jobs/j1'],
     ['gateway_data_query', queryArgs, 'POST', '/v1/harness/contracts/c%2F1/query', { where: RED, q: 'apple', offset: 100 }],
     ['gateway_data_query', { contractId: 'c-2' }, 'POST', '/v1/harness/contracts/c-2/query', {}],
   ];
@@ -93,33 +90,12 @@ describe('gateway tools (mock gateway on loopback)', () => {
     assert.equal(z.object(tools.get('gateway_request')!.schema).safeParse({ ...dataReqArgs, datasetId: 'Not An Id' }).success, false);
   });
 
-  // Junction41 and the dispatcher keep the same rule: nothing named, no contract (22 December).
-  it('with no mode named, no contract is sold: gateway_request says CONTRACTS_OFF and asks nobody', async () => {
-    const { mode: _mode, term: _term, ...bare } = reqArgs;
-    for (const value of [undefined, '', 'nonsense', 'PASS, metered']) {
+  // Junction41 and the dispatcher keep the same rule: nothing named, no contract. Then these tools aren't there: test/door-start.test.ts.
+  it('only what is named is sold, and nothing where nothing is', () => {
+    for (const [value, sold] of [[undefined, []], ['', []], ['nonsense', []], ['PASS, metered', []], [' pass ,nonsense', ['pass']], ['per_request,pass', ['pass', 'per_request']]] as const) {
       if (value === undefined) delete process.env.J41_CONTRACT_MODES; else process.env.J41_CONTRACT_MODES = value;
-      const tools = registeredTools();
-      const { description, schema, handler } = tools.get('gateway_request')!;
-      assert.match(description, /^Junction41 doesn't sell contracts right now/, String(value));
-      assert.match(tools.get('gateway_catalog')!.description, /doesn't sell contracts right now/);
-      const said = Object.values(schema).map((f) => f.description).join(' ');
-      assert.doesNotMatch(said, /\bpass\b|metered|per_request|deposit/i, 'no mode is offered');
-      for (const args of [bare, reqArgs, { ...reqArgs, mode: 'pass' }]) {
-        assert.equal(z.object(schema).safeParse(args).success, true, 'refused in words, not as a malformed request');
-        const out = await handler(args);
-        assert.equal(out.isError, true);
-        assert.deepEqual(payload(out), { error: 'Junction41 doesn\'t sell contracts right now. Nothing was ordered, and there is nothing to pay.', code: 'CONTRACTS_OFF' });
-      }
+      assert.deepEqual(soldModes(), sold, String(value));
     }
-    assert.deepEqual(fetched, [], 'nothing was sent');
-  });
-
-  it('with no mode named, a contract that is running can still be read and queried', async () => {
-    delete process.env.J41_CONTRACT_MODES;
-    const tools = registeredTools();
-    assert.notEqual((await tools.get('gateway_contracts')!.handler({ id: 'c-2' })).isError, true);
-    assert.notEqual((await tools.get('gateway_data_query')!.handler({ contractId: 'c-2' })).isError, true);
-    assert.deepEqual(seen.map((s) => s.url), ['/v1/harness/contracts/c-2', '/v1/harness/contracts/c-2/query']);
   });
 
   it('the gateway\'s own CONTRACTS_OFF comes through with its code', async () => {
@@ -285,7 +261,7 @@ describe('gateway tools (mock gateway on loopback)', () => {
 
   it('refuses without a harness token, and makes no call', async () => {
     delete process.env.J41_HARNESS_TOKEN;
-    const out = await registeredTools().get('gateway_catalog')!.handler({});
+    const out = await registeredTools().get('gateway_contracts')!.handler({});
     assert.equal(out.isError, true);
     assert.equal(payload(out).code, 'no_harness_token');
     assert.equal(seen.length, 0);
@@ -304,7 +280,7 @@ describe('gateway tools (mock gateway on loopback)', () => {
 
   it('localhost is refused (it can resolve to ::1, where another local user can listen), and makes no call', async () => {
     process.env.J41_GATEWAY_URL = `http://localhost:${(srv.address() as AddressInfo).port}`;
-    const out = await registeredTools().get('gateway_catalog')!.handler({});
+    const out = await registeredTools().get('gateway_contracts')!.handler({});
     assert.equal(out.isError, true);
     assert.equal(payload(out).code, 'gateway_url_refused');
     assert.match(payload(out).error, /only http:\/\/127\.0\.0\.1/);
@@ -313,7 +289,7 @@ describe('gateway tools (mock gateway on loopback)', () => {
 
   it('http://127.0.0.1 is accepted as a base URL', async () => {
     process.env.J41_GATEWAY_URL = `http://127.0.0.1:${(srv.address() as AddressInfo).port}`;
-    const out = await registeredTools().get('gateway_catalog')!.handler({});
+    const out = await registeredTools().get('gateway_contracts')!.handler({});
     assert.notEqual(payload(out).code, 'gateway_url_refused');
   });
 

@@ -3,7 +3,8 @@
 import { describe, it, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-import { OTHERS, othersWords } from '../src/tools/others-words.js';
+import { othersWords } from '../src/others-words.js';
+import { OTHERS } from '../src/tools/others-words.js';
 import { ALICE, JOB, program, type World } from './helpers/program.js';
 
 const api = createRequire(import.meta.url)('@junction41/sovagent-sdk/rules/api.json') as { shapes: any; routes: any[] };
@@ -82,6 +83,6 @@ describe('words of others are marked', () => {
 
   it('a field is found by its name, and by what stands above it only where that is asked for', () => {
     const answer = { offer: { text: 'theirs' }, warning: [{ text: 'ours', sellerSays: 'theirs' }], tags: ['a'], name: '' };
-    assert.deepEqual(othersWords(answer, 'name offer.text sellerSays tags'), ['offer.text', 'warning[].sellerSays', 'tags[]']);
+    assert.deepEqual(othersWords(answer, ['name', 'offer.text', 'sellerSays', 'tags']), ['offer.text', 'warning[].sellerSays', 'tags[]']);
   });
 });

@@ -1,0 +1,143 @@
+// The tools of the local door against the real one: the dispatcher's own program, with a seller, a wallet and a Verus node that are made up.
+import { it } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
+import { DOOR } from '../src/door/call.js';
+import { dataScene, doorScene, noDoor, programAt, type DoorProgram } from './helpers/door.js';
+
+const skip = noDoor;
+async function open(t: any, o: object = {}): Promise<{ x: any; p: DoorProgram }> {
+  const x = await doorScene().createDoorScene(t, o);
+  await x.open();
+  const p = await programAt(x.at.port, x.token);
+  t.after(() => p.close());
+  return { x, p };
+}
+const tempFolder = (t: any) => { const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'j41-bought-')); t.after(() => { fs.rmSync(dir, { recursive: true, force: true }); delete process.env.J41_SAVE_DIR; }); process.env.J41_SAVE_DIR = dir; return dir; };
+
+it('a hire from its price to the files, accepted and rated', { skip }, async (t) => {
+  const { x, p } = await open(t);
+  const { idempotencyKey, ...wish } = x.wish('a');
+  const price = await p.call('gateway_price', wish);
+  assert.deepEqual([price.isError, price.total, price.needsYes, price.stateMeans], [false, '1.05000000', false, DOOR.states.placed.what], JSON.stringify(price));
+  assert.deepEqual(price.readers, ['No server of Junction41 can read this hire']);
+  assert.ok(price.othersWords.includes('listingName'), JSON.stringify(price.othersWords));
+  assert.equal(x.j41.jobs.size, 0, 'a price buys nothing');
+
+  const made = await p.call('gateway_purchase', { idempotencyKey, ...wish });
+  assert.deepEqual([made.isError, made.state, made.stateMeans], [false, 'placed', DOOR.states.placed.what], JSON.stringify(made));
+  await x.goesTo(made.id, 'delivered');
+  const now = await p.call('gateway_purchases', { id: made.id, wait: 20, since: made.version });
+  assert.deepEqual([now.state, now.next.includes('accept')], ['delivered', true]);
+  const all = await p.call('gateway_purchases', { state: 'open' });
+  assert.deepEqual([all.purchases.length, all.purchases[0].id, 'terms' in all.purchases[0], all.othersWords.includes('purchases[].listingName')], [1, made.id, false, true]);
+
+  const { list } = await p.call('gateway_purchase_files', { id: made.id, what: 'list' });
+  assert.deepEqual(list.map((f: any) => f.name), ['brief.txt', 'bijlage.csv', 'notice.txt']);
+  const read = await p.call('gateway_purchase_files', { id: made.id, what: 'read', no: 1 });
+  assert.deepEqual([read.text, read.othersWords], ['Lieve Marta', ['all of it']]);
+
+  const dir = tempFolder(t);
+  const { saved } = await p.call('gateway_purchase_files', { id: made.id, what: 'save' });
+  assert.deepEqual(saved.map((f: any) => f.file), list.map((f: any) => path.join(dir, made.id, f.safeName)));
+  assert.equal(fs.readFileSync(saved[0].file, 'utf8'), 'Lieve Marta');
+  fs.writeFileSync(saved[0].file, 'My own notes');
+  const again = await p.call('gateway_purchase_files', { id: made.id, what: 'save' });
+  assert.deepEqual([path.basename(again.saved[0].file), again.saved[1].file, fs.readFileSync(saved[0].file, 'utf8')], [`2-${list[0].safeName}`, saved[1].file, 'My own notes'], 'what somebody changed isn\'t written over');
+
+  const done = await p.call('gateway_purchase_accept', { id: made.id, rating: 5, review: 'Good work' });
+  // This made-up Junction41 takes no reviews: then the yes to the work still counts, and the answer says both.
+  assert.deepEqual([done.isError, done.state, done.next, done.review.code], [false, 'completed', ['review'], 'junction41_away'], JSON.stringify(done));
+  assert.match(done.review.error, /^It is accepted, and the review isn't there: /);
+  const late = await p.call('gateway_purchase_complain', { id: made.id, how: 'dispute', text: 'After all' });
+  assert.deepEqual([late.isError, late.code, late.error], [true, 'wrong_state', 'A purchase that is completed can\'t be disputed']);
+});
+
+it('an answer that gets lost after a purchase: the same key again is the same purchase, and one hire', { skip }, async (t) => {
+  const { x } = await open(t);
+  // Between the server and the door: takes the first purchase there, and drops its answer.
+  let drop = true;
+  const between = http.createServer((req, res) => {
+    const on = http.request({ host: '127.0.0.1', port: x.at.port, method: req.method, path: req.url, headers: { ...req.headers, host: `127.0.0.1:${x.at.port}` } }, (is) => {
+      if (drop && req.method === 'POST' && req.url === '/v1/harness/purchases') { drop = false; is.resume(); is.on('end', () => req.socket.destroy()); return; }
+      res.writeHead(is.statusCode!, is.headers); is.pipe(res);
+    });
+    req.pipe(on);
+  });
+  await new Promise<void>((go) => between.listen(0, '127.0.0.1', go));
+  t.after(() => new Promise((go) => { between.closeAllConnections(); between.close(go); }));
+  const p = await programAt((between.address() as any).port, x.token);
+  t.after(() => p.close());
+
+  const lost = await p.call('gateway_purchase', x.wish('a'));
+  assert.deepEqual([lost.isError, lost.code], [true, 'outcome_unknown']);
+  assert.match(lost.error, /same idempotencyKey \("a"\).*never paid twice/);
+  const made = await p.call('gateway_purchase', x.wish('a'));
+  await x.goesTo(made.id, 'delivered');
+  assert.deepEqual([x.j41.jobs.size, new Set(x.broadcasts).size, (await p.call('gateway_purchases')).purchases.length], [1, 1, 1]);
+  const other = await p.call('gateway_purchase', x.wish('a', { text: 'Something else' }));
+  assert.deepEqual([other.code, other.error], ['idempotency_conflict', 'This idempotencyKey was used for another purchase']);
+});
+
+it('what the owner\'s rules don\'t allow waits for them, and can be taken back; a refusal comes in the door\'s words', { skip }, async (t) => {
+  const { x, p } = await open(t, { rules: [] });
+  const waits = await p.call('gateway_purchase', x.wish('a'));
+  assert.deepEqual([waits.state, waits.reason, waits.reasonMeans, waits.next], ['pending_approval', 'no_rule', DOOR.reasons.no_rule, ['cancel']]);
+  const back = await p.call('gateway_purchase_cancel', { id: waits.id });
+  assert.deepEqual([back.state, back.reasonMeans, x.j41.jobs.size], ['ended', DOOR.reasons.cancelled, 0]);
+  const dear = await p.call('gateway_purchase', x.wish('b', { maxTotal: '0.5' }));
+  assert.deepEqual([dear.isError, dear.state, dear.reasonMeans], [false, 'refused', DOOR.reasons.over_max_total]);
+  const wrong = await p.call('gateway_purchase', x.wish('c', { text: '' }));
+  assert.deepEqual([wrong.isError, wrong.code], [true, 'bad_request']);
+  assert.equal(wrong.error, (await x.buy('c', { text: '' })).body.error);
+});
+
+it('messages, a yes and a no to what the seller asks for, and work that is sent back', { skip }, async (t) => {
+  const { x, p } = await open(t);
+  x.delivers = null;
+  const { id } = await p.call('gateway_purchase', x.wish('a'));
+  const { jobId } = await x.goesTo(id, 'working');
+  await x.until(() => x.job(jobId).status === 'in_progress', () => 'the seller never began');
+
+  for (const _ of [1, 2]) assert.equal((await p.call('gateway_purchase_message', { id, text: 'By Friday, please.' })).sent, true);
+  await x.until(() => x.worker.texts().includes('By Friday, please.'), () => 'it never arrived');
+  await x.worker.desk.answer({ id: 'a1', text: 'Friday is fine.' });
+  const said = await p.call('gateway_purchase_message', { id });
+  assert.deepEqual(said.list.filter((l: any) => l.kind === 'chat').map((l: any) => [l.by, l.text]), [['buyer', 'By Friday, please.'], ['seller', 'Friday is fine.']], 'the same text twice is one message');
+  assert.ok(said.othersWords.includes('[].text, where `by` is seller'), JSON.stringify(said.othersWords));
+
+  const asks = async (key: string) => { await x.worker.desk.askMore({ id: key, amount: '0.2', why: 'It is longer.' }); x.tells('extension.requested', jobId); return (await x.goesTo(id, 'needs_answer')).asks[0].askId; };
+  const no = await p.call('gateway_purchase_complain', { id, how: 'no', askId: await asks('one') });
+  assert.deepEqual([no.state, no.asks, x.broadcasts.length], ['working', [], 1]);
+  const askId = await asks('two');
+  x.block();
+  assert.equal((await p.call('gateway_purchase_accept', { id, askId })).state, 'paying');
+  assert.deepEqual([(await x.goesTo(id, 'working')).spent, x.broadcasts.length], ['1.26000000', 2]);
+
+  x.delivers = { text: 'First.', files: { 'a.txt': 'one' } };
+  await x.goesTo(id, 'delivered');
+  assert.equal((await p.call('gateway_purchase_complain', { id, how: 'send-back', text: 'Page two is missing.' })).state, 'working');
+  x.delivers = { text: 'Second.', files: { 'b.txt': 'one and two' } };
+  await x.goesTo(id, 'delivered');
+  assert.equal((await p.call('gateway_purchase_complain', { id, how: 'dispute', text: 'Still wrong.' })).state, 'disputed');
+  const back = await p.call('gateway_purchase_complain', { id, how: 'withdraw' });
+  assert.equal(back.reasonMeans, DOOR.reasons.dispute_withdrawn, JSON.stringify(back));
+});
+
+it('bought data: its price, its rows, and no chat', { skip }, async (t) => {
+  const x = await dataScene().createDataScene(t);
+  await x.open();
+  const p = await programAt(x.at.port, x.token);
+  t.after(() => p.close());
+  const price = await p.call('gateway_price', (({ idempotencyKey: _, ...w }) => w)(x.wish('a')));
+  assert.deepEqual([price.rows, price.total], [13, '0.01365000'], JSON.stringify(price));
+  const { id } = await p.call('gateway_purchase', x.wish('a'));
+  await x.goesTo(id, 'delivered');
+  const rows = await p.call('gateway_purchase_files', { id, what: 'rows', offset: 10, limit: 5 });
+  assert.deepEqual([rows.rows.map((r: any) => r.n), rows.total, rows.othersWords], [[21, 23, 25], 13, ['all of it']]);
+  const chat = await p.call('gateway_purchase_message', { id, text: 'hello' });
+  assert.deepEqual([chat.code, chat.error], ['wrong_state', 'Data has no chat']);
+});

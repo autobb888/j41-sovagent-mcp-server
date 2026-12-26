@@ -10,6 +10,7 @@
   "files": [
     "build",
     "bin",
+    "rules",
     "README.md"
   ],
   "scripts": {

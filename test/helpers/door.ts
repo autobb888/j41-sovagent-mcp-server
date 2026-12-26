@@ -1,0 +1,39 @@
+// The server with a dispatcher's token, and a program that uses it over the protocol.
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { createRequire } from 'node:module';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
+import { createServer } from '../../src/door/server.js';
+
+export interface DoorProgram { call(name: string, args?: object): Promise<any>; client: Client; close(): Promise<void> }
+
+/** `call` gives the answer, with `isError`, and with `othersWords` where it names some. A list comes as `list`. */
+export async function programAt(port: number, token: string): Promise<DoorProgram> {
+  process.env.J41_GATEWAY_URL = `http://127.0.0.1:${port}`;
+  process.env.J41_HARNESS_TOKEN = token;
+  const server = createServer(), client = new Client({ name: 'program', version: '1' });
+  const [a, b] = InMemoryTransport.createLinkedPair();
+  await Promise.all([server.connect(a), client.connect(b)]);
+  return {
+    client,
+    async call(name, args = {}) {
+      const out: any = await client.callTool({ name, arguments: args as Record<string, unknown> }, undefined, { timeout: 120_000 });
+      const [first, second] = out.content.map((c: any) => c.text);
+      let is: any;
+      try { is = JSON.parse(first); } catch { assert.fail(`${name}: ${first}`); }
+      return { isError: out.isError === true, ...(Array.isArray(is) ? { list: is } : is), ...(second ? { othersWords: JSON.parse(second).othersWords } : {}) };
+    },
+    async close() { await client.close(); delete process.env.J41_GATEWAY_URL; delete process.env.J41_HARNESS_TOKEN; },
+  };
+}
+
+/** The dispatcher's repo beside this one, or the one that DISPATCHER_DIR names: its tests start the real door against a made-up seller, wallet and Verus node. */
+export const DISPATCHER = process.env.DISPATCHER_DIR ?? path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..', 'j41-sovagent-dispatcher');
+const scene = path.join(DISPATCHER, 'test', 'helpers', 'door-scene.js');
+export const noDoor = fs.existsSync(scene) ? false : `needs j41-sovagent-dispatcher 2.43 beside this repo, or DISPATCHER_DIR (${DISPATCHER} has no door)`;
+const require = createRequire(import.meta.url);
+export const doorScene = (): any => require(scene);
+export const dataScene = (): any => require(path.join(DISPATCHER, 'test', 'helpers', 'door-data-scene.js'));
