@@ -19,10 +19,10 @@ export class DoorError extends Error {
 }
 
 type Json = Record<string, any>;
+interface Asked { lost?: string; seconds?: number }
 const LOST = 'The answer got lost, so it isn\'t known here whether this was done. Look at it with gateway_purchases before you do it again.';
 
-/** Asks the door. Throws a DoorError where it refuses, isn't there, or its answer got lost: `lost` says what to do then. */
-export async function openCall(method: 'GET' | 'POST', path: string, body?: object, { lost = LOST, seconds = 45 } = {}): Promise<Response> {
+async function open(method: 'GET' | 'POST', path: string, body: object | undefined, { lost = LOST, seconds = 45 }: Asked): Promise<Response> {
   const at = gatewayBase();
   if ('refused' in at) throw new DoorError(at.refused, 'gateway_url_refused');
   let res: Response;
@@ -48,9 +48,15 @@ export async function openCall(method: 'GET' | 'POST', path: string, body?: obje
   throw new DoorError(typeof error === 'string' && error ? error : meaningOf(DOOR.callCodes, code) ?? code, code, { ...(cause === undefined ? {} : { cause }), ...(retryAfter === undefined ? {} : { retryAfter }) });
 }
 
-/** The same for an answer in JSON: `{data}`, and `next` in a list. The system map reads the calls of this name. */
-export async function gatewayCall(method: 'GET' | 'POST', path: string, body?: object, o: { lost?: string; seconds?: number } = {}): Promise<Json> {
-  const res = await openCall(method, path, body, o);
+/**
+ * Asks the door, and gives its answer: `{data}`, and `next` in a list; or with `file` the open answer, whose bytes are a file. Throws a DoorError where it
+ * refuses, isn't there, or its answer got lost: `lost` says what to do then. The system map reads the calls of this name.
+ */
+export function gatewayCall(method: 'GET', path: string, body: undefined, o: Asked & { file: true }): Promise<Response>;
+export function gatewayCall(method: 'GET' | 'POST', path: string, body?: object, o?: Asked): Promise<Json>;
+export async function gatewayCall(method: 'GET' | 'POST', path: string, body?: object, { file, ...o }: Asked & { file?: true } = {}): Promise<Json | Response> {
+  const res = await open(method, path, body, o);
+  if (file) return res;
   try { return await res.json() as Json; } catch {
     throw method === 'GET' ? new DoorError('Your dispatcher\'s answer can\'t be read. Ask again.', 'dispatcher_away') : new DoorError(o.lost ?? LOST, 'outcome_unknown');
   }

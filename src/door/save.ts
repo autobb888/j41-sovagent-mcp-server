@@ -7,7 +7,7 @@ import path from 'node:path';
 import { Readable, Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import type { ReadableStream } from 'node:stream/web';
-import { DoorError, openCall } from './call.js';
+import { DoorError, gatewayCall } from './call.js';
 
 export interface FileOf { no: number; name: string; safeName: string; size: number; sha256: string }
 
@@ -43,7 +43,7 @@ export async function saveFile(id: string, f: FileOf): Promise<string> {
       continue;
     }
     const hash = createHash('sha256');
-    const res = await openCall('GET', `/v1/harness/purchases/${encodeURIComponent(id)}/files/${Number(f.no)}`, undefined, { seconds: 600 });
+    const res = await gatewayCall('GET', `/v1/harness/purchases/${encodeURIComponent(id)}/files/${Number(f.no)}`, undefined, { file: true, seconds: 600 });
     try {
       await pipeline(
         Readable.fromWeb(res.body as ReadableStream), new Transform({ transform(part, _, next) { hash.update(part); next(null, part); } }),

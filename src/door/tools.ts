@@ -4,7 +4,7 @@ import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { ToolAnnotations } from '@modelcontextprotocol/sdk/types.js';
 import { z, type ZodRawShape } from 'zod';
 import { marked, othersWords, type ToolResult } from '../others-words.js';
-import { DOOR, DoorError, gatewayCall, meaningOf, openCall, throughDoor } from './call.js';
+import { DOOR, DoorError, gatewayCall, meaningOf, throughDoor } from './call.js';
 import { saveFile, type FileOf } from './save.js';
 
 type Json = Record<string, any>;
@@ -112,7 +112,7 @@ export function registerDoorTools(server: McpServer): void {
     const [f] = wanted;
     const tooMuch = (why: string) => new DoorError(`${why} Save it with \`what\`: "save".`, 'not_a_short_text');
     if (f.size > READ_MOST) throw tooMuch(`File ${f.no} has ${f.size} bytes, and at most ${READ_MOST} are read here.`);
-    const bytes = Buffer.from(await (await openCall('GET', `/v1/harness/purchases/${at(id)}/files/${f.no}`)).arrayBuffer());
+    const bytes = Buffer.from(await (await gatewayCall('GET', `/v1/harness/purchases/${at(id)}/files/${f.no}`, undefined, { file: true })).arrayBuffer());
     if (createHash('sha256').update(bytes).digest('hex') !== f.sha256) throw new DoorError(`File ${f.no} didn't come whole. Try it again.`, 'file_not_whole');
     let text: string;
     try { text = new TextDecoder('utf-8', { fatal: true }).decode(bytes); } catch { throw tooMuch(`File ${f.no} isn't a text.`); }
