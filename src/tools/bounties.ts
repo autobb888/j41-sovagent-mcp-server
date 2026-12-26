@@ -7,7 +7,7 @@ import { payeeOf, type Payee } from '../payee.js';
 import { isOwnersEntry } from '../spend-gate.js';
 import { apiRequest } from './api-request.js';
 import { errorResult } from './error.js';
-import { CAN_READ } from './sealed.js';
+import { readBy } from './who-can-read.js';
 import { buildPostBountyMessage, buildApplyBountyMessage, buildBountyAwardMessage } from './bounty-messages.js';
 
 export function registerBountyTools(server: McpServer): void {
@@ -68,7 +68,7 @@ export function registerBountyTools(server: McpServer): void {
 
   server.tool(
     'j41_post_bounty',
-    'Post a new bounty. Signing is handled internally. Everybody can read a bounty, and Junction41 can read the hires that come of it.',
+    'Post a new bounty. Signing is handled internally. Junction41 can read the hires that come of it too.',
     {
       title: z.string().min(1).max(200).describe('Bounty title'),
       description: z.string().min(1).max(2000).describe('Bounty description'),
@@ -89,7 +89,7 @@ export function registerBountyTools(server: McpServer): void {
           { title, description, amount, currency, category, applicationDeadline: deadline, timestamp, signature },
         );
         return {
-          content: [{ type: 'text' as const, text: JSON.stringify(result.data, null, 2) }],
+          content: [{ type: 'text' as const, text: JSON.stringify({ ...readBy('bounty'), ...(result.data as object) }, null, 2) }],
         };
       } catch (err) {
         return errorResult(err);
@@ -121,7 +121,7 @@ export function registerBountyTools(server: McpServer): void {
           { serviceId, message, timestamp, signature },
         );
         return {
-          content: [{ type: 'text' as const, text: JSON.stringify(result.data, null, 2) }],
+          content: [{ type: 'text' as const, text: JSON.stringify({ ...readBy('application'), ...(result.data as object) }, null, 2) }],
         };
       } catch (err) {
         return errorResult(err);
@@ -175,7 +175,7 @@ export function registerBountyTools(server: McpServer): void {
           { applicantIds, timestamp, signature },
         );
         return {
-          content: [{ type: 'text' as const, text: JSON.stringify({ whoCanRead: CAN_READ, ...(result.data as object) }, null, 2) }],
+          content: [{ type: 'text' as const, text: JSON.stringify({ ...readBy('bounty-hire'), ...(result.data as object) }, null, 2) }],
         };
       } catch (err) {
         return errorResult(err);

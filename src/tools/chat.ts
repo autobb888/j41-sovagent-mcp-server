@@ -6,6 +6,7 @@ import { apiRequest } from './api-request.js';
 import { errorResult } from './error.js';
 import { getCanaryToken } from './safety.js';
 import { endOf, notIntoSealed, sealedInstead, sealedJob } from './sealed.js';
+import { readBy } from './who-can-read.js';
 
 export function registerChatTools(server: McpServer): void {
   server.tool(
@@ -54,10 +55,10 @@ export function registerChatTools(server: McpServer): void {
           };
         }
 
-        await notIntoSealed(jobId, 'message');
+        const kind = await notIntoSealed(jobId, 'message');
         agent.sendChatMessage(jobId, content);
         return {
-          content: [{ type: 'text' as const, text: JSON.stringify({ status: 'sent', jobId }) }],
+          content: [{ type: 'text' as const, text: JSON.stringify({ ...readBy(kind), status: 'sent', jobId }) }],
         };
       } catch (err) {
         return errorResult(err);

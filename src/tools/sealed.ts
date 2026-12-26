@@ -6,10 +6,10 @@
  * read it, and no tool sends words or files into a sealed one, or agrees to something in it that only its keys show.
  */
 import { J41Error } from '@junction41/sovagent-sdk';
+import type { ReadersKind } from '@junction41/sovagent-sdk';
 import { endAsked, getAgent } from '../state.js';
+import { kindOfHire, readersOf } from './who-can-read.js';
 
-export const CAN_READ = 'Junction41 can read this hire';
-const CANT_READ = 'No server of Junction41 can read this hire';
 const CANT_SAY = 'This server can\'t say who can read this hire';
 
 type Thing = Record<string, any>;
@@ -18,13 +18,15 @@ const isThing = (v: unknown): v is Thing => typeof v === 'object' && v !== null 
 /** Also with something wrong in it: then nothing readable is sent either. */
 export const isSealed = (job: unknown): job is Thing & { sealed: any } => isThing(job) && 'sealed' in job;
 
-/** Which of the three sentences holds. Without the data for it, it says that, and never guesses. */
+/** A stranger gets a job without its buyer: then nothing says whether it is sealed. */
+const isReadable = (job: unknown): job is Thing => isThing(job) && !isSealed(job) && Boolean(job.buyerVerusId);
+
+/** Which line of rules/readers.json holds. Without the data for it, it says that, and never guesses. */
 export function whoCanRead(job: unknown): string {
-  if (!isSealed(job)) return isThing(job) && job.buyerVerusId ? CAN_READ : CANT_SAY; // a stranger gets a job without its buyer
+  if (!isSealed(job)) return isReadable(job) ? readersOf(kindOfHire(job)) : CANT_SAY;
   const { toBuyer, toSeller } = (job.sealed?.v === 2 && job.sealed.sovguard) || {};
   if (![toBuyer, toSeller].every((side) => side === null || side === 'j41')) return CANT_SAY;
-  const who = toBuyer && toSeller ? 'both sides' : toBuyer ? 'the buyer' : toSeller ? 'the seller' : null;
-  return who ? `Junction41's SovGuard reads what comes in to ${who}` : CANT_READ;
+  return readersOf('sealed-hire', toBuyer && toSeller ? 'both' : toBuyer ? 'buyer' : toSeller ? 'seller' : 'none');
 }
 
 /** An id as it may stand in a command that somebody copies into a terminal. */
@@ -90,33 +92,34 @@ export function notWhenSealed(job: unknown, step: keyof typeof STEPS): void {
     const [why, command] = STEPS[step];
     throw sealedRefusal(`This hire is sealed. ${why}`, command(plain(job.id)));
   }
-  if (whoCanRead(job) !== CAN_READ) {
+  if (!isReadable(job)) {
     throw new J41Error('Nothing was signed or sent: Junction41 doesn\'t say whether this hire is sealed. Your login may have run out, or it isn\'t your hire. Log in again with j41_authenticate and repeat this.', 'HIRE_KIND_UNKNOWN', 409);
   }
 }
 
 /** Jobs that aren't sealed. No job ever becomes a sealed one later, so each is asked about once. */
-const readable = new Set<string>();
+const readable = new Map<string, ReadersKind>();
 const MOST = 10_000;
 async function ask(jobId: string): Promise<unknown> {
-  if (readable.has(jobId)) return { buyerVerusId: 'known' };
   const job = await getAgent().client.getJob(jobId) as unknown;
-  if (whoCanRead(job) === CAN_READ) {
+  if (isReadable(job)) {
     if (readable.size >= MOST) readable.clear();
-    readable.add(jobId);
+    readable.set(jobId, kindOfHire(job));
   }
   return job;
 }
 
 /** The job if it is a sealed hire, else null: for what only reads. */
 export async function sealedJob(jobId: string): Promise<Thing | null> {
+  if (readable.has(jobId)) return null;
   const job = await ask(jobId);
   return isSealed(job) ? job : null;
 }
 
-/** Before something readable is sent into a hire. */
-export async function notIntoSealed(jobId: string, step: keyof typeof STEPS): Promise<void> {
-  notWhenSealed(await ask(jobId), step);
+/** Before something readable is sent into a hire. Gives what the hire is, for the line about who can read it. */
+export async function notIntoSealed(jobId: string, step: keyof typeof STEPS): Promise<ReadersKind> {
+  if (!readable.has(jobId)) notWhenSealed(await ask(jobId), step);
+  return readable.get(jobId)!;
 }
 
 const I_ADDRESS = /^i[1-9A-HJ-NP-Za-km-z]{20,60}$/;

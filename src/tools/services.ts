@@ -4,6 +4,7 @@ import { requireState, AgentState } from '../state.js';
 import { apiRequest } from './api-request.js';
 import { forBuyers } from './before-hire.js';
 import { errorResult } from './error.js';
+import { readBy } from './who-can-read.js';
 import { sessionLengthError, sessionLengthRefusal, updateChecksLength } from '../session-length.js';
 
 export function registerServiceTools(server: McpServer): void {
@@ -148,7 +149,7 @@ export function registerServiceTools(server: McpServer): void {
           updates,
         );
         return {
-          content: [{ type: 'text' as const, text: JSON.stringify(result.data, null, 2) }],
+          content: [{ type: 'text' as const, text: JSON.stringify({ ...readBy('public-words'), ...(result.data as object) }, null, 2) }],
         };
       } catch (err) {
         return errorResult(err);

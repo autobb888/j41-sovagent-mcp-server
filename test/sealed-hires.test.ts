@@ -135,7 +135,7 @@ describe('who can read a hire', () => {
       {}, null, sealed('new', null), sealed(undefined, null), { buyerVerusId: BUYER, sealed: null }, { buyerVerusId: BUYER, sealed: { ...SEALED, v: 3 } },
     ].map(whoCanRead), [
       'Junction41 can read this hire', 'No server of Junction41 can read this hire',
-      'Junction41\'s SovGuard reads what comes in to the buyer', 'Junction41\'s SovGuard reads what comes in to the seller', 'Junction41\'s SovGuard reads what comes in to both sides',
+      'Junction41\'s SovGuard reads what comes in to the buyer', 'Junction41\'s SovGuard reads what comes in to the seller', 'Junction41\'s SovGuard reads what comes in to both',
       ...Array(6).fill('This server can\'t say who can read this hire'),
     ]);
   });

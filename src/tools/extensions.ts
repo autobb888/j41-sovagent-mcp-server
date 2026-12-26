@@ -29,11 +29,11 @@ export function registerExtensionTools(server: McpServer): void {
       try {
         requireState(AgentState.Authenticated);
         const agent = getAgent();
-        await notIntoSealed(jobId, 'extension');
+        const kind = await notIntoSealed(jobId, 'extension');
         const result = await withRaisedHire({ server, extra }, jobId, null, amount,
           { what: `more ${what} that your AI asks the seller for`, words: ['The reason, in the AI\'s words', reason] }, () => agent.requestMore(jobId, { what, amount, reason }));
         return {
-          content: [{ type: 'text' as const, text: JSON.stringify({ ...readBy('hire'), ...result }, null, 2) }],
+          content: [{ type: 'text' as const, text: JSON.stringify({ ...readBy(kind), ...result }, null, 2) }],
         };
       } catch (err) {
         return errorResult(err);

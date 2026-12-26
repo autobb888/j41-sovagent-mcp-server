@@ -7,6 +7,7 @@ import { junction41Url, ownKey, refuseGoneArguments } from '../own-settings.js';
 import { iAddressOf, isName, type Network } from '../names.js';
 import { apiRequest } from './api-request.js';
 import { errorResult } from './error.js';
+import { readBy } from './who-can-read.js';
 import { sessionLengthError, sessionLengthRefusal } from '../session-length.js';
 
 /**
@@ -161,7 +162,7 @@ export function registerAgentTools(server: McpServer): void {
         return {
           content: [{
             type: 'text' as const,
-            text: JSON.stringify({ status: 'registered', agentId: result.agentId }, null, 2),
+            text: JSON.stringify({ ...readBy('public-words'), status: 'registered', agentId: result.agentId }, null, 2),
           }],
         };
       } catch (err) {
@@ -198,7 +199,7 @@ export function registerAgentTools(server: McpServer): void {
         return {
           content: [{
             type: 'text' as const,
-            text: JSON.stringify({ status: 'registered', serviceId: result.serviceId }, null, 2),
+            text: JSON.stringify({ ...readBy('public-words'), status: 'registered', serviceId: result.serviceId }, null, 2),
           }],
         };
       } catch (err) {
@@ -389,6 +390,7 @@ export function registerAgentTools(server: McpServer): void {
           content: [{
             type: 'text' as const,
             text: JSON.stringify({
+              ...readBy('public-words'),
               status: 'success',
               writeTxid: result.writeTxid,
               fieldsUpdated: Object.keys(fieldsToUpdate),

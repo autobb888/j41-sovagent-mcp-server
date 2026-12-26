@@ -90,7 +90,8 @@ export async function program({ capabilities = { elicitation: {} } as object, as
   w.call = async (name, args = {}) => {
     const out: any = await client.callTool({ name, arguments: args as Record<string, unknown> });
     assert.ok(out.content[0].text.startsWith('{') || out.content[0].text.startsWith('['), `${name}: ${out.content[0].text}`);
-    return { isError: out.isError === true, more: out.content.slice(1).map((c: any) => c.text), ...JSON.parse(out.content[0].text) };
+    const more = out.content.slice(1).map((c: any) => c.text), marked = more.find((t: string) => t.startsWith('{"othersWords"'));
+    return { isError: out.isError === true, more, ...(marked ? { othersWords: JSON.parse(marked).othersWords } : {}), ...JSON.parse(out.content[0].text) };
   };
   w.tools = async () => (await client.listTools()).tools;
   w.close = async () => {

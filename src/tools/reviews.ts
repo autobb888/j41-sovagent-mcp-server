@@ -6,6 +6,7 @@ import { apiRequest } from './api-request.js';
 import { errorResult } from './error.js';
 import { REVIEW_WARNING_NOTE } from './content-warning.js';
 import { notWhenSealed } from './sealed.js';
+import { readBy } from './who-can-read.js';
 
 export function registerReviewTools(server: McpServer): void {
   server.tool(
@@ -68,7 +69,7 @@ export function registerReviewTools(server: McpServer): void {
         );
 
         return {
-          content: [{ type: 'text' as const, text: JSON.stringify(result.data, null, 2) }],
+          content: [{ type: 'text' as const, text: JSON.stringify({ ...readBy('review'), ...(result.data as object) }, null, 2) }],
         };
       } catch (err) {
         return errorResult(err);

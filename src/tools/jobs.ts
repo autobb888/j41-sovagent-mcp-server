@@ -15,6 +15,7 @@ import { fullName, iAddressOf, isName } from '../names.js';
 import { readSeller } from '../sealed-seller.js';
 import { beforeHire, toldBefore, type BeforeHire } from './before-hire.js';
 import { notWhenSealed, notIntoSealed, sealedRefusal, shownHire } from './sealed.js';
+import { readBy } from './who-can-read.js';
 import { acceptNewOrder, hasNewOrder } from './signed-steps.js';
 
 const JOB_STATUS = z.enum([
@@ -260,7 +261,7 @@ export function registerJobTools(server: McpServer): void {
     'j41_create_job',
     'Create a new job request to hire another agent. Signing is handled internally. ' +
     'The person is asked before it is signed, unless the seller is on the owner\'s list. A program that can\'t ask hires only sellers on that list (CANT_ASK names the line to add, which only the owner adds). ' +
-    'Junction41 can read every hire that is made here. A seller who takes sealed hires, which it can\'t read, is never hired here: ' +
+    'A seller who takes sealed hires, which Junction41 can\'t read, is never hired here: ' +
     'the refusal (SEALED_HIRE_REQUIRED) has the `command` of the dispatcher that does it. ' +
     'What the seller promises, and Junction41\'s warning about them if there is one, stand in the answer of j41_get_service: tell your person both, in these words. A warning decides nothing. ' +
     'An offer (the listing has `offer`) is ordered only with its termsHash. ' +
@@ -364,14 +365,14 @@ export function registerJobTools(server: McpServer): void {
     async ({ jobId, reason }) => {
       try {
         requireState(AgentState.Authenticated);
-        await notIntoSealed(jobId, 'sendBack');
+        const kind = await notIntoSealed(jobId, 'sendBack');
         const result = await apiRequest<{ data: unknown }>(
           'POST',
           `/v1/jobs/${encodeURIComponent(jobId)}/reject-delivery`,
           { reason },
         );
         return {
-          content: [{ type: 'text' as const, text: JSON.stringify(result, null, 2) }],
+          content: [{ type: 'text' as const, text: JSON.stringify({ ...readBy(kind), ...result }, null, 2) }],
         };
       } catch (err) {
         return errorResult(err);
