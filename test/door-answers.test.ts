@@ -212,6 +212,18 @@ describe('what it answers', () => {
     const { idempotencyKey: _, ...asked } = wish;
     assert.equal((await p.call('gateway_price', asked)).reasonMeans, `${DOOR.reasons.no_buyer_agent} On their computer your person can make a VerusID that only buys: j41-dispatcher buyer add <name>. It asks for the name of the program, and shows the token that this server needs then.`);
   });
+  it('the seller said no: why, in one and in the list; a reason that is newer than this server goes on as it came', async () => {
+    const one = { id: ID, state: 'refused', reason: 'seller_declined', cause: 'no_time' };
+    says[`GET /v1/harness/purchases/${ID}`] = { body: { data: one } };
+    says['GET /v1/harness/purchases'] = { body: { data: [one], next: null } };
+    const r = await p.call('gateway_purchases', { id: ID });
+    assert.deepEqual([r.cause, r.causeMeans, r.reasonMeans, r.othersWords], ['no_time', 'They have no time for it now.', DOOR.reasons.seller_declined, undefined]);
+    assert.deepEqual((await p.call('gateway_purchases')).purchases, [one]);
+    for (const [reason, cause] of [['seller_declined', 'too_far'], ['seller_declined', 'other'], ['seller_unavailable', 'no_time'], ['seller_declined', 'toString']]) {
+      says[`GET /v1/harness/purchases/${ID}`] = { body: { data: { ...one, reason, cause } } };
+      assert.equal('causeMeans' in await p.call('gateway_purchases', { id: ID }), false, cause);
+    }
+  });
   it('a word that is newer than this server goes on as it came', async () => {
     says[`GET /v1/harness/purchases/${ID}`] = { body: { data: { id: ID, state: 'dreaming', reason: 'toString', sellerName: 'Marta' } } };
     assert.deepEqual(await p.call('gateway_purchases', { id: ID }), { isError: false, id: ID, state: 'dreaming', reason: 'toString', sellerName: 'Marta', othersWords: ['sellerName'] });

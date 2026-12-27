@@ -183,6 +183,23 @@ it('work that the seller promised after a complaint: from when it can be dispute
   assert.equal((await p.call('gateway_purchase_complain', { id, how: 'dispute', text: 'Nothing came.' })).state, 'disputed');
 });
 
+it('a seller who picks who can order: the price says so, nothing is paid before their yes, and their no comes with its reason', { skip }, async (t) => {
+  const { x, p } = await open(t);
+  x.listing = { ...x.listing, sellerPicks: true };
+  x.isTaken = false; x.tick = async () => {};
+  const { idempotencyKey: _, ...wish } = x.wish('a');
+  assert.match((await p.call('gateway_price', wish)).terms.lines.at(-1), /^The seller picks who can order this\./);
+  const { id } = await p.call('gateway_purchase', x.wish('a'));
+  let jobId: string | null = null;
+  await x.until(async () => { ({ jobId } = await x.get(id)); return jobId; }, () => 'it was never ordered');
+  assert.deepEqual([(await p.call('gateway_purchases', { id })).state, x.broadcasts.length], ['placed', 0]);
+  Object.assign(x.job(jobId), { status: 'cancelled', declined: { reason: 'invite_only', message: 'x', note: null } });
+  x.tells('job.cancelled', jobId);
+  await x.goesTo(id, 'refused', 'ended', 'needs_owner');
+  const no = await p.call('gateway_purchases', { id });
+  assert.deepEqual([no.state, no.reasonMeans, no.cause, no.causeMeans, x.broadcasts.length], ['refused', 'The seller said no.', 'invite_only', 'They pick who can order, and didn\'t say yes.', 0], JSON.stringify(no));
+});
+
 it('bought data: its price, its rows, and no chat', { skip }, async (t) => {
   const x = await dataScene().createDataScene(t);
   await x.open();
