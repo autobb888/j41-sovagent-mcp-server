@@ -61,7 +61,7 @@ describe('about a warning', () => {
     w.answers[`GET /v1/jobs/${JOB}`] = { id: JOB, buyerVerusId: ME, sellerVerusId: ALICE };
     w.answers[`POST /v1/jobs/${JOB}/settled`] = () => ({ status: 409, body: { error: { code: 'HIRE_NOT_OVER', message: 'This hire is still running.' } } });
     const r = await w.call('j41_settle_job', { jobId: JOB });
-    assert.deepEqual([r.isError, r.code, r.whatToDo], [true, 'HIRE_NOT_OVER', 'This hire is still running. You can say that it is settled when it is over or in dispute.']);
+    assert.deepEqual([r.isError, r.code, r.whatToDo], [true, 'HIRE_NOT_OVER', 'This hire is still running. You can say that it is settled when it is over or in dispute, or when work that was promised after a complaint is late.']);
   });
 
   it('the seller reads what is noted about them, and puts one sentence beside it, which everybody can read', async () => {
