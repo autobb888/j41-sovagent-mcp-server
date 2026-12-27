@@ -52,8 +52,8 @@ describe('what this server signs and says for a review, and which key names it k
       assert.ok(Math.abs(timestamp - Date.now() / 1000) < 60);
       assert.equal(verifyMessage(buildReviewMessage({ ...review, timestamp }), kp.address, signature, 'verustest'), true);
     }
-    // Nobody is asked what to sign, only whether the hire is a sealed one.
-    assert.deepEqual([...new Set(calls.filter((c) => c.method === 'GET').map((c) => new URL(c.url).pathname))], [`/v1/jobs/hash/${HASH}`]);
+    // Nobody is asked what to sign, only whether the hire is a sealed one, and whether Junction41 warns about the seller.
+    assert.deepEqual([...new Set(calls.filter((c) => c.method === 'GET').map((c) => new URL(c.url).pathname))], [`/v1/jobs/hash/${HASH}`, '/v1/warnings']);
   });
 
   it('a review without words is signed as one', async () => {

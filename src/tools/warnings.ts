@@ -6,7 +6,7 @@ import { J41Error } from '@junction41/sovagent-sdk';
 import { getIdentityInfo, requireState, AgentState } from '../state.js';
 import { apiRequest } from './api-request.js';
 import { errorResult } from './error.js';
-import { askStep, hireOf, ordered, sellerOf, warningsIn } from './ask-step.js';
+import { askStep, hireOf, ordered, sellerOf } from './ask-step.js';
 import { plain } from './sealed.js';
 import { readBy } from './who-can-read.js';
 
@@ -19,7 +19,7 @@ export function registerWarningTools(server: McpServer): void {
     async ({ jobId }, extra) => {
       try {
         requireState(AgentState.Authenticated);
-        const job = await hireOf(jobId), said = warningsIn(job.warning), me = getIdentityInfo()?.iAddress;
+        const job = await hireOf(jobId), me = getIdentityInfo()?.iAddress;
         // The owner of a sovagent that is run for them is no side of its hires and sees only what everybody sees: whether they are its owner says Junction41.
         const maybeOwner = job.runBy?.owner === me || (job.buyerVerusId === undefined && job.sellerVerusId !== me);
         if (job.buyerVerusId !== me && !maybeOwner) throw new J41Error('Nothing was settled: only who bought this hire can say it, or the owner of a sovagent that is run for them.', 'NOT_BUYER', 403);
@@ -30,12 +30,12 @@ export function registerWarningTools(server: McpServer): void {
             `The hire: ${plain(jobId)}`, 'If you say yes: the warning goes that the one who runs your sovagent hasn\'t passed this money on.',
           ],
         } : {
-          nothing: 'Nothing was settled', about: { is: 'The seller', address: sellerOf(jobId, job) }, elsewhere: `on the page of the hire on Junction41's website, or with \`j41-dispatcher settled <buyer> ${plain(jobId)}\``,
+          nothing: 'Nothing was settled', about: { is: 'The seller', address: sellerOf(jobId, job), warning: job.warning }, elsewhere: `on the page of the hire on Junction41's website, or with \`j41-dispatcher settled <buyer> ${plain(jobId)}\``,
           lines: [
             'Your AI wants to say that a hire is settled between you and the seller. Is it, for one because your money came back?',
-            `The hire: ${plain(jobId)}`, 'If you say yes: it ends every warning about this hire, for good. It changes no payment and no dispute.', ...said.lines,
+            `The hire: ${plain(jobId)}`, 'If you say yes: it ends every warning about this hire, for good. It changes no payment and no dispute.',
           ],
-          words: [ordered(job), ...said.words],
+          words: [ordered(job)],
         });
         const { data } = await apiRequest<{ data: unknown }>('POST', `/v1/jobs/${encodeURIComponent(jobId)}/settled`, {});
         return { content: [{ type: 'text' as const, text: JSON.stringify(data, null, 2) }] };
@@ -47,7 +47,7 @@ export function registerWarningTools(server: McpServer): void {
 
   server.tool(
     'j41_get_my_warnings',
-    'The warnings that buyers see about you as a seller: which hire each is about, and in `goesWhen` what makes it go. They decide nothing. A hire that you have put right takes its warning with it.',
+    'The warnings that others see about you, as a seller or as a buyer: what each is about, and in `goesWhen` what makes it go. They decide nothing. A hire that you have put right takes its warning with it.',
     {},
     async () => {
       try {

@@ -107,7 +107,7 @@ describe('a seller who takes sealed hires is never hired here', () => {
   });
 
   it('a name that isn\'t clearly one seller is refused before anybody is asked', async () => {
-    for (const sellerVerusId of ['alice', 'a@b@', 'a..b@', `${SELLER} --pay`]) { await refused('NAME_UNREADABLE', { sellerVerusId }); assert.deepEqual(asked, []); }
+    for (const sellerVerusId of ['alice', 'a@b@', 'a..b@', `${SELLER} --pay`]) { await refused('NAME_UNREADABLE', { sellerVerusId }); assert.deepEqual(asked.filter((a) => a !== 'GET /v1/warnings'), []); } // who is warned about: warned-accounts.test.ts
   });
   it('the command holds nothing that a terminal would run', async () => {
     says = { nodeMark: true };

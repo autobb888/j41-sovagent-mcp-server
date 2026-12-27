@@ -14,8 +14,8 @@ export interface Step {
   nothing: string;
   /** What the AI wants, and what that means. */
   lines: string[];
-  /** Whom it is about: an address. */
-  about?: { is: string; address: unknown };
+  /** Whom it is about: an address, and the warning about them that is known already. */
+  about?: { is: string; address: unknown; warning?: unknown };
   words?: [whose: string, text: unknown][];
   /** Where a person does it without this server: what a program that can't ask is told. */
   elsewhere: string;
@@ -30,7 +30,7 @@ export async function askStep(asker: Asker, { nothing, lines, about, words, else
   const them = about ? await payeeOf(address, nothing) : undefined;
   const unlisted = them ? [them] : [];
   await askPerson(asker, {
-    nothing, unlisted, words, lines: [...lines.slice(0, 1), ...(them ? ['', `${about!.is}: ${who(them)}`] : ['']), ...lines.slice(1)],
+    nothing, unlisted, words, about: them && [{ address: them.address, whom: who(them), warning: about!.warning }], lines: [...lines.slice(0, 1), ...(them ? ['', `${about!.is}: ${who(them)}`] : ['']), ...lines.slice(1)],
     cantAsk: `This program can't ask you, so this isn't done here. You can do it yourself ${elsewhere}.${likeAHire ? ` For a seller on your own list it needs no question. ${lineToAdd(unlisted)}` : ''}`,
   });
 }
@@ -48,15 +48,6 @@ export function sellerAddress(seller: string): string {
 
 /** The seller of a hire: whom this server hired, before what Junction41 says now. */
 export const sellerOf = (jobId: string, job: Hire): unknown => loadAllowlist().active_jobs.find((e) => e.jobId === jobId)?.seller ?? job.sellerVerusId;
-
-/** What Junction41 warns about a seller, for a question: its lines, and the seller's words to it apart. */
-export function warningsIn(warning: unknown, whom = 'this seller'): { lines: string[]; words: [string, unknown][] } {
-  const all = (Array.isArray(warning) ? warning : []) as { text?: unknown; sellerSays?: unknown }[];
-  return {
-    lines: all.length ? ['', `Junction41 warns about ${whom}. That decides nothing, you do:`, ...all.map(({ text }) => `- ${quoted(text)}`)] : [],
-    words: all.map(({ sellerSays }) => [whom === 'this seller' ? 'The seller\'s words to this warning' : 'Their words to the warning about them', sellerSays]),
-  };
-}
 
 /** What was ordered, for a question; a sealed hire doesn't say it here. */
 export const ordered = ({ description }: Hire): [string, unknown] => ['What was ordered, as Junction41 shows it', description];

@@ -38,11 +38,11 @@ async function askAboutHire(asker: Asker, seller: string, named: string, order: 
   const owner = before.runBy?.owner;
   if (isOwnersEntry(seller) && (!owner || isOwnersEntry(owner.address))) return;
   const payee = isName(named) ? { address: seller, name: fullName(named)! } : await payeeOf(seller, nothing);
-  const told = toldBefore(before);
+  const told = toldBefore(seller, before);
   const native = isNative(order.currency), money = native ? coin() : plainOr(order.currency);
   const fee = toSats(feeOf(order.amount));
   await askPerson(asker, {
-    nothing, unlisted: owner ? [payee, owner] : [payee],
+    nothing, unlisted: owner ? [payee, owner] : [payee], about: told.about,
     lines: [
       'Your AI wants to hire somebody and pay with your coins.', '',
       ...(owner ? [`Whom it hires: ${who(payee)}`, `Who runs it: ${who(before.runBy!.host)}`, `Who gets the money: ${who(owner)}, its owner`] : [`Who gets it: ${who(payee)}`]),
@@ -102,7 +102,8 @@ export function registerJobTools(server: McpServer): void {
   server.tool(
     'j41_accept_job',
     'Accept a requested job. Signing is handled internally. A new order (`hire.text` begins with J41-HIRE) is taken only when the buyer signed exactly this hire; the refusal HIRE_NOT_SIGNED says what is different. ' +
-    'An older one is taken as Junction41 shows it: whether the buyer signed it isn\'t checked. Not for a sealed hire: the seller\'s dispatcher takes it.',
+    'An older one is taken as Junction41 shows it: whether the buyer signed it isn\'t checked. Not for a sealed hire: the seller\'s dispatcher takes it. ' +
+    'If Junction41 warns about the buyer, the answer of j41_get_job says it: tell your person before you accept. A warning decides nothing.',
     { jobId: z.string().min(1).describe('Job ID to accept') },
     async ({ jobId }) => {
       try {

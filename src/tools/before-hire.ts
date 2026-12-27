@@ -10,7 +10,8 @@ import { isAddress } from '../names.js';
 import { payeeNamed, type Payee } from '../payee.js';
 import type { Seller } from '../sealed-seller.js';
 import { getAgent } from '../state.js';
-import { warningsIn } from './ask-step.js';
+import type { Named } from '../ask-person.js';
+import type { Warning } from '../account-warnings.js';
 import { kindOfHire, readersOf, runByNames } from './who-can-read.js';
 
 const NOTHING = 'Nothing was signed or ordered';
@@ -24,9 +25,6 @@ export function rulesOfToday(now = new Date(), all = editions): Defaults {
   const dated = all.filter((e) => e.id && e.date && e.date <= today).sort((a, b) => (a.date! < b.date! ? -1 : 1)).pop();
   return (dated ?? all.find((e) => e.id === '0')!).terms;
 }
-
-/** A warning about a seller, as Junction41 words it. It decides nothing. `sellerSays`: the seller's own words to it. */
-export interface Warning { kind: string; times: number; last: string; text: string; sellerSays?: string }
 
 /** Who runs a sovagent, and for whom. Both by the chain; their names only where they lead there. */
 export interface RunBy { host: Payee; owner: Payee; warning: Warning[] | null }
@@ -120,15 +118,18 @@ export async function beforeHire(seller: string, { serviceId, deadline, termsHas
 }
 
 /** The same for the question to a person: lines that hold, and words of the seller, which stand apart. */
-export function toldBefore({ terms, warning, whoCanRead, runBy, brand }: BeforeHire): { lines: string[]; words: [string, unknown][] } {
-  const said = warningsIn(warning), ofHost = warningsIn(runBy?.warning, 'the one who runs this sovagent');
+export function toldBefore(seller: string, { terms, warning, whoCanRead, runBy, brand }: BeforeHire): { lines: string[]; words: [string, unknown][]; about: Named[] } {
   return {
+    about: [
+      { address: seller, whom: 'this seller', warning },
+      ...(runBy ? [{ ...runBy.host, whom: 'the one who runs this sovagent', warning: runBy.warning }, { ...runBy.owner, whom: 'the owner of this sovagent' }] : []),
+      ...(brand ? [{ ...brand.is, whom: 'the brand that it is part of' }] : []),
+    ],
     lines: [
       ...(brand ? [`It is part of the brand of ${who(brand.is)}.`] : []),
       `Who can read it: ${whoCanRead}.`,
       ...(terms ? ['', 'What holds for this hire:', ...terms.termsLines.map((line) => `- ${line}`)] : []),
-      ...said.lines, ...ofHost.lines,
     ],
-    words: [...(brand ? [['What that brand calls itself', brand.callsItself] as [string, unknown]] : []), ...said.words, ...ofHost.words],
+    words: brand ? [['What that brand calls itself', brand.callsItself]] : [],
   };
 }

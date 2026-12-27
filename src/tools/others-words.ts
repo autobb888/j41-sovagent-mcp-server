@@ -1,6 +1,7 @@
 // What a seller, a buyer or somebody else wrote is marked as theirs, in every answer of every tool, and in its refusals: see ../others-words.ts. Words are
 // marked unless OURS names their field; OTHERS names those where a single word is somebody's words too, such as the name of a listing.
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { withWarnings } from '../account-warnings.js';
 import { marked, othersWords, type ToolResult } from '../others-words.js';
 import { describedWith } from './who-can-read.js';
 
@@ -51,25 +52,26 @@ export const OURS_HERE: Record<string, string> = {
   j41_register_webhook: 'url', j41_update_webhook: 'url', j41_list_webhooks: 'url', j41_withdraw_dispute: '^warning', j41_get_my_trust: 'penaltyReason tips', j41_recommend_price: 'tips',
 };
 
-function mark(result: ToolResult, tool: string): ToolResult {
+async function told(answer: ToolResult, tool: string): Promise<ToolResult> {
   const theirs = Object.hasOwn(OTHERS, tool) ? OTHERS[tool] : '', here = Object.hasOwn(OURS_HERE, tool) ? OURS_HERE[tool] : '';
   // The buyer's computer answers here, also when it refuses.
-  if (theirs === '*') return marked(result, ['all of it']);
-  const whose = { theirs: theirs ? theirs.split(' ') : [], ours: here ? [...OURS, ...here.split(' ')] : OURS };
+  if (theirs === '*') return marked(answer, ['all of it']);
+  const result = await withWarnings(answer);
+  const whose = { theirs: [...(theirs ? theirs.split(' ') : []), 'warnings.warning.sellerSays'], ours: here ? [...OURS, ...here.split(' ')] : OURS };
   return marked(result, [...new Set(result.content.flatMap(({ text }) => {
-    let answer: unknown;
-    try { answer = JSON.parse(text); } catch { return OWN_SENTENCE.test(text) ? [] : ['all of it']; }
-    return othersWords(answer, whose);
+    let part: unknown;
+    try { part = JSON.parse(text); } catch { return OWN_SENTENCE.test(text) ? [] : ['all of it']; }
+    return othersWords(part, whose);
   }))]);
 }
 /** The answers of this server that are a sentence and no JSON. */
 const OWN_SENTENCE = /^(?:Connected to workspace|Disconnected workspace|Signaled done) for job [\w-]{1,100}\.(?: |$)/;
 
-/** The server for registering tools: what is registered on it says who can read what it sends, and marks the words of others. */
+/** The server for registering tools: what is registered on it says who can read what it sends, marks the words of others, and has Junction41's warnings about those whom it names. */
 export function saidWhose(server: McpServer): McpServer {
   const tool = (name: string, description: string, ...rest: any[]) => {
     const handler = rest.pop() as (...args: unknown[]) => Promise<ToolResult>;
-    return (server.tool as any)(name, describedWith(name, description), ...rest, async (...args: unknown[]) => mark(await handler(...args), name));
+    return (server.tool as any)(name, describedWith(name, description), ...rest, async (...args: unknown[]) => told(await handler(...args), name));
   };
   return Object.create(server, { tool: { value: tool } });
 }

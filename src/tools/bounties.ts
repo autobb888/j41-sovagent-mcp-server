@@ -131,7 +131,7 @@ export function registerBountyTools(server: McpServer): void {
 
   server.tool(
     'j41_select_bounty_claimants',
-    'Select winning applicants for a bounty (poster only). Each of them is hired with this, so the person is asked first, unless all of them are on the owner\'s list. Signing is handled internally.',
+    'Select winning applicants for a bounty (poster only). Each of them is hired with this, so the person is asked first, unless all of them are on the owner\'s list. If Junction41 warns about one who applied, the answer of j41_get_bounty says it: tell your person before you award it. A warning decides nothing. Signing is handled internally.',
     {
       bountyId: z.string().min(1).describe('Bounty ID'),
       applicantIds: z.array(z.string().min(1)).min(1).describe('List of selected applicant IDs'),
@@ -156,7 +156,7 @@ export function registerBountyTools(server: McpServer): void {
           const money = isNative(currency) ? coin() : plainOr(currency);
           const fee = toSats(feeOf(sats / 1e8));
           await askPerson({ server, extra }, {
-            nothing, unlisted: [...unlisted.values()],
+            nothing, unlisted: [...unlisted.values()], about: winners.filter((id) => !unlisted.has(id)).map((id) => ({ address: id, whom: id })),
             lines: [
               `Your AI wants to award your bounty ${plainOr(bountyId)}. That hires ${winners.length === 1 ? 'this one' : `these ${winners.length}`}:`, '',
               ...winners.map((id) => `${unlisted.has(id) ? who(unlisted.get(id)!) : `${id}, who is on your own list`}: ${inFull(sats)} ${money}`),

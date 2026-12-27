@@ -71,7 +71,7 @@ beforeEach(() => {
     const about = sellerAnswer(url, init) ?? lookedUp(url);
     if (about) return about;
     const p = new URL(url).pathname, method = init.method ?? 'GET', body = init.body ? JSON.parse(init.body) : undefined;
-    calls.push({ method, path: p, body });
+    if (p !== '/v1/warnings') calls.push({ method, path: p, body }); // who is warned about: warned-accounts.test.ts
     const a = answer(method, p, body) ?? (jobs[p.split('/')[3]] && p.split('/').length === 4 ? { body: { data: jobs[p.split('/')[3]] } } : { status: 404, body: { error: { code: 'NOT_FOUND', message: 'Job not found' } } });
     return new Response(JSON.stringify(a.body ?? {}), { status: a.status ?? 200, headers: { 'content-type': 'application/json' } });
   }) as any;

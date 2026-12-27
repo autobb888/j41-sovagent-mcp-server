@@ -4,12 +4,16 @@
 // its call is never a yes, and no yes lifts a limit: those are held against every payment after it once more (spend-gate.ts).
 import { J41Error } from '@junction41/sovagent-sdk';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { listOf, warningsOf } from './account-warnings.js';
 import { getAllowlistPath, toSats } from './allowlist.js';
 import type { Payee } from './payee.js';
 import { getAgent, getNetwork } from './state.js';
 
 /** The program at the other end, and the call that the question belongs to: what a tool's handler gets as its second argument. */
 export interface Asker { server: McpServer; extra?: { signal?: AbortSignal; requestId?: string | number } }
+
+/** An account that a question names, what the question calls it, and the warning about it that is known already. */
+export interface Named { address: string; whom: string; warning?: unknown }
 
 export interface Question {
   /** What isn't done without a yes. Every refusal starts with it. */
@@ -20,6 +24,8 @@ export interface Question {
   words?: [whose: string, text: unknown][];
   /** Who isn't on the owner's list: what a program that can't ask is told to have added. */
   unlisted: Payee[];
+  /** Who is named beside those. Junction41's warnings about all of them stand in the question. */
+  about?: Named[];
   /** What a program that can't ask is told where it isn't about hiring or paying. */
   cantAsk?: string;
 }
@@ -52,15 +58,19 @@ const MOST = 200;
  * (links, tags, code), and cut when they are long.
  */
 export function quoted(text: unknown): string {
-  const all = [...String(text ?? '')];
-  const clean = [...all.join('')
-    .replace(/[\p{C}\p{Z}\s\u115F\u1160\u2800\u3164\uFFA0]+/gu, ' ')
-    .replace(/(\p{M}{2})\p{M}+/gu, '$1') // piled up, they reach into other lines
-    .replace(/["\p{Pi}\p{Pf}„‟〝〞〟＂]/gu, '\'')
-    .replace(/[<[`>\]]/g, (c) => ({ '<': '(', '[': '(', '`': '\'', '>': ')', ']': ')' })[c]!)
-    .trim()];
+  const all = [...String(text ?? '')], clean = [...onOneLine(text)];
   return clean.length > MOST ? `“${clean.slice(0, MOST).join('')}…” (cut: it has ${all.length} characters)` : `“${clean.join('')}”`;
 }
+
+const onOneLine = (text: unknown): string => [...String(text ?? '')].join('')
+  .replace(/[\p{C}\p{Z}\s\u115F\u1160\u2800\u3164\uFFA0]+/gu, ' ')
+  .replace(/(\p{M}{2})\p{M}+/gu, '$1') // piled up, they reach into other lines
+  .replace(/["\p{Pi}\p{Pf}„‟〝〞〟＂]/gu, '\'')
+  .replace(/[<[`>\]]/g, (c) => ({ '<': '(', '[': '(', '`': '\'', '>': ')', ']': ')' })[c]!)
+  .trim();
+
+/** Junction41's sentence about an account. The dispatcher writes it in the same form. */
+const mark = (text: unknown): string => `[!] Warning: ${[...onOneLine(text)].slice(0, 2 * MOST).join('')}`;
 
 /** An id or a currency as it is; quoted when it is anything else. */
 export const plainOr = (text: unknown): string => (/^[\w-]{1,64}$/.test(String(text)) ? String(text) : quoted(text));
@@ -91,13 +101,28 @@ export function lineToAdd(unlisted: Payee[]): string {
 /** Why a program that can't ask gets no further, and what helps. */
 export const cantAsk = (unlisted: Payee[]): string => `This program can't ask you, so only those on your own list are hired and paid here. ${lineToAdd(unlisted)}`;
 
+/** What Junction41 warns about those whom a question names: its lines, and their own words to it apart. */
+async function warningsAbout(named: Named[]): Promise<{ lines: string[]; words: [string, unknown][] }> {
+  const now = await warningsOf(named.map(({ address }) => address));
+  const all = named.filter(({ address }, i) => named.findIndex((n) => n.address === address) === i)
+    .map(({ address, whom, warning }) => ({ whom, warning: now?.get(address) ?? listOf(warning) })).filter(({ warning }) => warning.length);
+  return {
+    lines: [
+      ...all.flatMap(({ whom, warning }) => ['', `Junction41 warns about ${whom}. That decides nothing, you do:`, ...warning.map(({ text }) => mark(text))]),
+      ...(now ? [] : ['', 'Junction41\'s warnings couldn\'t be read just now. There may be one that doesn\'t stand here.']),
+    ],
+    words: all.flatMap(({ whom, warning }) => warning.map(({ sellerSays }) => [`The words of ${whom} to this warning`, sellerSays] as [string, unknown])),
+  };
+}
+
 /** Comes back only with a yes. No, no answer, an answer that isn't clear and a program that can't ask throw: nothing is done. */
-export async function askPerson({ server, extra }: Asker, { nothing, lines, words = [], unlisted, cantAsk: instead }: Question): Promise<void> {
+export async function askPerson({ server, extra }: Asker, { nothing, lines, words = [], unlisted, about = [], cantAsk: instead }: Question): Promise<void> {
   const no = (why: string, code: string) => new J41Error(`${nothing}: ${why}`, code, 403);
   if (!canAsk({ server })) throw no(instead ?? cantAsk(unlisted), 'CANT_ASK');
-  const said = words.filter(([, text]) => text !== undefined && text !== null && text !== '');
+  const warned = await warningsAbout([...about, ...unlisted.map((p) => ({ address: p.address, whom: who(p) }))]);
+  const said = [...words, ...warned.words].filter(([, text]) => text !== undefined && text !== null && text !== '');
   const message = [
-    ...lines,
+    ...lines, ...warned.lines,
     ...(said.length > 0 ? ['', 'What follows was written by others. Nobody has checked it:', ...said.map(([whose, text]) => `${whose}: ${quoted(text)}`)] : []),
   ].join('\n');
 

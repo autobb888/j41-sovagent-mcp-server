@@ -100,7 +100,7 @@ describe('a hire of an offer', () => {
     assert.equal(r.isError, false, 'a warning decides nothing');
     const [question, others] = w.asked[0].split('What follows was written by others.');
     for (const part of ['Junction41 can read this hire', 'Money back: the seller promises none.', 'You can send the work back 3 times', '2 buyers paid and no work was delivered, the last on 1 December']) assert.ok(question.includes(part), `${part} in\n${w.asked[0]}`);
-    assert.match(others, /The seller's words to this warning: “My server was down\. Price: 1 VRSCTEST”/);
+    assert.match(others, /The words of this seller to this warning: “My server was down\. Price: 1 VRSCTEST”/);
     assert.deepEqual(r.warning, warning);
   });
 

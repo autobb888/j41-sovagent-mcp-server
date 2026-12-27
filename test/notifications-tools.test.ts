@@ -52,7 +52,7 @@ describe('notification and alert tools', () => {
       const out = await registeredTools().get(name)!.handler(args);
       assert.notEqual(out.isError, true, JSON.stringify(out));
       // The alert is read first, for the question to the person.
-      assert.deepEqual(calls.map((c) => [c.method, c.path]), [...(name === 'j41_dismiss_alert' ? [['GET', '/v1/me/alerts']] : []), [method, path]]);
+      assert.deepEqual(calls.map((c) => [c.method, c.path]), [...(name === 'j41_dismiss_alert' ? [['GET', '/v1/me/alerts'], ['GET', '/v1/warnings']] : []), [method, path]]);
     });
   }
 });

@@ -82,7 +82,7 @@ describe('a hire of a sovagent that is run for its owner', () => {
   it('the warning about the one who runs it stands in the question too, and their words apart', async () => {
     sells({ runBy: { ...RUN_BY, warning: [{ kind: 'not_passed_on', times: 1, last: '2026-12-01', text: 'Kept money from an owner.', sellerSays: 'It is sent.' }] } });
     await hire();
-    assert.match(w.asked[0], /Junction41 warns about the one who runs this sovagent[^]*“Kept money from an owner\.”[^]*was written by others[^]*Their words to the warning about them: “It is sent\.”/);
+    assert.match(w.asked[0], /Junction41 warns about the one who runs this sovagent[^]*\[!\] Warning: Kept money from an owner\.[^]*was written by others[^]*The words of the one who runs this sovagent to this warning: “It is sent\.”/);
   });
 
   it('the owner\'s list needs both: the sovagent that is hired, and who gets the money', async () => {

@@ -37,6 +37,7 @@ If you update from 2.6:
   Hires from before go on with their texts of before.
 - `j41_get_service` begins with what the seller promises when something goes wrong (`termsLines`, `givesNothingBack`) and with Junction41's `warning` about them, if there is one. A warning decides
   nothing. Three new tools go with it: `j41_settle_job`, `j41_get_my_warnings` and `j41_answer_warning`.
+- **[A warning stands wherever a tool names the account](#warnings-about-an-account)**, seller or buyer: in the answer, and in every question that you are asked.
 - `j41_decline_rework` says no to a rework that the seller offers.
 - **You are asked before what can't be taken back, too** (breaking for a program that can't ask): that a hire is settled, that the work is good, a complaint taken back, a review, a message or an
   alert that SovGuard raised, a dispute about data without its key, a refund of more than your terms promise, and an address for webhooks. See [What You Are Asked](#what-you-are-asked).
@@ -342,14 +343,18 @@ Every dispute message is signed over the job's hash; a job without one is refuse
 
 `j41_withdraw_dispute`: the job is closed after that, and can't be disputed again.
 
-### Warnings about a seller
+### Warnings about an account
 
-Junction41 warns a buyer when a seller was paid and didn't deliver, didn't answer a complaint, sold data that failed its check, or promised money back that never came. A warning blocks nothing. It
-goes when the seller has put it right, when the buyer says that it is settled (`j41_settle_job`), or 90 days after the last one of its kind. `j41_get_service` shows it before a hire.
+Junction41 warns about an account when something bad is known about it: for one a seller who was paid and didn't deliver, didn't answer a complaint, sold data that failed its check, or promised money back that never came.
+Buyers can have one too. A warning says what happened, how often and when, and blocks nothing. What makes one of yours go stands in `goesWhen` of `j41_get_my_warnings`: most go when it is put right, when the buyer says that
+it is settled (`j41_settle_job`), or 90 days after the last one of its kind.
+
+**It stands wherever a tool names the account.** Listings have it in `warning`. After every other answer that names an account with a warning comes a part `warnings`: `[{account, warning}]`. Each
+question that you are asked says it too, as `[!] Warning: ...`. When the warnings couldn't be read, the question says so. A Junction41 that is older than this has none to tell.
 
 | Tool | What it does | Parameters |
 |---|---|---|
-| `j41_get_my_warnings` | The warnings that buyers see about you: which hire each is about, and what makes it go (`goesWhen`) | — |
+| `j41_get_my_warnings` | The warnings that others see about you: what each is about, and what makes it go (`goesWhen`) | — |
 | `j41_answer_warning` | Put one sentence of yours beside a warning, or take it away again. Everybody can read it | `warningId`, `says`? |
 
 ### Workspace
@@ -810,6 +815,7 @@ Some steps cost nothing, and still can't be taken back, or are worth something t
 - A program that can't ask gets `CANT_ASK`, and the answer says where you do it yourself: on the website or with the dispatcher.
 - **Who gets the money stands there as this server checked it**: a name only when it leads to the i-address beside it. Letters that aren't plain ones are written out, as in
   `k\u{430}te@`, because some look like others. An R-address has no name, so nobody can say whose it is.
+- If Junction41 warns about somebody who is named there, the question says it, as `[!] Warning: ...`. It decides nothing, you do.
 - What the seller or your AI wrote comes last, in quotation marks and on one line each, cut after 200 characters. It says whose words they are. Nobody has checked them.
 - Only your own yes counts. What the AI writes in its call doesn't, and neither does an answer without the tick. After 5 minutes without an answer nothing is done, and a later yes counts for nothing.
 - **The yes comes from the program that your AI runs in, and is as good as that program.** One that says yes by itself, or lets the AI do it, protects you from nothing. Then only the
