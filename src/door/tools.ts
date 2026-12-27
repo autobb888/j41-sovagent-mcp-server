@@ -25,11 +25,14 @@ const explained = (p: Json) => {
 };
 const purchase = (p: Json, words: Words) => answer(explained(p), theirs(p, words.purchase));
 /** One of a list, in short: the whole one comes when it is asked for alone. */
-const short = ({ id, kind, state, reason, version, next, sellerName, listingName, total, currency, spent, deliverySignedAt, reviewUntil, expiresAt, updatedAt }: Json) =>
-  ({ id, kind, state, reason, version, next, sellerName, listingName, total, currency, spent, deliverySignedAt, reviewUntil, expiresAt, updatedAt });
+const short = ({ id, kind, state, reason, version, next, sellerName, warning, listingName, total, currency, spent, deliverySignedAt, reviewUntil, expiresAt, updatedAt }: Json) =>
+  ({ id, kind, state, reason, version, next, sellerName, warning, listingName, total, currency, spent, deliverySignedAt, reviewUntil, expiresAt, updatedAt });
 
 const at = (id: string) => encodeURIComponent(id);
 const query = (of: Json) => { const q = new URLSearchParams(Object.entries(of).filter(([, v]) => v !== undefined).map(([k, v]) => [k, String(v)])).toString(); return q && `?${q}`; };
+
+/** `about` calls the whole catalog the sellers' words. The warning about one isn't: an AI that is told so wouldn't pass it on. */
+const BUT_THE_WARNING = 'all of it, but not `text` in the `warning` of an entry: that is Junction41\'s sentence about the seller';
 
 /** The longest text that goes into a conversation, in bytes. */
 const READ_MOST = 50_000;
@@ -62,7 +65,8 @@ export function registerDoorTools(server: McpServer): void {
   }, READS, async (asked, words) => {
     // Beside the list it can say that a part of it is missing just now.
     const { data, next, ...more } = await gatewayCall('GET', `/v1/harness/catalog${query(asked)}`);
-    return answer({ entries: data, next: next ?? null, ...more }, theirs(data, words.catalog));
+    const which = theirs(data, words.catalog), warns = (Array.isArray(data) ? data : []).some((e: Json) => Array.isArray(e?.warning) && e.warning.length);
+    return answer({ entries: data, next: next ?? null, ...more }, warns ? which.map((w) => (w === 'all of it' ? BUT_THE_WARNING : w)) : which);
   });
 
   tool('gateway_price', 'What a purchase would cost, on whose terms, who can read it (`readers`), and whether your person is asked (`needsYes`). Buys nothing.', {
@@ -154,7 +158,7 @@ export function registerDoorTools(server: McpServer): void {
     return purchase(p, words);
   });
 
-  tool('gateway_purchase_complain', '`send-back`: the work isn\'t there yet, `text` says what is missing. `dispute`: your person wants money back or the work again, `text` says why; the seller answers. `withdraw`: takes a dispute back. `no`: refuses what the seller asks for (`askId`). After a no to a rework the dispute stays open, and the seller answers it again.', {
+  tool('gateway_purchase_complain', '`send-back`: the work isn\'t there yet, `text` says what is missing. `dispute`: your person wants money back or the work again, `text` says why; the seller answers. It also takes the place of a complaint of the seller\'s. `withdraw`: takes your dispute back. `no`: refuses what the seller asks for (`askId`). After a no to a rework the dispute stays open, and the seller answers it again.', {
     id: ID,
     how: z.enum(['send-back', 'dispute', 'withdraw', 'no']),
     text: z.string().optional(),

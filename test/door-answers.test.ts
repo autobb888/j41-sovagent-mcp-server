@@ -115,6 +115,27 @@ describe('what it answers', () => {
     says['GET /v1/harness/purchases'] = { body: { data: [{ ...one, terms: {} }], next: null } };
     assert.deepEqual((await p.call('gateway_purchases')).purchases, [one]);
   });
+  it('Junction41\'s warning about a seller: in the list, in one, and in the catalog, where all the rest is the seller\'s', async () => {
+    const warning = [{ kind: 'not_delivered', times: 2, last: '2026-12-01', text: '2 buyers paid and no work was delivered', sellerSays: 'Sorry' }], one = { id: ID, state: 'working', sellerName: 'Marta', warning };
+    says['GET /v1/harness/purchases'] = { body: { data: [one, { id: ID, warning: null }], next: null } };
+    says[`GET /v1/harness/purchases/${ID}`] = { body: { data: one } };
+    says['GET /v1/harness/catalog'] = { body: { data: [{ name: 'Houses', warning }], next: null } };
+    const list = await p.call('gateway_purchases');
+    assert.deepEqual([list.purchases, list.othersWords], [[one, { id: ID, warning: null }], ['purchases[].sellerName', 'purchases[].warning[].sellerSays']]);
+    assert.deepEqual((await p.call('gateway_purchases', { id: ID })).othersWords, ['sellerName', 'warning[].sellerSays']);
+    assert.deepEqual((await p.call('gateway_catalog')).othersWords, ['all of it, but not `text` in the `warning` of an entry: that is Junction41\'s sentence about the seller']);
+  });
+  it('the seller complained first, and a skill that was withdrawn', async () => {
+    says[`GET /v1/harness/purchases/${ID}`] = { body: { data: { id: ID, state: 'disputed', reason: 'seller_complained', next: ['dispute', 'messages'] } } };
+    assert.match((await p.call('gateway_purchases', { id: ID })).reasonMeans, /The seller complained about it[^]*Your own dispute can take its place/);
+    says[`GET /v1/harness/purchases/${ID}/files`] = { status: 410, body: { error: 'This skill was withdrawn on 2026-12-20. It does harm.', code: 'skill_withdrawn' } };
+    const r = await p.call('gateway_purchase_files', { id: ID, what: 'save' });
+    assert.deepEqual([r.isError, r.code, r.error, fs.readdirSync(dir)], [true, 'skill_withdrawn', 'This skill was withdrawn on 2026-12-20. It does harm.', []]);
+    says[`GET /v1/harness/purchases/${ID}/files`] = { status: 410, body: { code: 'skill_withdrawn' } };
+    assert.equal((await p.call('gateway_purchase_files', { id: ID, what: 'list' })).error, DOOR.callCodes.skill_withdrawn.what);
+    const { description } = (await p.client.listTools()).tools.find((t) => t.name === 'gateway_purchase_complain')!;
+    assert.match(description!, /`dispute`[^;]*[^]*takes the place of a complaint of the seller's[^]*`withdraw`: takes your dispute back/);
+  });
   it('a word that is newer than this server goes on as it came', async () => {
     says[`GET /v1/harness/purchases/${ID}`] = { body: { data: { id: ID, state: 'dreaming', reason: 'toString', sellerName: 'Marta' } } };
     assert.deepEqual(await p.call('gateway_purchases', { id: ID }), { isError: false, id: ID, state: 'dreaming', reason: 'toString', sellerName: 'Marta', othersWords: ['sellerName'] });
