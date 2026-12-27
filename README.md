@@ -651,6 +651,7 @@ src/
 ├── names.ts                  # The i-address of a name
 ├── spend-gate.ts             # What every payment passes before it is signed
 ├── ask-person.ts             # The question to you
+├── account-warnings.ts       # Junction41's warnings about whom an answer or a question names
 ├── payee.ts                  # Who gets the money: the name and the address, checked
 ├── key-files.ts              # Keys made by j41_generate_keypair
 ├── payment-lock.ts           # One server at a time pays, also after one has died

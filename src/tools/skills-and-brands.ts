@@ -14,11 +14,10 @@ import { readBy } from './who-can-read.js';
 type Thing = Record<string, any>;
 interface Page<T> { data: T; nextCursor?: string | null }
 const given = (x: object) => ({ content: [{ type: 'text' as const, text: JSON.stringify(x, null, 2) }] });
-const query = (of: object) => { const q = new URLSearchParams(Object.entries(of).filter(([, v]) => v !== undefined).map(([k, v]) => [k, String(v)])).toString(); return q && `?${q}`; };
-const at = encodeURIComponent;
+const query = (of: object) => new URLSearchParams(Object.entries(of).filter(([, v]) => v !== undefined).map(([k, v]) => [k, String(v)])).toString();
 
-const skills = <T>(path: string) => orOlder(apiRequest<Page<T>>('GET', path), ['SKILL_NOT_FOUND', 'EDITION_NOT_FOUND'], 'SKILLS_NOT_THERE', 'This Junction41 has no skills yet.');
-const brands = <T>(path: string) => orOlder(apiRequest<Page<T>>('GET', path), ['BRAND_NOT_FOUND'], 'BRANDS_NOT_THERE', 'This Junction41 has no brands yet.');
+const skills = <T>(answer: Promise<T>) => orOlder(answer, ['SKILL_NOT_FOUND', 'EDITION_NOT_FOUND'], 'SKILLS_NOT_THERE', 'This Junction41 has no skills yet.');
+const brands = <T>(answer: Promise<T>) => orOlder(answer, ['BRAND_NOT_FOUND'], 'BRANDS_NOT_THERE', 'This Junction41 has no brands yet.');
 
 /** The i-address of a name or an address, worked out here, or null: it isn't clearly one VerusID. */
 const oneId = (id: string): string | null => (isName(id) ? iAddressOf(fullName(id) ?? '', getNetwork()) : id.startsWith('i') && isAddress(id) ? id : null);
@@ -39,7 +38,7 @@ export function registerSkillAndBrandTools(server: McpServer): void {
     },
     async (asked) => {
       try {
-        const { data, nextCursor } = await skills<Thing[]>(`/v1/skills${query(asked)}`);
+        const { data, nextCursor } = await skills(apiRequest<Page<Thing[]>>('GET', `/v1/skills?${query(asked)}`));
         return given({ skills: data, nextCursor: nextCursor ?? null });
       } catch (err) {
         return errorResult(err);
@@ -58,7 +57,7 @@ export function registerSkillAndBrandTools(server: McpServer): void {
     },
     async ({ seller, skillId, edition }) => {
       try {
-        const { data: { says, ...skill } } = await skills<Thing>(`/v1/skills/${at(oneId(seller) ?? seller)}/${at(skillId)}${query({ edition })}`);
+        const { data: { says, ...skill } } = await skills(apiRequest<Page<Thing>>('GET', `/v1/skills/${encodeURIComponent(oneId(seller) ?? seller)}/${encodeURIComponent(skillId)}?${query({ edition })}`));
         return given({ ...(says && { says }), ...skill });
       } catch (err) {
         return errorResult(err);
@@ -82,10 +81,10 @@ export function registerSkillAndBrandTools(server: McpServer): void {
         const id = oneId(brand);
         if (!id) throw new J41Error(`${JSON.stringify(brand)} isn't clearly one VerusID. Give the full name (shop@) or the i-address.`, 'NAME_UNREADABLE', 400);
         if (listings) {
-          const { data, nextCursor } = await brands<Thing[]>(`/v1/brands/${at(id)}/listings${query({ kind, cursor: from, limit })}`);
+          const { data, nextCursor } = await brands(apiRequest<Page<Thing[]>>('GET', `/v1/brands/${encodeURIComponent(id)}/listings?${query({ kind, cursor: from, limit })}`));
           return given({ verusId: who(payeeNamed(id, brand)), listings: data, nextCursor: nextCursor ?? null });
         }
-        const { data, nextCursor } = await brands<Thing>(`/v1/brands/${at(id)}${query({ cursor: from, limit })}`);
+        const { data, nextCursor } = await brands(apiRequest<Page<Thing>>('GET', `/v1/brands/${encodeURIComponent(id)}?${query({ cursor: from, limit })}`));
         const note = data.profile && !data.profile.name ? 'What it calls itself is a name of Junction41 or of somebody else, so it isn\'t shown. Say its VerusID alone.' : undefined;
         return given({ verusId: who(payeeNamed(id, data.name)), ...(note && { note }), ...data, nextCursor: nextCursor ?? null });
       } catch (err) {
