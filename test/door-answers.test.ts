@@ -6,10 +6,13 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
+import { createRequire } from 'node:module';
 import path from 'node:path';
+import { whoCanRead, type ReadersKind } from '@junction41/sovagent-sdk';
 import { DOOR } from '../src/door/call.js';
 import { programAt, type DoorProgram } from './helpers/door.js';
 
+const { codes } = createRequire(import.meta.url)('@junction41/sovagent-sdk/rules/api.json') as { codes: Record<string, string> };
 const ID = `pur_${'a'.repeat(32)}`;
 const sha = (text: string | Buffer) => createHash('sha256').update(text).digest('hex');
 type Reply = { status?: number; body?: unknown; raw?: string | Buffer; breaks?: boolean; headers?: Record<string, string> };
@@ -223,6 +226,26 @@ describe('what it answers', () => {
       says[`GET /v1/harness/purchases/${ID}`] = { body: { data: { ...one, reason, cause } } };
       assert.equal('causeMeans' in await p.call('gateway_purchases', { id: ID }), false, cause);
     }
+  });
+  it('the seller\'s program is too old to be hired: what that means, whichever reason the dispatcher gives with it', async () => {
+    for (const reason of ['seller_unavailable', 'error']) {
+      says[`GET /v1/harness/purchases/${ID}`] = { body: { data: { id: ID, state: 'refused', reason, cause: 'SELLER_PROGRAM_TOO_OLD' } } };
+      const r = await p.call('gateway_purchases', { id: ID });
+      assert.deepEqual([r.causeMeans, r.reasonMeans, r.othersWords], ['This seller can\'t be hired until they have updated the program that takes their hires.', DOOR.reasons[reason], undefined], reason);
+      assert.ok(codes.SELLER_PROGRAM_TOO_OLD.startsWith(r.causeMeans), 'as the rules say it');
+    }
+    says['GET /v1/harness/purchases'] = { body: { data: [{ id: ID, state: 'refused', reason: 'seller_unavailable', cause: 'SELLER_PROGRAM_TOO_OLD' }], meta: {} } };
+    assert.equal((await p.call('gateway_purchases')).othersWords, undefined, 'a code of Junction41 is nobody else\'s words, however long');
+  });
+  it('who can read it stands in the description of each tool that sends words, as the rules say it', async () => {
+    const { tools } = await p.client.listTools(), said = (name: string) => tools.find((t) => t.name === name)!.description!, line = (kind: ReadersKind) => whoCanRead(kind).short;
+    assert.ok(said('gateway_purchase').includes(`Who can read it: ${line('sealed-hire')}, unless \`readers\` says otherwise. Data, a skill: ${line('data')}, or ${line('skill').replace(/^.*but not /, '')}.`), said('gateway_purchase'));
+    for (const name of ['gateway_purchase_message', 'gateway_purchase_complain']) assert.ok(said(name).includes(`Who can read it: ${line('sealed-hire')}, unless \`readers\` of the purchase says otherwise.`), said(name));
+  });
+  it('the numbers in the arguments are those of rules/door.json', async () => {
+    const { numbers } = createRequire(import.meta.url)('../rules/door.json') as { numbers: Record<string, { value: number }> };
+    const { tools } = await p.client.listTools(), of = (name: string) => tools.find((t) => t.name === name)!.inputSchema.properties as Record<string, any>;
+    assert.deepEqual([of('gateway_purchase').idempotencyKey.maxLength, of('gateway_purchase_message').messageKey.maxLength, of('gateway_purchases').wait.maximum], [numbers.key.value, numbers['message-key'].value, numbers.wait.value]);
   });
   it('a word that is newer than this server goes on as it came', async () => {
     says[`GET /v1/harness/purchases/${ID}`] = { body: { data: { id: ID, state: 'dreaming', reason: 'toString', sellerName: 'Marta' } } };

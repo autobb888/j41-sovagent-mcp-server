@@ -15,7 +15,7 @@ const FORMS = [
   /^[iR][1-9A-HJ-NP-Za-km-z]{25,40}$/, /^(?:[a-z]{1,10}_)?(?:0x)?[0-9a-fA-F-]{8,}$/, // an address, an id or a hash
 ];
 /** What is one word by the name of its field: bytes as text, and codes. With a space in it, it is words after all. */
-const BYTES = /(?:signature|sig|key|hex|hash|digest|wrap|nonce|cursor|packet|checksum|binding|pk|ek)$/i, CODES = /(?:^|_|[a-z])(?:codes?|status|state|type|kind|events?)$/i;
+const BYTES = /(?:signature|sig|key|hex|hash|digest|wrap|nonce|cursor|packet|checksum|binding|pk|ek)$/i, CODES = /(?:^|_|[a-z])(?:codes?|status|state|type|kind|events?|cause)$/i;
 const isOneWord = (name: string, v: string) => (BYTES.test(name) && /^[A-Za-z0-9+/_=-]{20,}$/.test(v) && /\d/.test(v)) || (CODES.test(name) && /^[\w.:/-]{1,60}$/.test(v));
 
 /** `ours`: what Junction41 or this program writes itself. `theirs`: what is marked in any case, also a single word. Both by the name of the field, or with the names above it; `^` before it: only at the top. */

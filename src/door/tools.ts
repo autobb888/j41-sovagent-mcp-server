@@ -33,9 +33,15 @@ const anewFrom = ({ disputeFrom: from, reason }: Json) => (from === undefined ||
 /** Where nobody pays for this program yet: how a person begins. */
 const BEGIN = 'On their computer your person can make a VerusID that only buys: j41-dispatcher buyer add <name>. It asks for the name of the program, and shows the token that this server needs then.';
 
+/** Who can read what is sent, as rules/readers.json of the SDK says it: this half loads nothing of the SDK, so test/door-answers.test.ts holds the two together. */
+const READ_BY = 'Who can read it: No server of Junction41 can read this hire, unless `readers`';
+
+/** A seller whose program Junction41 calls too old for a hire. The door's own causes are those of a seller who says no. */
+const TOO_OLD = 'This seller can\'t be hired until they have updated the program that takes their hires.';
+
 /** A purchase or a price, with what its state, its reason and the state of its review mean. */
 const explained = (p: Json) => {
-  const stateMeans = meaningOf(DOOR.states, p.state), reasonMeans = meaningOf(DOOR.reasons, p.reason), causeMeans = p.reason === 'seller_declined' ? meaningOf(DOOR.causes, p.cause) : undefined, reviewMeans = meaningOf(DOOR.reviews, p.review?.state);
+  const stateMeans = meaningOf(DOOR.states, p.state), reasonMeans = meaningOf(DOOR.reasons, p.reason), causeMeans = p.cause === 'SELLER_PROGRAM_TOO_OLD' ? TOO_OLD : p.reason === 'seller_declined' ? meaningOf(DOOR.causes, p.cause) : undefined, reviewMeans = meaningOf(DOOR.reviews, p.review?.state);
   return { ...p, ...(stateMeans ? { stateMeans } : {}), ...(reasonMeans ? { reasonMeans: p.reason === 'no_buyer_agent' ? `${reasonMeans} ${BEGIN}` : reasonMeans } : {}), ...(causeMeans ? { causeMeans } : {}), ...(reviewMeans ? { reviewMeans } : {}), ...anewFrom(p), ...unread(p) };
 };
 const purchase = (p: Json, words: Words) => answer(explained(p), theirs(p, words.purchase));
@@ -92,7 +98,8 @@ export function registerDoorTools(server: McpServer): void {
     ...WISH, maxTotal: z.string().max(30).optional(),
   }, READS, async (wish, words) => purchase((await gatewayCall('POST', '/v1/harness/purchases/price', wish, { lost: 'Your dispatcher didn\'t answer in time. Nothing was bought. Ask again.' })).data, words));
 
-  tool('gateway_purchase', 'Buys. SPENDS your person\'s money, up to `maxTotal`, as their rules allow; else it waits for their yes. Ask gateway_price first, and tell them of each `warning`, and where `warningUnknown` stands, that it isn\'t known. It goes on by itself: follow it with gateway_purchases. A bought skill is a file: only your person adds one to an AI, with `j41-dispatcher skill add`.', {
+  tool('gateway_purchase', 'Buys. SPENDS your person\'s money, up to `maxTotal`, as their rules allow; else it waits for their yes. Ask gateway_price first, and tell them of each `warning`, and where `warningUnknown` stands, that it isn\'t known. It goes on by itself: follow it with gateway_purchases. A bought skill is a file: only your person adds one to an AI, with `j41-dispatcher skill add`. ' +
+    `${READ_BY} says otherwise. Data, a skill: Junction41 can read this order, but not its data, or the skill.`, {
     idempotencyKey: z.string().max(128).describe('Your own name for this purchase. The same key and the same call is the same purchase, never paid twice'),
     ...WISH,
     maxTotal: z.string().max(30).describe('The most that all of it may cost, with fees and extras, such as "2.5"'),
@@ -145,7 +152,7 @@ export function registerDoorTools(server: McpServer): void {
     return answer({ no: f.no, name: f.name, text }, ['all of it']);
   });
 
-  tool('gateway_purchase_message', 'The chat with the seller (not for data). Without `text` it reads, with `text` it writes.', {
+  tool('gateway_purchase_message', `The chat with the seller (not for data). Without \`text\` it reads, with \`text\` it writes. ${READ_BY} of the purchase says otherwise.`, {
     id: ID,
     text: z.string().optional(),
     messageKey: z.string().max(100).optional().describe('The same key is one message. Left out, the same text is'),
@@ -177,7 +184,8 @@ export function registerDoorTools(server: McpServer): void {
     return purchase(p, words);
   });
 
-  tool('gateway_purchase_complain', '`send-back`: the work isn\'t there yet, `text` says what is missing. `dispute`: your person wants money back or the work again, `text` says why; the seller answers. It also takes the place of a complaint of the seller\'s. `withdraw`: takes back only the complaint that you made through this purchase. `no`: refuses what the seller asks for (`askId`). After a no to a rework the dispute stays open, and the seller answers it again. While they do the work again, a new dispute goes only from `disputeFrom` on. `wrong_state` with the cause `not_yours`: it is your person\'s, leave it alone.', {
+  tool('gateway_purchase_complain', '`send-back`: the work isn\'t there yet, `text` says what is missing. `dispute`: your person wants money back or the work again, `text` says why; the seller answers. It also takes the place of a complaint of the seller\'s. `withdraw`: takes back only the complaint that you made through this purchase. `no`: refuses what the seller asks for (`askId`). After a no to a rework the dispute stays open, and the seller answers it again. While they do the work again, a new dispute goes only from `disputeFrom` on. `wrong_state` with the cause `not_yours`: it is your person\'s, leave it alone. ' +
+    `${READ_BY} of the purchase says otherwise.`, {
     id: ID,
     how: z.enum(['send-back', 'dispute', 'withdraw', 'no']),
     text: z.string().optional(),
