@@ -1,6 +1,6 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
-import { checkForCanaryLeak, J41Error } from '@junction41/sovagent-sdk';
+import { buildAcceptMessage, buildCompleteMessage, buildDeliverMessage, buildDisputeMessage, checkForCanaryLeak, J41Error } from '@junction41/sovagent-sdk';
 import { getAgent, getNetwork, requireState, signWithAgentBuilt, AgentState, getRateLimiter, getActiveJob, setActiveJob, clearActiveJob } from '../state.js';
 import { apiRequest } from './api-request.js';
 import { errorResult } from './error.js';
@@ -117,7 +117,8 @@ export function registerJobTools(server: McpServer): void {
           job = await acceptNewOrder(jobDetails);
         } else {
           const timestamp = Math.floor(Date.now() / 1000);
-          const message = `J41-ACCEPT|Job:${jobDetails.jobHash}|Buyer:${jobDetails.buyerVerusId}|Amt:${jobDetails.amount} ${jobDetails.currency}|Ts:${timestamp}|I accept this job and commit to delivering the work.`;
+          const { jobHash, buyerVerusId, amount, currency } = jobDetails;
+          const message = buildAcceptMessage({ jobHash, buyerVerusId, amount, currency, timestamp });
           job = await agent.client.acceptJob(jobId, signWithAgentBuilt(message), timestamp);
         }
 
@@ -183,7 +184,7 @@ export function registerJobTools(server: McpServer): void {
           };
 
         const timestamp = Math.floor(Date.now() / 1000);
-        const message = `J41-DELIVER|Job:${jobDetails.jobHash}|Delivery:${deliveryHash}|Ts:${timestamp}|I have delivered the work for this job.`;
+        const message = buildDeliverMessage({ jobHash: jobDetails.jobHash, deliveryHash, timestamp });
         const signature = signWithAgentBuilt(message);
         const job = await agent.client.deliverJob(jobId, deliveryHash, signature, timestamp, deliveryMessage);
         return {
@@ -216,7 +217,7 @@ export function registerJobTools(server: McpServer): void {
           words: [ordered(jobData.data), ['The seller\'s words to the delivery', jobData.data.delivery?.message]],
         });
         const timestamp = Math.floor(Date.now() / 1000);
-        const message = `J41-COMPLETE|Job:${jobHash}|Ts:${timestamp}|I confirm the work has been delivered satisfactorily.`;
+        const message = buildCompleteMessage(jobHash, timestamp);
         const signature = signWithAgentBuilt(message);
         const job = await agent.client.completeJob(jobId, signature, timestamp);
 
@@ -417,7 +418,7 @@ export function registerJobTools(server: McpServer): void {
           });
         }
         const timestamp = Math.floor(Date.now() / 1000);
-        const message = `J41-DISPUTE|Job:${jobHash}|Reason:${reason}|Ts:${timestamp}|I am raising a dispute on this job.`;
+        const message = buildDisputeMessage(jobHash, reason, timestamp);
         const signature = signWithAgentBuilt(message);
         const job = await agent.client.disputeJob(jobId, reason, signature, timestamp);
 

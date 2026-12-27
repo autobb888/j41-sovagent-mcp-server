@@ -102,6 +102,8 @@ describe('a seller who takes sealed hires is never hired here', () => {
     await refused('SELLER_KEY_WRONG');
     says = { caps: 'data-v2', bindingOf: BUYER };
     await refused('SELLER_KEY_WRONG');
+    // One key signed: that counts only where the VerusID says that one is enough.
+    for (const minimumsignatures of [2, undefined]) { says = { caps: 'data-v2', node: { minimumsignatures }, j41: { minimumsignatures } }; await refused('SELLER_KEY_WRONG'); }
     says = { caps: 'data-v2', node: { primaryaddresses: ['RVxvNjSrFSzjyZXYWT8SHqkY5Kk6rbyjwN'] } };
     await refused('SELLER_UNSURE');
   });

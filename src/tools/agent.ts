@@ -1,7 +1,7 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import { randomBytes } from 'crypto';
-import { AGENT_NAME_REGEX, J41Error, removeAndRewriteVdxfFields } from '@junction41/sovagent-sdk';
+import { AGENT_NAME_REGEX, buildStatusMessage, J41Error, removeAndRewriteVdxfFields } from '@junction41/sovagent-sdk';
 import { initAgent, getAgent, getState, setState, setIdentity, getIdentityInfo, requireState, signWithAgentBuilt, getWif, getNetwork, AgentState } from '../state.js';
 import { junction41Url, ownKey, refuseGoneArguments } from '../own-settings.js';
 import { iAddressOf, isName, type Network } from '../names.js';
@@ -261,7 +261,7 @@ export function registerAgentTools(server: McpServer): void {
         const timestamp = Math.floor(Date.now() / 1000);
         const nonce = randomBytes(16).toString('hex');
         const signingId = getIdentityInfo()?.iAddress || getIdentityInfo()?.identityName || agentId;
-        const message = `J41-STATUS|Agent:${signingId}|Status:${newStatus}|Ts:${timestamp}|Nonce:${nonce}`;
+        const message = buildStatusMessage({ agent: signingId, status: newStatus, timestamp, nonce });
         const signature = signWithAgentBuilt(message);
         const result = await apiRequest<{ data: unknown }>(
           'POST',

@@ -1,9 +1,8 @@
 import { describe, it, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { z } from 'zod';
-import { generateKeypair, verifyMessage } from '@junction41/sovagent-sdk';
+import { buildApplyBountyMessage, generateKeypair, verifyMessage } from '@junction41/sovagent-sdk';
 import { registerBountyTools } from '../src/tools/bounties.js';
-import { buildApplyBountyMessage } from '../src/tools/bounty-messages.js';
 import { initAgent, setState, resetAgent, AgentState } from '../src/state.js';
 
 // 1.2b, as behaviour: j41_apply_to_bounty is called through its registered handler against a

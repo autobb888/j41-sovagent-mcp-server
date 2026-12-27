@@ -6,7 +6,7 @@
  *   J41-REWORK-ACCEPT|Job:<job hash>|Ts:<seconds>
  *   J41-DISPUTE-WITHDRAW|Job:<job hash>|Ts:<seconds>
  * A signature over anything else of the job, for example over the buyer's own signature
- * (`signatures.request`), is refused with 401. The first two are built by the SDK.
+ * (`signatures.request`), is refused with 401. The SDK builds them.
  */
 
 /** The job's hash as the platform stores it (32 hex), or a refusal: never another field. */
@@ -16,12 +16,4 @@ export function jobHashForSigning(job: { jobHash?: unknown } | null | undefined)
     throw new Error('The platform returned no job hash for this job; refusing to sign a dispute message over anything else.');
   }
   return h;
-}
-
-/**
- * The buyer takes the dispute back. The SDK builds the same text (buildDisputeWithdrawMessage,
- * since 2.17). The job hash is whole here: a shortened one is refused.
- */
-export function buildDisputeWithdrawMessage(jobHash: string, timestamp: number): string {
-  return `J41-DISPUTE-WITHDRAW|Job:${jobHash}|Ts:${timestamp}`;
 }

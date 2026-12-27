@@ -1,12 +1,12 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
-import { buildDisputeRespondMessage, buildReworkAcceptMessage, type Job } from '@junction41/sovagent-sdk';
+import { buildDisputeRespondMessage, buildDisputeWithdrawMessage, buildReworkAcceptMessage, type Job } from '@junction41/sovagent-sdk';
 import { plainOr, type Asker } from '../ask-person.js';
 import { getAgent, requireState, signWithAgentBuilt, AgentState } from '../state.js';
 import { apiRequest } from './api-request.js';
 import { errorResult } from './error.js';
 import { agreedPrice, withRaisedHire } from './agreed-price.js';
-import { jobHashForSigning, buildDisputeWithdrawMessage } from './dispute-messages.js';
+import { jobHashForSigning } from './dispute-messages.js';
 import { askStep, ordered, sellerOf } from './ask-step.js';
 import { notWhenSealed, plain, whoCanRead, withoutShownWords } from './sealed.js';
 import { reworkYes, type Dispute } from './signed-steps.js';

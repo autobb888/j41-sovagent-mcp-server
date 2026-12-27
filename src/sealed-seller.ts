@@ -6,8 +6,7 @@
  * key binding, which Junction41 keeps. One yes is enough. "They don't take them" counts only when every source was heard and says
  * so. The dispatcher decides in the same way (src/sealed-hires/seller-says.js there).
  */
-import { createHash } from 'node:crypto';
-import { J41Error, keyAddress, payAddressesOf, readRunner, verifySigndataOffline, type Runner } from '@junction41/sovagent-sdk';
+import { identitySigned, J41Error, keyAddress, payAddressesOf, readRunner, type Runner } from '@junction41/sovagent-sdk';
 import { identityByNode, REVOKED, type ChainIdentity } from './chain-node.js';
 import { getAgent } from './state.js';
 import type { Network } from './names.js';
@@ -77,11 +76,11 @@ export async function readSeller(iAddress: string, network: Network): Promise<Se
   if (new Set(here.map(keysOf)).size > 1) {
     throw no('Junction41 and the Verus node don\'t say the same about this seller\'s identity. One of them may be some blocks behind. Try again in a few minutes.', 'SELLER_UNSURE', 503);
   }
-  const text = String(served.binding);
-  const isTheirs = BINDING.exec(text)?.[1] === iAddress && verifySigndataOffline({
-    signature: String(served.bindingSig), signerIAddress: iAddress, network, datahashHex: createHash('sha256').update(text, 'utf8').digest('hex'),
-    primaryAddresses: here[0].primaryaddresses ?? [], minimumSignatures: here[0].minimumsignatures ?? 1,
-  }).verified === true;
+  const text = String(served.binding), now = Math.floor(Date.now() / 1000), { primaryaddresses = [], minimumsignatures = NaN } = here[0];
+  const isTheirs = BINDING.exec(text)?.[1] === iAddress && identitySigned({
+    identity: { iaddress: iAddress, keys: { iaddress: iAddress, primaryAddresses: primaryaddresses, minimumSignatures: minimumsignatures, readAt: now } },
+    text, signatures: String(served.bindingSig), form: 'data', at: { now }, network,
+  }).ok;
   if (!isTheirs) throw no('The key that Junction41 gives for this seller isn\'t one that the seller has signed, so nobody can say which hires they take. Ask the seller.', 'SELLER_KEY_WRONG', 409);
   return readable;
 }

@@ -1,5 +1,6 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
+import { buildApplyBountyMessage, buildBountyAwardMessage, buildPostBountyMessage } from '@junction41/sovagent-sdk';
 import { requireState, signWithAgentBuilt, AgentState } from '../state.js';
 import { feeOf, toSats } from '../allowlist.js';
 import { askPerson, coin, inFull, isNative, plainOr, readableAmount, who } from '../ask-person.js';
@@ -9,7 +10,6 @@ import { apiRequest } from './api-request.js';
 import { beforeAward } from './before-hire.js';
 import { errorResult } from './error.js';
 import { readBy } from './who-can-read.js';
-import { buildPostBountyMessage, buildApplyBountyMessage, buildBountyAwardMessage } from './bounty-messages.js';
 
 export function registerBountyTools(server: McpServer): void {
   server.tool(
