@@ -55,6 +55,11 @@ describe('a hire is asked for once more before it is paid', () => {
       const r = await run();
       assert.deepEqual([r.isError, sent.length, asked(), w.asked], [false, 1, 1, []], JSON.stringify(r));
     });
+    it(`${how}: its payment waits to be in a block, and nothing is paid beside it`, async () => {
+      stands({ status: 'paused', pauseReason: 'PAYMENT_NOT_MINED', pausedFromStatus: 'in_progress' }); listed(seller(), fee());
+      const r = await run();
+      refused(r, new RegExp(`the hire ${JOB} waits until its payment is in a block, and takes no other one before\\. Nothing was paid\\. Wait: it goes on by itself then\\.`));
+    });
     it(`${how}: the seller said no, and the answer has the reason`, async () => {
       stands({ status: 'cancelled', declined: NO }); listed(seller(), fee());
       const r = await run();
@@ -156,6 +161,16 @@ describe('a hire is asked for once more before it is paid', () => {
     const more = { amount: 10, agreed: 10, sent: 8, raised: ['extension-e1'] }, moreFee = { amount: 0.5, agreed: 0.5, sent: 0.4, raised: ['extension-e1'] };
     const run = () => payAll([TO, 2], [FEE, 0.1]);
     const paid = { txid: TXID, platformFeeTxid: TXID };
+    it('not while the payment of the hire waits to be in a block', async () => {
+      listed(seller(more), fee(moreFee)); stands({ status: 'paused', pauseReason: 'PAYMENT_NOT_MINED', payment: paid });
+      refused(await run(), /waits until its payment is in a block.*Nothing more was paid\. Wait/, [[8, 0.4], []]);
+    });
+    for (const over of [{ status: 'in_progress', pauseReason: 'PAYMENT_NOT_MINED' }, { status: 'paused', pauseReason: null }, { status: 'paused', pauseReason: 'IDLE' }]) {
+      it(`are paid with ${JSON.stringify(over)}: another pause, or a reason that is left over from before`, async () => {
+        listed(seller(more), fee(moreFee)); stands({ ...over, payment: paid });
+        assert.deepEqual([(await run()).isError, sent.length], [false, 1]);
+      });
+    }
     for (const status of ['in_progress', 'paused', 'delivered', 'rework']) {
       it(`are paid while the hire is ${status}`, async () => {
         listed(seller(more), fee(moreFee)); stands({ status, payment: paid });

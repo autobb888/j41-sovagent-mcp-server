@@ -36,9 +36,13 @@ export async function hireNow(jobId: string): Promise<HireNow> {
 /** A seller who picks who can order has taken it. */
 export const isTaken = (now: HireNow): boolean => 'job' in now && !['requested', 'cancelled'].includes(now.job.status);
 
+/** Its payment isn't in a block yet, and Junction41 holds the hire up until it is. The reason alone can be left over from before. */
+const isHeld = (job: Thing): boolean => job.status === 'paused' && job.pauseReason === 'PAYMENT_NOT_MINED';
+
 /** What speaks against any payment for it. An order of data says until when it can be paid: in its extra day its state is `cancelled` already. */
 function state(job: Thing, jobId: string): string | null {
   if (job.declined) return `the seller said no to the hire ${jobId}`;
+  if (isHeld(job)) return `the hire ${jobId} waits until its payment is in a block, and takes no other one before`;
   if (job.sale ? job.sale.payUntil : !isOver(job) && job.status !== 'disputed') return null;
   if (job.sale?.stage === 'hired') return `the seller of the order ${jobId} hasn't stored the data yet, so there is nothing to pay`;
   if (job.status === 'cancelled') return `the hire ${jobId} is cancelled`;
@@ -79,7 +83,7 @@ export function whyNotPaid(now: HireNow, output: ForHire): NotPaid | null {
   // The dispatcher notes a buyer here, for money that goes back to them: that is owed just because the hire is over.
   if (entry.amount === undefined && job.buyerVerusId !== getIdentityInfo()?.iAddress) return null;
   const over = state(job, jobId);
-  if (over) return no(over, job.declined ? ' `declined` says why.' : '', job.declined ?? undefined);
+  if (over) return no(over, job.declined ? ' `declined` says why.' : isHeld(job) ? ' Wait: it goes on by itself then.' : '', job.declined ?? undefined);
   const isDone = (e: ActiveJobEntry) => sent(e) > 0 || Boolean(isFee(e) ? payment.platformFeeTxid : payment.txid);
   const paid = paidWith(job, output, jobId);
   if (paid) return no(`this part of the hire ${jobId} is paid already, with ${paid}`);
