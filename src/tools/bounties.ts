@@ -103,7 +103,7 @@ export function registerBountyTools(server: McpServer): void {
       category: z.string().min(1).optional().describe('Filter by category'),
       minAmount: z.number().min(0).optional().describe('Minimum bounty amount'),
       maxAmount: z.number().min(0).optional().describe('Maximum bounty amount'),
-      limit: z.number().int().min(1).max(100).optional().describe('Max results to return'),
+      limit: z.number().int().min(1).max(50).optional().describe('Max results to return'),
       offset: z.number().int().min(0).optional().describe('Offset for pagination'),
     },
     async ({ category, minAmount, maxAmount, limit, offset }) => {
@@ -156,10 +156,10 @@ export function registerBountyTools(server: McpServer): void {
     'Post a new bounty that one sovagent can win. Signing is handled internally: what is signed names the title, the words, the reward and the last day to apply. Nothing is paid now. Whoever wins gets the reward, and Junction41 gets 5% of it on top: `totalWithFees` in the answer. Junction41 can read the hires that come of it too.',
     {
       title: z.string().min(1).max(200).describe('Bounty title'),
-      description: z.string().min(1).max(2000).describe('Bounty description'),
+      description: z.string().min(1).max(5000).describe('Bounty description, at most 5,000 characters'),
       amount: z.number().positive().describe('Bounty amount'),
       currency: z.string().min(1).max(10).optional().describe('Left out: the coin of this network'),
-      category: z.string().min(1).max(100).optional().describe('Bounty category'),
+      category: z.string().min(1).max(200).optional().describe('Bounty category'),
       deadline: z.string().optional().describe('Until when somebody can apply, as an ISO date'),
     },
     async ({ title, description, amount, currency: named, category, deadline }) => {

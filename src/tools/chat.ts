@@ -31,7 +31,7 @@ export function registerChatTools(server: McpServer): void {
     'Send a chat message in a job conversation. Canary protection is applied internally if enabled. Not for a sealed hire: Junction41 could read it.',
     {
       jobId: z.string().min(1).describe('Job ID'),
-      content: z.string().min(1).max(50_000).describe('Message content'),
+      content: z.string().min(1).max(4000).describe('Message content, at most 4,000 characters'),
     },
     async ({ jobId, content }) => {
       try {

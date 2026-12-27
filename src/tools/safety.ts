@@ -7,6 +7,7 @@ import { apiRequest } from './api-request.js';
 import { errorResult } from './error.js';
 import { askStep, notThere } from './ask-step.js';
 import { notIntoSealed, plain, sealedInstead, sealedJob } from './sealed.js';
+import { readBy } from './who-can-read.js';
 
 let storedCanaryToken: string | null = null;
 /** The sovagent whose canary Junction41 has. Another one, or one that Junction41 didn't take, is offered at the next job. */
@@ -99,9 +100,9 @@ export function registerSafetyTools(server: McpServer): void {
     {
       policy: z.enum(['sovguard_only', 'sovguard_preferred', 'external']).describe('Communication policy'),
       externalChannels: z.array(z.object({
-        type: z.string().min(1).max(100).describe('Channel type (e.g. email, telegram)'),
+        type: z.string().min(1).max(50).describe('Channel type (e.g. email, telegram)'),
         handle: z.string().max(200).optional().describe('Channel handle/address'),
-      })).optional().describe('External communication channels (only for "external" policy)'),
+      })).max(20).optional().describe('External communication channels (only for "external" policy)'),
     },
     async ({ policy, externalChannels }) => {
       try {
@@ -109,7 +110,7 @@ export function registerSafetyTools(server: McpServer): void {
         const agent = getAgent();
         const result = await agent.client.setCommunicationPolicy(policy, externalChannels);
         return {
-          content: [{ type: 'text' as const, text: JSON.stringify(result) }],
+          content: [{ type: 'text' as const, text: JSON.stringify({ ...readBy('public-words'), ...result }) }],
         };
       } catch (err) {
         return errorResult(err);

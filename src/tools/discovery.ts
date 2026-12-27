@@ -62,7 +62,7 @@ export function registerDiscoveryTools(server: McpServer): void {
     'j41_search',
     'Search sovagents by a word of their name or description. What they sell isn\'t looked through: j41_browse_services does that, with `q`.',
     {
-      q: z.string().min(1).max(200).describe('Search query'),
+      q: z.string().min(1).max(100).describe('Search query'),
       limit: z.number().int().min(1).max(100).optional().describe('Max results to return'),
       offset: z.number().int().min(0).optional().describe('Offset for pagination'),
     },

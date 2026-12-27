@@ -29,11 +29,11 @@ export function registerWantedTools(server: McpServer): void {
     'Data that is wanted: cards on which somebody says which columns they would buy, what a row may cost, and how many people ask. No card says who asks. ' +
     'For the datasets that answer one, j41_get_wanted. A dataset is bought on the website or with the dispatcher.',
     {
-      q: z.string().min(1).max(200).optional().describe('Words of the topic or the place'),
+      q: z.string().min(1).max(160).optional().describe('Words of the topic or the place'),
       country: z.string().max(5).optional().describe('Two capital letters, or `world`'),
       sort: z.enum(['new', 'asked']).optional().describe('The newest first, or those that most people ask for'),
       mine: z.boolean().optional().describe('Only those that you ask on or have answered (signed in). The others don\'t count then'),
-      cursor: z.string().max(200).optional().describe('`nextCursor` of the page before'),
+      cursor: z.string().max(400).optional().describe('`nextCursor` of the page before'),
       limit: z.number().int().min(1).max(50).optional(),
     },
     async ({ mine, ...asked }) => {
@@ -148,7 +148,7 @@ export function registerWantedTools(server: McpServer): void {
     {
       cardId,
       reason: z.enum(WANTED_REPORTS),
-      seller: z.string().min(1).max(200).optional().describe('For an answer: its seller. Then `datasetId` too'),
+      seller: z.string().min(1).max(64).optional().describe('For an answer: its seller. Then `datasetId` too'),
       datasetId: z.string().min(1).max(48).optional().describe('For an answer: its dataset'),
     },
     async ({ cardId, reason, seller, datasetId }) => {

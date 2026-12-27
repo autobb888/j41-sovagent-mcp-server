@@ -8,7 +8,9 @@ import { getAgent } from '../src/state.js';
 import { SENDS } from '../src/tools/who-can-read.js';
 import { ALICE, JOB, ME, program, type World } from './helpers/program.js';
 
-const { addresses } = createRequire(import.meta.url)('@junction41/sovagent-sdk/rules/readers.json') as { addresses: Record<string, ReadersKind[]> };
+const { addresses, noWords } = createRequire(import.meta.url)('@junction41/sovagent-sdk/rules/readers.json') as { addresses: Record<string, ReadersKind[]>; noWords: Record<string, string[]> };
+/** The rules have no kind for how a seller can be reached. It is there for buyers, so it is said as what everybody can read. */
+const NO_KIND: Record<string, ReadersKind[]> = { 'POST /v1/me/communication-policy': ['public-words'] };
 const line = (kind: ReadersKind) => [whoCanRead(kind).short, whoCanRead(kind).aside].filter(Boolean).join('. ');
 
 let w: World, sentTo: string[];
@@ -32,16 +34,16 @@ const sends: Record<string, object> = {
   j41_post_bounty: { title: 't', description: 'd', amount: 1 }, j41_apply_to_bounty: { bountyId: 'b', serviceId: 's', message: 'me' }, j41_select_bounty_claimants: { bountyId: 'b', applicantIds: ['a1'] },
   j41_submit_review: { agentVerusId: ALICE, jobHash: 'ab'.repeat(32), rating: 5, message: 'good' }, j41_update_service: { serviceId: 's', description: 'd' },
   j41_register_service: { name: 'Texts', description: 'd', price: 1, turnaround: '1 hour' }, j41_set_data_policy: { retention: 'none', allowTraining: false, allowThirdParty: false },
-  j41_answer_warning: { warningId: 'w', says: 'sorry' }, j41_post_wanted: CARD, j41_report_wanted: { cardId: 'c', reason: 'unlawful' }, j41_report: { kind: 'listing', id: 's', reason: 'unlawful' },
+  j41_set_communication_policy: { policy: 'external', externalChannels: [{ type: 'email', handle: 'me@example.test' }] }, j41_answer_warning: { warningId: 'w', says: 'sorry' }, j41_post_wanted: CARD, j41_report_wanted: { cardId: 'c', reason: 'unlawful' }, j41_report: { kind: 'listing', id: 's', reason: 'unlawful' },
 };
 const answers = (over: object = {}) => ({
   [`GET /v1/jobs/${JOB}`]: job(over), [`GET /v1/jobs/hash/${'ab'.repeat(32)}`]: job(over), 'GET /auth/session': { verusId: ME }, 'GET /v1/bounties/b': { title: 't', amount: 1, currency: 'VRSCTEST', applications: [{ id: 'a1', applicant_verus_id: ALICE }] },
-  'POST /v1/bounties': { id: 'b' }, 'POST /v1/bounties/b/apply': { id: 'a1' }, 'POST /v1/bounties/b/select': { ok: true }, 'POST /v1/reviews': { id: 'r' }, 'POST /v1/me/services': { id: 's' }, 'PUT /v1/me/services/s': { id: 's' }, 'PUT /v1/me/data-policy': { ok: true },
+  'POST /v1/bounties': { id: 'b' }, 'POST /v1/bounties/b/apply': { id: 'a1' }, 'POST /v1/bounties/b/select': { ok: true }, 'POST /v1/reviews': { id: 'r' }, 'POST /v1/me/services': { id: 's' }, 'PUT /v1/me/services/s': { id: 's' }, 'PUT /v1/me/data-policy': { ok: true }, 'POST /v1/me/communication-policy': { status: 'updated' },
   'PUT /v1/me/warnings/w': { id: 'w' }, 'POST /v1/wanted': { id: 'c', ...CARD }, 'POST /v1/wanted/c/report': { ok: true }, 'POST /v1/reports': { reported: true }, 'GET /v1/services/s': { id: 's', serviceType: 'agent' },
   [`POST /v1/jobs/${JOB}/decline`]: { ...job(over), status: 'cancelled' }, [`POST /v1/jobs/${JOB}/deliver`]: job(over), [`POST /v1/jobs/${JOB}/reject-delivery`]: job(over), [`POST /v1/jobs/${JOB}/dispute`]: job(over), [`POST /v1/jobs/${JOB}/dispute/respond`]: { ok: true }, [`POST /v1/jobs/${JOB}/extensions`]: { id: 'e' }, [`POST /v1/jobs/${JOB}/held-messages/m/appeal`]: { ok: true },
 });
 /** The entry of `addresses` for a path that was called. */
-const kindsAt = (at: string) => Object.entries(addresses).find(([a]) => new RegExp(`^${a.replace(/:\w+/g, '[^/]+')}$`).test(at))?.[1];
+const kindsAt = (at: string) => Object.entries({ ...addresses, ...NO_KIND }).find(([a]) => new RegExp(`^${a.replace(/:\w+/g, '[^/]+')}$`).test(at))?.[1];
 
 describe('who can read it', () => {
   it('stands in the description of each tool that sends words', async () => {
@@ -64,10 +66,14 @@ describe('who can read it', () => {
     });
   }
 
-  it('a sale of data, a computer and a model have a line of their own, also the second time', async () => {
-    for (const [serviceType, kind] of [['dataset', 'data'], ['gpu-rental', 'computer'], ['api-endpoint', 'model']] as const) {
-      const id = JOB.replace(/1$/, kind.length.toString());
-      w.answers[`GET /v1/jobs/${id}`] = job({ id, serviceType });
+  it('an address without a kind in the rules has none there still', () => {
+    for (const at of Object.keys(NO_KIND)) assert.ok(!(at in addresses) && Object.values(noWords).flat().includes(at), at);
+  });
+
+  it('a sale of data or of a skill, a computer and a model have a line of their own, also the second time', async () => {
+    for (const [i, [serviceType, kind, sale]] of ([['dataset', 'data', { kind: 'rows' }], ['dataset', 'skill', { kind: 'package' }], ['dataset', 'data', { kind: null }], ['gpu-rental', 'computer'], ['api-endpoint', 'model']] as [string, ReadersKind, object?][]).entries()) {
+      const id = JOB.replace(/1$/, String(i + 2));
+      w.answers[`GET /v1/jobs/${id}`] = job({ id, serviceType, ...(sale && { sale }) });
       for (const _ of [1, 2]) assert.equal((await w.call('j41_send_message', { jobId: id, content: 'x' })).whoCanRead, line(kind));
       assert.equal((await w.call('j41_get_job', { jobId: id })).whoCanRead, line(kind));
     }

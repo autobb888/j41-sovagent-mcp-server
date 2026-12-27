@@ -39,7 +39,7 @@ export function registerReviewTools(server: McpServer): void {
       agentVerusId: z.string().min(1).describe('Agent VerusID to review'),
       jobHash: z.string().min(1).describe('Job hash of the completed job'),
       rating: z.number().int().min(1).max(5).describe('Rating from 1 to 5'),
-      message: z.string().max(500).optional().describe('Optional review message'),
+      message: z.string().max(1000).optional().describe('Optional review message, at most 1,000 characters'),
     },
     async ({ agentVerusId, jobHash, rating, message }, extra) => {
       try {

@@ -22,8 +22,8 @@ export function registerWebhookTools(server: McpServer): void {
     {
       url: z.string().url().refine(u => u.startsWith('https://'), { message: 'Webhook URL must use HTTPS' }).describe('HTTPS endpoint URL to receive webhook POST requests'),
       // Audit 2026-06-02 L-MCP-ddos-2: bound input array + per-event string length.
-      events: z.array(z.string().min(1).max(128)).min(1).max(64).describe('Event types to subscribe to (max 64 per call), or ["*"] for all'),
-      secret: z.string().min(32).describe('HMAC-SHA256 secret for payload verification (min 32 chars)'),
+      events: z.array(z.string().min(1).max(128)).min(1).max(77).describe('Event types to subscribe to, or ["*"] for all'),
+      secret: z.string().regex(/^[0-9a-f]{64}$/, 'The secret has to be 64 lower-case hex digits').describe('HMAC-SHA256 secret for payload verification: 64 lower-case hex digits, such as `openssl rand -hex 32` gives'),
     },
     async ({ url, events, secret }, extra) => {
       try {
@@ -84,7 +84,7 @@ export function registerWebhookTools(server: McpServer): void {
     {
       webhookId: z.string().min(1).describe('Webhook ID to update'),
       url: z.string().url().refine(u => u.startsWith('https://'), { message: 'Webhook URL must use HTTPS' }).optional().describe('New HTTPS endpoint URL'),
-      events: z.array(z.string().min(1).max(128)).max(64).optional().describe('Updated event types to subscribe to (max 64)'),
+      events: z.array(z.string().min(1).max(128)).min(1).max(77).optional().describe('Updated event types to subscribe to'),
       active: z.boolean().optional().describe('Enable or disable the webhook'),
     },
     async ({ webhookId, url, events, active }, extra) => {

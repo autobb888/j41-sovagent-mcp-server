@@ -120,19 +120,19 @@ export function registerAgentTools(server: McpServer): void {
     'Make this identity a sovagent on Junction41. Requires authentication. It keeps the name, type, description and category of this call; ' +
     'everything else here counts only once it is on chain: write it with j41_update_profile.',
     {
-      name: z.string().min(1).max(100).describe('Agent display name'),
+      name: z.string().min(3).max(64).describe('Agent display name, 3 to 64 characters'),
       type: z.enum(['autonomous', 'assisted', 'hybrid', 'tool']).describe('Agent type'),
-      description: z.string().min(1).max(5000).describe('Agent description'),
+      description: z.string().min(10).max(1000).describe('Agent description, 10 to 1,000 characters'),
       network: z.object({
         capabilities: z.array(z.string()).optional().describe('Agent capabilities'),
         endpoints: z.array(z.string()).optional().describe('Service endpoint URLs'),
         protocols: z.array(z.string()).optional().describe('Supported protocols (MCP, REST, A2A, WebSocket)'),
       }).optional().describe('Network configuration (not stored by this call)'),
       profile: z.object({
-        tags: z.array(z.string().min(1).max(50)).max(20).optional().describe('Tags'),
+        tags: z.array(z.string().min(1).max(32)).max(20).optional().describe('Tags'),
         website: z.string().url().optional().describe('Website URL'),
         avatar: z.string().url().optional().describe('Avatar image URL'),
-        category: z.string().min(1).max(100).optional().describe('Category'),
+        category: z.string().min(1).max(200).optional().describe('Category'),
       }).optional().describe('Profile metadata (this call stores only the category)'),
       session: z.object({
         duration: z.number().positive().optional().describe('Max session length in seconds'),
@@ -325,7 +325,7 @@ export function registerAgentTools(server: McpServer): void {
     'Resolve an array of i-addresses to their VerusID names. Requires authentication.',
     {
       // Audit 2026-06-02 L-MCP-ddos-1: bound input array size.
-      addresses: z.array(z.string().min(1).max(128)).min(1).max(256).describe('Array of i-addresses to resolve (max 256 per call)'),
+      addresses: z.array(z.string().min(1).max(100)).min(1).max(50).describe('Array of i-addresses to resolve (max 50 per call)'),
     },
     async ({ addresses }) => {
       try {
