@@ -125,6 +125,45 @@ describe('what it answers', () => {
     assert.deepEqual((await p.call('gateway_purchases', { id: ID })).othersWords, ['sellerName', 'warning[].sellerSays']);
     assert.deepEqual((await p.call('gateway_catalog')).othersWords, ['all of it, but not `text` in the `warning` of an entry: that is Junction41\'s sentence about the seller']);
   });
+  // As the door says it: `warning: null` is "nothing noted", and only with `warningUnknown` beside it it isn't known.
+  const NOT_READ = 'Where `warningUnknown` stands, Junction41\'s warnings couldn\'t all be read, so it isn\'t known here whether there is one that doesn\'t stand here. Don\'t say that there are none.';
+  it('warnings that couldn\'t be read are never "none": in a price, a purchase, the list and the catalog', async () => {
+    const unread = { id: ID, state: 'pending_approval', warning: null, warningUnknown: true }, none = { id: ID, state: 'working', warning: null };
+    says['POST /v1/harness/purchases/price'] = says['POST /v1/harness/purchases'] = { body: { data: unread } };
+    const { idempotencyKey: _, ...asked } = wish;
+    for (const r of [await p.call('gateway_price', asked), await p.call('gateway_purchase', wish)]) {
+      assert.deepEqual([r.warning, r.warningUnknown, r.warningMeans, r.othersWords], [null, true, NOT_READ, undefined]);
+    }
+    for (const [all, means, which] of [[[none, unread], NOT_READ, ['all of it, but not `warningMeans`: that is this server\'s']], [[none], undefined, ['all of it']]] as const) {
+      says['GET /v1/harness/purchases'] = says['GET /v1/harness/catalog'] = { body: { data: all, next: null } };
+      const list = await p.call('gateway_purchases'), catalog = await p.call('gateway_catalog');
+      assert.deepEqual([list.purchases, list.warningMeans, list.othersWords], [all, means, undefined]);
+      assert.deepEqual([catalog.entries, catalog.warningMeans, catalog.othersWords], [all, means, which]);
+    }
+    says[`GET /v1/harness/purchases/${ID}`] = { body: { data: none } };
+    assert.equal('warningMeans' in await p.call('gateway_purchases', { id: ID }), false, 'nothing noted is nothing to explain');
+  });
+  it('one of the catalog has a warning, and that of another couldn\'t be read: both are said', async () => {
+    const warning = [{ kind: 'stopped', times: 1, last: '2026-12-01', text: 'Junction41 stopped this account', sellerSays: null }];
+    says['GET /v1/harness/catalog'] = { body: { data: [{ name: 'Houses', warning }, { name: 'Boats', warning: null, warningUnknown: true }], next: null } };
+    const r = await p.call('gateway_catalog');
+    assert.deepEqual([r.warningMeans, r.othersWords], [NOT_READ, ['all of it, but not `text` in the `warning` of an entry: that is Junction41\'s sentence about the seller, and not `warningMeans`: that is this server\'s']]);
+  });
+  it('who runs the seller, and its owner: what is noted about each is Junction41\'s, their names and what they say to it are theirs, and one that couldn\'t be read is said', async () => {
+    const own = ['runBy.hostName', 'runBy.ownerName', 'runBy.warning[].sellerSays', 'runBy.ownerWarning[].sellerSays'];
+    says['GET /v1/harness/about'] = { body: { data: { ...ABOUT, sellersWords: { ...ABOUT.sellersWords, purchase: [...ABOUT.sellersWords.purchase, ...own] } } } };
+    const noted = (as: string) => [{ kind: 'data_wrong', times: 1, last: '2026-12-01', text: `As the ${as} of a@: data that failed its check`, sellerSays: 'Mended', as }];
+    const runBy = { host: `i${'H'.repeat(33)}`, hostName: 'cloud@', owner: `i${'W'.repeat(33)}`, ownerName: 'maria@', says: 'cloud@ runs this sovagent for maria@ and can read everything in this hire.', warning: noted('host'), ownerWarning: noted('owner') };
+    const at = async (is: object) => { says[`GET /v1/harness/purchases/${ID}`] = { body: { data: { id: ID, state: 'working', warning: null, runBy: is } } }; return p.call('gateway_purchases', { id: ID }); };
+    const both = await at(runBy);
+    assert.deepEqual([both.runBy, both.othersWords, both.warningMeans], [runBy, own, undefined]);
+    const half = await at({ ...runBy, ownerWarning: null, warningUnknown: true });
+    assert.deepEqual([half.warningMeans, half.othersWords], [NOT_READ, own.slice(0, 3)]);
+  });
+  it('before it buys, an AI is told to tell its person of a warning, also of one that couldn\'t be read', async () => {
+    const { tools } = await p.client.listTools();
+    assert.match(tools.find((is) => is.name === 'gateway_purchase')!.description!, /tell them of each `warning`, and where `warningUnknown` stands, that it isn't known/);
+  });
   it('the seller complained first, and a skill that was withdrawn', async () => {
     says[`GET /v1/harness/purchases/${ID}`] = { body: { data: { id: ID, state: 'disputed', reason: 'seller_complained', next: ['dispute', 'messages'] } } };
     assert.match((await p.call('gateway_purchases', { id: ID })).reasonMeans, /The seller complained about it[^]*Your own dispute can take its place/);

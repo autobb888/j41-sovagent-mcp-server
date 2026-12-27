@@ -18,21 +18,25 @@ const answer = (data: unknown, which: string[] = []): ToolResult => marked({ con
 /** The fields that `about` names for this call, where they are in this answer, and every other one with words that aren't the dispatcher's. */
 const theirs = (data: unknown, names: string[] = []) => (names.includes('*') ? ['all of it'] : othersWords(data, { ours: OURS, theirs: names.map((n) => n.replaceAll('[]', '')) }));
 
+/** With `warningUnknown`, a `warning` that is null isn't "none": the dispatcher couldn't ask Junction41. In words, so that nobody is told that there is none. */
+const NOT_READ = 'Where `warningUnknown` stands, Junction41\'s warnings couldn\'t all be read, so it isn\'t known here whether there is one that doesn\'t stand here. Don\'t say that there are none.';
+const unread = (...all: Json[]) => (all.some((is) => is?.warningUnknown || is?.runBy?.warningUnknown) ? { warningMeans: NOT_READ } : {});
+
 /** A purchase or a price, with what its state and its reason mean. */
 const explained = (p: Json) => {
   const stateMeans = meaningOf(DOOR.states, p.state), reasonMeans = meaningOf(DOOR.reasons, p.reason);
-  return { ...p, ...(stateMeans ? { stateMeans } : {}), ...(reasonMeans ? { reasonMeans } : {}) };
+  return { ...p, ...(stateMeans ? { stateMeans } : {}), ...(reasonMeans ? { reasonMeans } : {}), ...unread(p) };
 };
 const purchase = (p: Json, words: Words) => answer(explained(p), theirs(p, words.purchase));
 /** One of a list, in short: the whole one comes when it is asked for alone. */
-const short = ({ id, kind, state, reason, version, next, sellerName, warning, listingName, total, currency, spent, deliverySignedAt, reviewUntil, expiresAt, updatedAt }: Json) =>
-  ({ id, kind, state, reason, version, next, sellerName, warning, listingName, total, currency, spent, deliverySignedAt, reviewUntil, expiresAt, updatedAt });
+const short = ({ id, kind, state, reason, version, next, sellerName, warning, warningUnknown, listingName, total, currency, spent, deliverySignedAt, reviewUntil, expiresAt, updatedAt }: Json) =>
+  ({ id, kind, state, reason, version, next, sellerName, warning, warningUnknown, listingName, total, currency, spent, deliverySignedAt, reviewUntil, expiresAt, updatedAt });
 
 const at = (id: string) => encodeURIComponent(id);
 const query = (of: Json) => { const q = new URLSearchParams(Object.entries(of).filter(([, v]) => v !== undefined).map(([k, v]) => [k, String(v)])).toString(); return q && `?${q}`; };
 
 /** `about` calls the whole catalog the sellers' words. The warning about one isn't: an AI that is told so wouldn't pass it on. */
-const BUT_THE_WARNING = 'all of it, but not `text` in the `warning` of an entry: that is Junction41\'s sentence about the seller';
+const BUT_THE_WARNING = '`text` in the `warning` of an entry: that is Junction41\'s sentence about the seller', BUT_OURS = '`warningMeans`: that is this server\'s';
 
 /** The longest text that goes into a conversation, in bytes. */
 const READ_MOST = 50_000;
@@ -65,15 +69,17 @@ export function registerDoorTools(server: McpServer): void {
   }, READS, async (asked, words) => {
     // Beside the list it can say that a part of it is missing just now.
     const { data, next, ...more } = await gatewayCall('GET', `/v1/harness/catalog${query(asked)}`);
-    const which = theirs(data, words.catalog), warns = (Array.isArray(data) ? data : []).some((e: Json) => Array.isArray(e?.warning) && e.warning.length);
-    return answer({ entries: data, next: next ?? null, ...more }, warns ? which.map((w) => (w === 'all of it' ? BUT_THE_WARNING : w)) : which);
+    const entries: Json[] = Array.isArray(data) ? data : [], means = unread(...entries);
+    const but = [...(entries.some((e) => Array.isArray(e?.warning) && e.warning.length) ? [BUT_THE_WARNING] : []), ...(means.warningMeans ? [BUT_OURS] : [])];
+    const which = theirs(data, words.catalog).map((w) => (w === 'all of it' && but.length ? `${w}, but not ${but.join(', and not ')}` : w));
+    return answer({ entries: data, next: next ?? null, ...more, ...means }, which);
   });
 
   tool('gateway_price', 'What a purchase would cost, on whose terms, who can read it (`readers`), and whether your person is asked (`needsYes`). Buys nothing.', {
     ...WISH, maxTotal: z.string().max(30).optional(),
   }, READS, async (wish, words) => purchase((await gatewayCall('POST', '/v1/harness/purchases/price', wish, { lost: 'Your dispatcher didn\'t answer in time. Nothing was bought. Ask again.' })).data, words));
 
-  tool('gateway_purchase', 'Buys. SPENDS your person\'s money, up to `maxTotal`, as their rules allow; else it waits for their yes. Ask gateway_price first, and tell them of a `warning`. It goes on by itself: follow it with gateway_purchases. A bought skill is a file: only your person adds one to an AI, with `j41-dispatcher skill add`.', {
+  tool('gateway_purchase', 'Buys. SPENDS your person\'s money, up to `maxTotal`, as their rules allow; else it waits for their yes. Ask gateway_price first, and tell them of each `warning`, and where `warningUnknown` stands, that it isn\'t known. It goes on by itself: follow it with gateway_purchases. A bought skill is a file: only your person adds one to an AI, with `j41-dispatcher skill add`.', {
     idempotencyKey: z.string().max(128).describe('Your own name for this purchase. The same key and the same call is the same purchase, never paid twice'),
     ...WISH,
     maxTotal: z.string().max(30).describe('The most that all of it may cost, with fees and extras, such as "2.5"'),
@@ -92,7 +98,7 @@ export function registerDoorTools(server: McpServer): void {
     if (id !== undefined) return purchase((await gatewayCall('GET', `/v1/harness/purchases/${at(id)}${query({ wait, since })}`)).data, words);
     const { data, next } = await gatewayCall('GET', `/v1/harness/purchases${query({ state, cursor })}`);
     const purchases = data.map(short);
-    return answer({ purchases, next: next ?? null }, theirs({ purchases }, words.purchase));
+    return answer({ purchases, next: next ?? null, ...unread(...purchases) }, theirs({ purchases }, words.purchase));
   });
 
   tool('gateway_purchase_files', 'What came. `list`: the files. `read`: a short text, by `no`. `rows`: bought data. `save`: puts one file or all into a folder on this computer, and says where.', {

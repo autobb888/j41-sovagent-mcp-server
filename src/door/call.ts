@@ -15,7 +15,7 @@ export const meaningOf = (words: Record<string, string | { what: string }>, word
 };
 
 /** What the dispatcher or this server writes. Words in any other field are somebody else's, also in one that is newer than this server. */
-export const OURS = ['error', 'stateMeans', '^reason', 'purchases.reason', 'reasonMeans', 'readers', 'terms.lines', 'warning.text', 'question.q', 'question.where.value'];
+export const OURS = ['error', 'stateMeans', '^reason', 'purchases.reason', 'reasonMeans', 'readers', 'terms.lines', 'runBy.says', 'warning.text', 'ownerWarning.text', 'question.q', 'question.where.value'];
 
 export class DoorError extends Error {
   constructor(message: string, readonly code: string, readonly more: Record<string, unknown> = {}) { super(message); }

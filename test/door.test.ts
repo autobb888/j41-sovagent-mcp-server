@@ -6,7 +6,7 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { DOOR } from '../src/door/call.js';
-import { dataScene, doorScene, listing, noDoor, programAt, type DoorProgram } from './helpers/door.js';
+import { dataScene, doorScene, hostedScene, listing, noDoor, programAt, type DoorProgram } from './helpers/door.js';
 
 const skip = noDoor;
 async function open(t: any, o: object = {}): Promise<{ x: any; p: DoorProgram }> {
@@ -153,6 +153,29 @@ it('a listing that changed while the owner was asked: they are asked again, and 
   assert.deepEqual([r.state, r.changes, x.broadcasts.length], ['pending_approval', [{ what: 'description', before: listing().description, now: 'Without the pictures.' }], 0]);
   for (const its of ['changes[].what', 'changes[].before', 'changes[].now']) assert.equal(r.othersWords.includes(its), true, its);
   assert.equal(r.reasonMeans, DOOR.reasons.offer_changed);
+});
+
+it('what Junction41 notes about who runs the seller and about its owner; and where it doesn\'t say, that', { skip }, async (t) => {
+  const { hostedIn, noting, HOST, OWNER, RUN_BY } = hostedScene();
+  const [host, owner] = ['host', 'owner'].map((as) => [{ kind: 'data_wrong', times: 1, last: '2026-12-01', text: `As the ${as} of a@: data that failed its check`, sellerSays: 'It is mended.', as }]);
+  const isUnread = /^Where `warningUnknown` stands, Junction41's warnings couldn't all be read/;
+  const away = ({ at }: any) => (at === 'GET /v1/warnings' ? { status: 500, data: null } : undefined);
+  for (const [isSaid, says] of [[true, noting({ [HOST]: host, [OWNER]: owner })], [false, away]]) {
+    const { x, p } = await open(t, { rules: [] });
+    hostedIn(x).front = says;
+    if (isSaid) x.listing = { ...x.listing, warning: null }; // a price takes what Junction41 says of the seller from the listing
+    const { idempotencyKey, ...wish } = x.wish('a');
+    const price = await p.call('gateway_price', wish), { id } = await p.call('gateway_purchase', { idempotencyKey, ...wish });
+    const runBy = isSaid ? { ...RUN_BY, warning: host, ownerWarning: owner } : { ...RUN_BY, warning: null, ownerWarning: null, warningUnknown: true };
+    for (const is of [price, await p.call('gateway_purchases', { id })]) {
+      assert.deepEqual([is.warning, is.warningUnknown, is.runBy], [null, isSaid ? undefined : true, runBy], JSON.stringify(is));
+      assert.deepEqual(is.othersWords.filter((w: string) => w.startsWith('runBy')), ['runBy.hostName', 'runBy.ownerName', ...(isSaid ? ['runBy.warning[].sellerSays', 'runBy.ownerWarning[].sellerSays'] : [])]);
+      assert.match(is.warningMeans ?? '', isSaid ? /^$/ : isUnread);
+    }
+    const { purchases: [short], warningMeans } = await p.call('gateway_purchases');
+    assert.deepEqual([short.warning, short.warningUnknown], [null, isSaid ? undefined : true]);
+    assert.match(warningMeans ?? '', isSaid ? /^$/ : isUnread);
+  }
 });
 
 it('the search for data that is new: the door takes a day, and says so where it is none', { skip }, async (t) => {
