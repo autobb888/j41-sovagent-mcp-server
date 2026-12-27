@@ -30,15 +30,12 @@ const anewFrom = ({ disputeFrom: from, reason }: Json) => (from === undefined ||
   disputeFromMeans: `The seller promised to do the work again after a complaint. ${from ? 'If it isn\'t there by then, it can be disputed anew.' : 'Their time for it hasn\'t begun, because it has a price that isn\'t paid yet.'}`,
 });
 
-/** Why the seller said no, by `cause`. `other` says no more than the reason itself. */
-const SELLER_SAYS: Record<string, string> = { invite_only: 'They pick who can order, and didn\'t say yes.', no_time: 'They have no time for it now.', not_mine: 'They don\'t do what was asked for.' };
-
 /** Where nobody pays for this program yet: how a person begins. */
 const BEGIN = 'On their computer your person can make a VerusID that only buys: j41-dispatcher buyer add <name>. It asks for the name of the program, and shows the token that this server needs then.';
 
 /** A purchase or a price, with what its state, its reason and the state of its review mean. */
 const explained = (p: Json) => {
-  const stateMeans = meaningOf(DOOR.states, p.state), reasonMeans = meaningOf(DOOR.reasons, p.reason), causeMeans = p.reason === 'seller_declined' ? meaningOf(SELLER_SAYS, p.cause) : undefined, reviewMeans = meaningOf(DOOR.reviews, p.review?.state);
+  const stateMeans = meaningOf(DOOR.states, p.state), reasonMeans = meaningOf(DOOR.reasons, p.reason), causeMeans = p.reason === 'seller_declined' ? meaningOf(DOOR.causes, p.cause) : undefined, reviewMeans = meaningOf(DOOR.reviews, p.review?.state);
   return { ...p, ...(stateMeans ? { stateMeans } : {}), ...(reasonMeans ? { reasonMeans: p.reason === 'no_buyer_agent' ? `${reasonMeans} ${BEGIN}` : reasonMeans } : {}), ...(causeMeans ? { causeMeans } : {}), ...(reviewMeans ? { reviewMeans } : {}), ...anewFrom(p), ...unread(p) };
 };
 const purchase = (p: Json, words: Words) => answer(explained(p), theirs(p, words.purchase));
