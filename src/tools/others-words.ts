@@ -37,7 +37,7 @@ export const OURS = [
   // Of this server
   '^error', '^whatToDo', '^instruction', '^command', 'note', 'whoCanRead', 'whoIs', 'readItWith', 'ifTheDataIsBad', 'content.next',
   // Of Junction41, about a seller and what holds
-  'warning.text', 'ownerWarning.text', 'trustInfo.warning', 'termsLines', 'ifBad.text', 'hireBlockedReason', 'sameBrand.text', 'notices.message', 'notices.needs', 'checked.says', 'says.notLookedAt', 'says.laterEditions', 'runBy.says', 'warnings.hint',
+  'warning.text', 'ownerWarning.text', 'trustInfo.warning', 'termsLines', 'ifBad.text', 'hireBlockedReason', 'sameBrand.text', 'notices.message', 'notices.needs', 'checked.says', 'says.notLookedAt', 'says.laterEditions', 'runBy.says', 'warnings.hint', 'refused.message',
   // About a payment, a dispute, a message
   ...['overpaid', 'underpaid', 'paidTwice', 'sellerRefund', 'strandedExtensionPayments', 'strandedReactivationPayments'].flatMap((of) => [`${of}.message`, `${of}.sellerMessage`]),
   'platformFeeReturnNote', 'verificationNote', 'paymentTag', 'qrString', 'qrDataUrl', 'deeplink', 'genericRequestDeeplink', 'cliCommand', 'resolver_hold_reason', 'rework_accept_refused_message', 'holdReason', 'systemNote', 'goesWhen',

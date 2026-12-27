@@ -574,12 +574,12 @@ it('no way to pay or to hire was left out: who adds one has to put it here, behi
   for (const f of fs.readdirSync(src, { recursive: true }) as string[]) {
     if (!f.endsWith('.ts')) continue;
     const text = fs.readFileSync(new URL(f, src), 'utf8').replace(/\/\/.*|\/\*[\s\S]*?\*\//g, '');
-    for (const [, what] of text.matchAll(/\.(sendCurrency|sendMultiPayment|transferFunds|createJob|createHireV1|broadcast|acceptRework|acceptReworkV1|approveExtension|approveBudget|approveMoreV1|requestExtension|requestBudget|requestMore|requestMoreV1)\(/g)) calls.push(`${f}: ${what}`);
-    for (const [, what] of text.matchAll(/(?<!function )\b(reservePayment|withRaisedHire|raiseHire|addHire|buildBountyAwardMessage|moreYes|reworkYes)\(/g)) calls.push(`${f}: ${what}`);
+    for (const [, what] of text.matchAll(/\.(sendCurrency|sendMultiPayment|transferFunds|createJob|createHireV1|broadcast|acceptRework|acceptReworkV1|approveExtension|approveBudget|approveMoreV1|requestExtension|requestBudget|requestMore|requestMoreV1|selectBountyClaimants)\(/g)) calls.push(`${f}: ${what}`);
+    for (const [, what] of text.matchAll(/(?<!function )\b(reservePayment|withRaisedHire|raiseHire|addHire|buildBountyAwardMessage|newAward|moreYes|reworkYes)\(/g)) calls.push(`${f}: ${what}`);
   }
   assert.deepEqual([...new Set(calls)].sort(), [
     'spend-gate.ts: reservePayment', // passPayment, which asks between its two calls
-    'tools/agreed-price.ts: raiseHire', 'tools/bounties.ts: buildBountyAwardMessage',
+    'tools/agreed-price.ts: raiseHire', 'tools/bounties.ts: buildBountyAwardMessage', 'tools/bounties.ts: newAward', 'tools/bounties.ts: selectBountyClaimants',
     'tools/disputes.ts: acceptRework', 'tools/disputes.ts: reworkYes', 'tools/disputes.ts: withRaisedHire',
     'tools/extensions.ts: approveBudget', 'tools/extensions.ts: approveExtension', 'tools/extensions.ts: moreYes', 'tools/extensions.ts: requestMore', 'tools/extensions.ts: withRaisedHire',
     'tools/signed-steps.ts: acceptReworkV1', 'tools/signed-steps.ts: approveMoreV1', // sent by what moreYes and reworkYes give, after the question

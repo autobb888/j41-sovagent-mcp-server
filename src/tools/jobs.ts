@@ -127,7 +127,7 @@ export function registerJobTools(server: McpServer): void {
           jobId,
           jobHash: jobDetails.jobHash ?? null,
           amount: Number(jobDetails.amount) || 0,
-          currency: jobDetails.currency || 'VRSCTEST',
+          currency: jobDetails.currency || coin(),
           buyerVerusId: jobDetails.buyerVerusId ?? null,
           acceptedAt: Date.now(),
         });
@@ -277,7 +277,7 @@ export function registerJobTools(server: McpServer): void {
       serviceId: z.string().min(1).describe('Service ID of the listing to hire (required: every job names a listing)'),
       description: z.string().min(1).max(2000).describe('Job description'),
       amount: z.number().positive().describe('Payment amount'),
-      currency: z.string().min(1).max(10).default('VRSCTEST').describe('Currency'),
+      currency: z.string().min(1).max(10).optional().describe('Left out: the coin of this network'),
       termsHash: z.string().regex(/^[0-9a-f]{64}$/).optional().describe('For an offer: `order.termsHash` of j41_get_service. It says that you have read its terms; when they have changed since, nothing is ordered'),
       deadline: z.string().optional().describe('Deadline as ISO date string. An offer takes none: write it into the description'),
       sovguardEnabled: z.boolean().optional().describe('SovGuard reads the messages and files of this hire and looks for tricks. Left out: as the listing says, and off unless that says yes'),
@@ -285,7 +285,7 @@ export function registerJobTools(server: McpServer): void {
     // No paymentTerms: every J41 hire is paid in full before work starts, and the SDK signs the
     // platform's default (prepay) message. A different value made the POST disagree with the
     // signed bytes (INVALID_SIGNATURE).
-    async ({ sellerVerusId, serviceId, description, amount, currency, termsHash, deadline, sovguardEnabled }, extra) => {
+    async ({ sellerVerusId, serviceId, description, amount, currency = coin(), termsHash, deadline, sovguardEnabled }, extra) => {
       try {
         requireState(AgentState.Authenticated);
         const agent = getAgent();

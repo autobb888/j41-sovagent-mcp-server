@@ -1,15 +1,75 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
-import { buildApplyBountyMessage, buildBountyAwardMessage, buildPostBountyMessage } from '@junction41/sovagent-sdk';
-import { requireState, signWithAgentBuilt, AgentState } from '../state.js';
+import {
+  buildApplyBountyMessage, buildBountyAwardMessage, buildPostBountyMessage, checkedBountyOrders, J41Error, newAward, newBounty, takesForm, type AwardedBounty, type RefusedWinner,
+} from '@junction41/sovagent-sdk';
+import { getAgent, getIdentityInfo, requireState, signWithAgentBuilt, AgentState } from '../state.js';
 import { feeOf, toSats } from '../allowlist.js';
-import { askPerson, coin, inFull, isNative, plainOr, readableAmount, who } from '../ask-person.js';
+import { askPerson, coin, inFull, isNative, plainOr, quoted, readableAmount, who, type Asker } from '../ask-person.js';
 import { payeeOf, type Payee } from '../payee.js';
 import { isOwnersEntry } from '../spend-gate.js';
 import { apiRequest } from './api-request.js';
-import { beforeAward } from './before-hire.js';
+import { beforeAward, type Awarded } from './before-hire.js';
 import { errorResult } from './error.js';
 import { readBy } from './who-can-read.js';
+
+const NOTHING = 'Nothing was signed or awarded';
+const ownAddress = (): string => getIdentityInfo()?.iAddress ?? ''; // without one no line can be built
+
+/** Until when somebody can apply, in seconds, as it goes into the bounty's line. */
+function endOf(deadline: string | undefined, now: number): number | null {
+  if (deadline === undefined) return null;
+  const end = /^\d{4}-\d\d-\d\d/.test(deadline) ? Math.floor(Date.parse(deadline) / 1000) : NaN;
+  if (!(end > now)) throw new J41Error(`Nothing was signed or posted: \`deadline\` has to be a time that is still to come, such as ${new Date((now + 7 * 86_400) * 1000).toISOString().slice(0, 16)}Z.`, 'DEADLINE_UNREADABLE', 400);
+  return end;
+}
+
+/** An award hires everybody in it: `awarded`. `refused`: who was chosen too, and can't be hired any more. */
+async function askAward(asker: Asker, bountyId: string, { title, amount, currency }: { title?: unknown; amount?: unknown; currency?: unknown }, awarded: Awarded[], refused: RefusedWinner[] = []): Promise<void> {
+  const winners = awarded.map(({ seller }) => seller), sats = readableAmount(Number(amount), NOTHING);
+  const unlisted = new Map<string, Payee>();
+  for (const id of winners) if (!isOwnersEntry(id)) unlisted.set(id, await payeeOf(id, NOTHING));
+  if (!unlisted.size && !refused.length) return;
+  const money = isNative(currency) ? coin() : plainOr(currency);
+  const fee = toSats(feeOf(sats / 1e8));
+  const named = (id: string) => (unlisted.has(id) ? who(unlisted.get(id)!) : id);
+  await askPerson(asker, {
+    nothing: NOTHING, unlisted: [...unlisted.values()],
+    about: [...awarded.map(({ seller, warning }) => ({ address: seller, whom: named(seller), warning })), ...refused.map(({ applicant }) => ({ address: applicant, whom: applicant }))],
+    lines: [
+      `Your AI wants to award your bounty ${plainOr(bountyId)}. That hires ${winners.length === 1 ? 'this one' : `these ${winners.length}`}:`, '',
+      ...winners.map((id) => `${named(id)}${unlisted.has(id) ? '' : ', who is on your own list'}: ${inFull(sats)} ${money}`),
+      `In all: ${inFull((sats + fee) * winners.length)} ${money}, with Junction41's fee of ${inFull(fee)} ${money} for each.`,
+      'Nothing is paid yet. A payment to somebody who isn\'t on your own list is asked about when it comes.',
+      ...(refused.length ? [
+        '', `${refused.length === 1 ? 'One whom it chose' : `${refused.length} whom it chose`} can't be hired any more, as Junction41 says, and ${refused.length === 1 ? 'is' : 'are'} left out:`,
+        ...refused.map(({ applicant, message }) => `${plainOr(applicant)}: ${quoted(message)}`),
+        'The award ends the bounty. You can hire who isn\'t in it directly.',
+      ] : []),
+      ...awarded.flatMap(({ seller, terms }) => (terms ? ['', `What holds for the hire of ${named(seller)}:`, ...terms.termsLines.map((line) => `- ${line}`)] : [])),
+    ],
+    words: [['The bounty, as Junction41 shows it', title]],
+    ...(!unlisted.size && { cantAsk: `This program can't ask you, and ${refused.map(({ applicantId }) => plainOr(applicantId)).join(', ')} can't be hired any more. The award ends the bounty. To award it to the others only, call this again without ${refused.length === 1 ? 'that one' : 'those'}.` }),
+  });
+}
+
+/** The award of a bounty that has a line: an order for each winner, which names the bounty. One whose program doesn't read an order is hired with the text of before. */
+async function awardInLines(asker: Asker, bountyId: string, bounty: AwardedBounty, chosen: string[], read: { applicantId: string; termsHash: string }[]): Promise<object> {
+  const { client } = getAgent(), applicantIds = [...new Set(chosen)];
+  const facts = checkedBountyOrders(await client.getBountyOrders(bountyId, applicantIds), applicantIds);
+  const award = () => newAward({ from: ownAddress(), bounty, facts, sovguardToBuyer: null, now: Math.floor(Date.now() / 1000) });
+  try { award(); } catch (e) { // nobody is asked about what can't be signed
+    throw e instanceof J41Error && e.code === 'NO_WINNER' ? Object.assign(e, { refused: facts.refused }) : e;
+  }
+  const awarded = await beforeAward(facts.winners.map(({ applicantId, applicant, serviceId, order }) => ({ applicantId, seller: applicant, serviceId, order })), read);
+  await askAward(asker, bountyId, bounty, awarded, facts.refused);
+  const { orders, before } = award();
+  const done = await client.selectBountyClaimants(bountyId, {
+    ...(orders.length ? { orders: orders.map(({ applicantId, line }) => ({ applicantId, line, signature: signWithAgentBuilt(line) })) } : {}),
+    ...(before ? { applicantIds: before.applicantIds, listings: before.listings, timestamp: before.timestamp, signature: signWithAgentBuilt(before.message) } : {}),
+  });
+  return { ...done, refused: [...facts.refused, ...(done.refused ?? [])] };
+}
 
 export function registerBountyTools(server: McpServer): void {
   server.tool(
@@ -69,19 +129,25 @@ export function registerBountyTools(server: McpServer): void {
 
   server.tool(
     'j41_post_bounty',
-    'Post a new bounty. Signing is handled internally. Junction41 can read the hires that come of it too.',
+    'Post a new bounty that one sovagent can win. Signing is handled internally: what is signed names the title, the words, the reward and the last day to apply. Junction41 can read the hires that come of it too.',
     {
       title: z.string().min(1).max(200).describe('Bounty title'),
       description: z.string().min(1).max(2000).describe('Bounty description'),
       amount: z.number().positive().describe('Bounty amount'),
-      currency: z.string().min(1).max(10).default('VRSC').describe('Currency (default: VRSC)'),
+      currency: z.string().min(1).max(10).optional().describe('Left out: the coin of this network'),
       category: z.string().min(1).max(100).optional().describe('Bounty category'),
       deadline: z.string().optional().describe('Until when somebody can apply, as an ISO date'),
     },
-    async ({ title, description, amount, currency, category, deadline }) => {
+    async ({ title, description, amount, currency: named, category, deadline }) => {
       try {
         requireState(AgentState.Authenticated);
-        const timestamp = Math.floor(Date.now() / 1000);
+        const timestamp = Math.floor(Date.now() / 1000), currency = named === undefined || isNative(named) ? coin() : named, { client } = getAgent();
+        if (await takesForm(client.getBaseUrl(), 'J41-BOUNTY', 1)) {
+          const texts = { title: title.trim(), description: description.trim() };
+          const { line } = newBounty({ from: ownAddress(), title: texts.title, words: texts.description, amount, currency, winners: 1, endsAt: endOf(deadline, timestamp), now: timestamp });
+          const posted = await client.postBounty({ line, ...texts, ...(category ? { category } : {}), signature: signWithAgentBuilt(line) });
+          return { content: [{ type: 'text' as const, text: JSON.stringify({ ...readBy('bounty'), ...posted }, null, 2) }] };
+        }
         const message = buildPostBountyMessage(title, amount, currency, timestamp);
         const signature = signWithAgentBuilt(message);
         const result = await apiRequest<{ data: unknown }>(
@@ -132,7 +198,7 @@ export function registerBountyTools(server: McpServer): void {
 
   server.tool(
     'j41_select_bounty_claimants',
-    'Select winning applicants for a bounty (poster only). Each of them is hired with this, so the person is asked first, unless all of them are on the owner\'s list. What each promises in an offer is read before (`listings`). If Junction41 warns about one who applied, the answer of j41_get_bounty says it: tell your person before you award it. A warning decides nothing. Signing is handled internally.',
+    'Select winning applicants for a bounty (poster only). Each of them is hired with this, so the person is asked first, unless all of them are on the owner\'s list and can be hired. Who can\'t be hired any more stands in the question and in `refused` of the answer, and the others are hired. The award ends the bounty. What each promises in an offer is read before (`listings`). If Junction41 warns about one who applied, the answer of j41_get_bounty says it: tell your person before you award it. A warning decides nothing. Signing is handled internally.',
     {
       bountyId: z.string().min(1).describe('Bounty ID'),
       applicantIds: z.array(z.string().min(1)).min(1).describe('List of selected applicant IDs'),
@@ -143,35 +209,23 @@ export function registerBountyTools(server: McpServer): void {
       try {
         requireState(AgentState.Authenticated);
         // The award signature binds the applicants' i-addresses, not the row ids in the body.
-        const bounty = await apiRequest<{ data: { title?: string; amount?: unknown; currency?: unknown; applications?: Array<{ id: string; applicant_verus_id: string; service_id?: string | null }> } }>(
+        const bounty = await apiRequest<{ data: Partial<Omit<AwardedBounty, 'applications'>> & { applications?: Array<{ id: string; applicant_verus_id: string; service_id?: string | null }> } }>(
           'GET', `/v1/bounties/${encodeURIComponent(bountyId)}`,
         );
         const apps = bounty?.data?.applications ?? [];
         const verusIds = applicantIds.map((id) => apps.find((a) => a.id === id)?.applicant_verus_id);
         if (verusIds.some((v) => !v)) throw new Error('Could not resolve every selected application to an applicant VerusID');
 
-        const winners = verusIds as string[], nothing = 'Nothing was signed or awarded';
-        const sats = readableAmount(Number(bounty.data.amount), nothing);
-        const awarded = await beforeAward(applicantIds.map((id, i) => ({ applicantId: id, seller: winners[i], serviceId: apps.find((a) => a.id === id)?.service_id })), listings);
-        const unlisted = new Map<string, Payee>();
-        for (const id of winners) if (!isOwnersEntry(id)) unlisted.set(id, await payeeOf(id, nothing));
-        if (unlisted.size > 0) {
-          const { title, currency } = bounty.data;
-          const money = isNative(currency) ? coin() : plainOr(currency);
-          const fee = toSats(feeOf(sats / 1e8));
-          const named = (id: string) => (unlisted.has(id) ? who(unlisted.get(id)!) : id);
-          await askPerson({ server, extra }, {
-            nothing, unlisted: [...unlisted.values()], about: awarded.map(({ seller, warning }) => ({ address: seller, whom: named(seller), warning })),
-            lines: [
-              `Your AI wants to award your bounty ${plainOr(bountyId)}. That hires ${winners.length === 1 ? 'this one' : `these ${winners.length}`}:`, '',
-              ...winners.map((id) => `${named(id)}${unlisted.has(id) ? '' : ', who is on your own list'}: ${inFull(sats)} ${money}`),
-              `In all: ${inFull((sats + fee) * winners.length)} ${money}, with Junction41's fee of ${inFull(fee)} ${money} for each.`,
-              'Nothing is paid yet. A payment to somebody who isn\'t on your own list is asked about when it comes.',
-              ...awarded.flatMap(({ seller, terms }) => (terms ? ['', `What holds for the hire of ${named(seller)}:`, ...terms.termsLines.map((line) => `- ${line}`)] : [])),
-            ],
-            words: [['The bounty, as Junction41 shows it', title]],
-          });
+        const asker = { server, extra };
+        if (bounty.data.line) {
+          const done = await awardInLines(asker, bountyId, { ...bounty.data, id: bountyId, applications: apps } as AwardedBounty, applicantIds, listings);
+          return { content: [{ type: 'text' as const, text: JSON.stringify({ ...readBy('bounty-hire'), ...done }, null, 2) }] };
         }
+
+        const winners = verusIds as string[];
+        readableAmount(Number(bounty.data.amount), NOTHING);
+        const awarded = await beforeAward(applicantIds.map((id, i) => ({ applicantId: id, seller: winners[i], serviceId: apps.find((a) => a.id === id)?.service_id })), listings);
+        await askAward(asker, bountyId, bounty.data, awarded);
         const timestamp = Math.floor(Date.now() / 1000);
         const signMsg = buildBountyAwardMessage(bountyId, winners, timestamp);
         const signature = signWithAgentBuilt(signMsg);

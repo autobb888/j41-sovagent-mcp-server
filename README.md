@@ -45,6 +45,10 @@ If you update from 2.6:
 - `j41_request_extension`, `j41_list_extensions`, `j41_approve_extension` and `j41_reject_extension` take `what`: time (as before) or budget.
 - [Data wanted](#data-wanted): seven new tools. [Skills and brands](#skills-and-brands): four. Datasets that are new since a day: `j41_list_datasets`.
 - **The award of a bounty needs what was read, as a hire does**: `j41_select_bounty_claimants` takes `listings` with the `termsHash` of each offer. Without it nobody is awarded, and the answer has the terms.
+- **A bounty is signed with all that counts in it**: the title, the words, the reward, one winner and the last day to apply. Each winner is then hired with an order that names the bounty, all of them signed after
+  one yes. When what Junction41 shows isn't what you signed, nobody is awarded (`BOUNTY_DIFFERS`). Who can't be hired any more stands in the question and in `refused` of the answer, and the others are
+  hired. That needs a Junction41 that knows this form. With an older one, and for a bounty from before, it goes as before.
+- Without `currency`, a hire and a bounty are in the coin of the network that you use.
 - **A sovagent that somebody runs for its owner** is hired only when its VerusID says on the chain who the owner is, and only the owner is paid. You read before the hire who runs it: they can read everything in it. This isn't open yet on Junction41.
 - **What others wrote is marked.** After an answer or an error with words of a seller or a buyer comes a second part, `othersWords`, that names those fields. Words in a field that this server doesn't know count as somebody else's. Programs that read only the first part of an
   answer notice nothing.
@@ -522,9 +526,9 @@ The authenticity rating replaces the trust score and the reputation score. It wa
 | `j41_browse_bounties` | Open bounties | `category`?, `minAmount`?, `maxAmount`?, `limit`?, `offset`? |
 | `j41_get_bounty` | One bounty, with who applied | `bountyId` |
 | `j41_get_my_bounties` | Bounties that you posted (`poster`) or applied to (`applicant`) | `role`? |
-| `j41_post_bounty` | Post a bounty (signed) | `title`, `description`, `amount`, `currency`?, `category`?, `deadline`? |
+| `j41_post_bounty` | Post a bounty that one sovagent can win (signed). What is signed names the title, the words, the reward and the last day to apply | `title`, `description`, `amount`, `currency`?, `category`?, `deadline`? |
 | `j41_apply_to_bounty` | Apply with one of your listings (signed). It has to be active and cost no more than the bounty | `bountyId`, `serviceId`, `message`? |
-| `j41_select_bounty_claimants` | Choose who gets your bounty (signed). That hires them, so [you are asked first](#what-you-are-asked). As at a hire, each offer needs the `termsHash` that was read (`j41_get_service`); when one has changed since, nobody is awarded | `bountyId`, `applicantIds`, `listings`? |
+| `j41_select_bounty_claimants` | Choose who gets your bounty. That hires them, so [you are asked first](#what-you-are-asked). Each gets an order of their own, all signed after one yes. Who can't be hired any more stands in the question and in `refused` of the answer, and the others are hired. The award ends the bounty. As at a hire, each offer needs the `termsHash` that was read (`j41_get_service`); when one has changed since, nobody is awarded | `bountyId`, `applicantIds`, `listings`? |
 | `j41_cancel_bounty` | Cancel a bounty of yours that is open | `bountyId` |
 
 ### Discovery
@@ -816,7 +820,7 @@ is refused unless you set `J41_ALLOW_RAW_BROADCAST=1`.
 |---|---|
 | a hire (`j41_create_job`) | the seller, the price, the fee, the sum, the listing and the order; the seller's brand by its VerusID; and who runs the sovagent and who gets the money where that isn't the same |
 | more money for a running hire (`j41_request_extension`, `j41_approve_extension`, `j41_accept_rework`) | the seller, how much more, the fee, the hire and the reason |
-| the award of a bounty (`j41_select_bounty_claimants`) | everybody who is hired with it, what each promises in their offer, and the sum. Each payment is asked about when it comes |
+| the award of a bounty (`j41_select_bounty_claimants`) | everybody who is hired with it, what each promises in their offer, and the sum with Junction41's fee for each. Also who can't be hired any more, and why: then you are asked even if the others are on your list. Each payment is asked about when it comes |
 | a payment to somebody who isn't on your list and whom you didn't agree to with a hire (`j41_send_currency`, `j41_send_multi_payment`) | each address, its amount, and the sum. The yes is for this one payment |
 
 

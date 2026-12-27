@@ -4,7 +4,7 @@
  * about them beside that isn't used.
  */
 import { createRequire } from 'node:module';
-import { checkedOrderFacts, J41Error, offerHash, readOffer, READS_HIRE, runByLine, termsLines, termsOf } from '@junction41/sovagent-sdk';
+import { checkedOrderFacts, J41Error, offerHash, readOffer, READS_HIRE, runByLine, termsLines, termsOf, type OrderFacts } from '@junction41/sovagent-sdk';
 import { saidOf, type Warning } from '../account-warnings.js';
 import { who, type Named } from '../ask-person.js';
 import { isAddress } from '../names.js';
@@ -133,8 +133,8 @@ export function toldBefore(seller: string, { terms, warning, whoCanRead, runBy, 
   };
 }
 
-/** Who applied with which listing. */
-export interface Applicant { applicantId: string; seller: string; serviceId?: string | null }
+/** Who applied with which listing. `order`: what an order of it has to name, where Junction41 has said it already. */
+export interface Applicant { applicantId: string; seller: string; serviceId?: string | null; order?: OrderFacts }
 /** `listing`: what was read of it, as Junction41 takes it. Undefined: Junction41 is older, or they applied without a listing. */
 export interface Awarded extends Applicant { listing?: { applicantId: string; serviceId: string; termsHash: string | null }; terms?: Terms; warning?: Said }
 
@@ -145,10 +145,10 @@ export interface Awarded extends Applicant { listing?: { applicantId: string; se
 export async function beforeAward(applicants: Applicant[], read: { applicantId: string; termsHash: string }[]): Promise<Awarded[]> {
   const all: Awarded[] = [], isOther: string[] = [], unread: string[] = [];
   for (const one of applicants) {
-    const facts = one.serviceId ? await getAgent().client.getOrderFacts(one.serviceId).catch((e: unknown) => {
+    const facts = one.order ?? (one.serviceId ? await getAgent().client.getOrderFacts(one.serviceId).catch((e: unknown) => {
       if (e instanceof J41Error && e.statusCode === 404 && !['NOT_FOUND', 'SERVICE_NOT_FOUND'].includes(e.code)) return null; // an older Junction41 has no such question
       throw e;
-    }) : null;
+    }) : null);
     if (!facts) { all.push(one); continue; }
     const { form, value, termsHash, warning } = checkedOrderFacts(facts, one.seller) as typeof facts & { warning?: unknown };
     const was = read.find((r) => r.applicantId === one.applicantId)?.termsHash;

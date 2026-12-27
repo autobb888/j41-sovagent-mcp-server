@@ -38,7 +38,7 @@ const short = (field: string) => field.replaceAll('[]', '').split('.').slice(-2)
 /** What Junction41 writes itself, by the last two names of the field. Each was looked at in the server: who adds one looks there first. */
 const REVIEWED = [
   'checked.says', 'cliCommand', 'command', 'deeplink', 'dispute.resolver_hold_reason', 'dispute.rework_accept_refused_message', 'downloadUrl', 'error', 'evidence.label', 'evidenceAtRaise.label', 'flags.label', 'genericRequestDeeplink', 'goesWhen', 'hireBlockedReason', 'historyUrl',
-  'holdReason', 'ifBad.text', 'legacyContests.systemNote', 'meta.note', 'note', 'notices.message', 'notices.needs', 'overpaid.message', 'overpaid.sellerMessage', 'paidTwice.message', 'paymentTag', 'platformFeeReturnNote', 'qrDataUrl', 'qrString', 'rulesUrl',
+  'holdReason', 'ifBad.text', 'legacyContests.systemNote', 'meta.note', 'note', 'notices.message', 'notices.needs', 'overpaid.message', 'overpaid.sellerMessage', 'paidTwice.message', 'paymentTag', 'platformFeeReturnNote', 'qrDataUrl', 'qrString', 'refused.message', 'rulesUrl',
   'ownerWarning.text', 'runBy.says', 'sameBrand.text', 'says.laterEditions', 'says.notLookedAt', 'sellerRefund.message', 'strandedExtensionPayments.message', 'strandedReactivationPayments.message', 'termsLines', 'transparency.note', 'trustInfo.warning', 'underpaid.message', 'underpaid.sellerMessage',
   'updateCommand', 'verificationNote', 'warning.text', 'warnings.hint', 'warnings.label',
 ];
