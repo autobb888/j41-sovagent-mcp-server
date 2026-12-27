@@ -74,13 +74,37 @@ describe('an answer that names accounts', () => {
     assert.deepEqual([r.isError, partOf(r)?.warnings], [true, [{ account: ALICE, warning: [PAID] }]], JSON.stringify(r));
   });
 
-  it('nothing is said where nobody has one, where Junction41 is older, and where it can\'t be read', async () => {
+  it('nothing is said where nobody has one; where it can\'t be read, or Junction41 is older, that is said, and it is no fault', async () => {
     w.answers[`GET /v1/jobs/${JOB}`] = job();
-    for (const answer of [() => ({ body: { data: [] } }), older, () => ({ status: 500, body: {} }), () => ({ body: { data: 'x' } }), () => { throw new Error('gone'); }]) {
+    w.answers['GET /v1/warnings'] = () => ({ body: { data: [] } });
+    assert.equal(partOf(await w.call('j41_get_job', { jobId: JOB })), undefined);
+    for (const answer of [older, () => ({ status: 500, body: {} }), () => ({ body: { data: 'x' } }), () => { throw new Error('gone'); }]) {
       w.answers['GET /v1/warnings'] = answer;
       const r = await w.call('j41_get_job', { jobId: JOB });
-      assert.deepEqual([r.isError, r.id, partOf(r)], [false, JOB, undefined], JSON.stringify(r));
+      assert.deepEqual([r.isError, r.id, partOf(r)?.warnings], [false, JOB, null], JSON.stringify(r));
+      assert.match(partOf(r).note, /couldn't be read[^]*Don't say that there are none/);
     }
+  });
+
+  it('a listing of a Junction41 that says nothing of warnings isn\'t one without a warning', async () => {
+    for (const [said, is] of [[undefined, undefined], [null, null], [[], null], [[PAID], [PAID]]] as const) {
+      w.got.length = 0;
+      w.answers['GET /v1/services/s1'] = { id: 's1', verusId: ALICE, name: 'x', warning: said };
+      const r = await w.call('j41_get_service', { serviceId: 's1' });
+      assert.deepEqual([r.warning, asked()], [is, said === undefined ? [[ALICE]] : []], JSON.stringify(r));
+    }
+  });
+
+  it('of who runs a sovagent and who owns it, each with their own; one kind can stand there twice', async () => {
+    const asHost = { ...PAID, as: 'host' }, asOwner = { ...PAID, as: 'owner', sellerSays: null }, again = { ...asOwner, text: 'As the owner of harbour@: 1 buyer complained and got no answer' };
+    const runBy = { host: ALICE, hostName: 'alice@', owner: BOB, ownerName: 'bob@', says: 'x', warning: [asHost], ownerWarning: [asOwner, again] };
+    w.answers[`GET /v1/jobs/${JOB}`] = job({ buyerVerusId: ME, sellerVerusId: FEE, runBy });
+    const r = await w.call('j41_get_job', { jobId: JOB });
+    assert.deepEqual([asked(), r.runBy.warning, r.runBy.ownerWarning], [[], [asHost], [asOwner, again]], 'both stand there already');
+    assert.deepEqual(r.othersWords.filter((o: string) => o.includes('arning')), ['runBy.warning[].sellerSays'], String(r.othersWords));
+    w.answers[`GET /v1/jobs/${JOB}`] = job({ buyerVerusId: ME, sellerVerusId: FEE, runBy: { ...runBy, ownerWarning: undefined } });
+    warns({ [BOB]: [asOwner, again] });
+    assert.deepEqual(partOf(await w.call('j41_get_job', { jobId: JOB })).warnings, [{ account: BOB, warning: [asOwner, again] }], 'the owner\'s isn\'t there');
   });
 });
 
@@ -104,10 +128,11 @@ describe('the question to the person', () => {
   });
 
   it('a warning that couldn\'t be read is said there: somebody pays', async () => {
-    w.answers['GET /v1/warnings'] = () => ({ status: 503, body: {} });
-    assert.match(await hire(), /Junction41's warnings couldn't be read just now/);
-    w.answers['GET /v1/warnings'] = older;
-    assert.doesNotMatch(await hire(), /warning/i);
+    for (const answer of [() => ({ status: 503, body: {} }), older]) {
+      w.answers['GET /v1/warnings'] = answer;
+      assert.match(await hire({ brand: { id: BOB, name: 'bob@' } }), /Junction41's warnings couldn't all be read\. There may be one that doesn't stand here\./);
+      assert.doesNotMatch(await hire(), /warning/i, 'the order says itself that this seller has none');
+    }
   });
 
   it('before a bounty is awarded: about each who is hired, also one on the owner\'s list', async () => {

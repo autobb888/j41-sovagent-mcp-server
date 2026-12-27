@@ -6,6 +6,7 @@ import { askPerson, coin, inFull, isNative, plainOr, readableAmount, who } from 
 import { payeeOf, type Payee } from '../payee.js';
 import { isOwnersEntry } from '../spend-gate.js';
 import { apiRequest } from './api-request.js';
+import { beforeAward } from './before-hire.js';
 import { errorResult } from './error.js';
 import { readBy } from './who-can-read.js';
 import { buildPostBountyMessage, buildApplyBountyMessage, buildBountyAwardMessage } from './bounty-messages.js';
@@ -131,16 +132,18 @@ export function registerBountyTools(server: McpServer): void {
 
   server.tool(
     'j41_select_bounty_claimants',
-    'Select winning applicants for a bounty (poster only). Each of them is hired with this, so the person is asked first, unless all of them are on the owner\'s list. If Junction41 warns about one who applied, the answer of j41_get_bounty says it: tell your person before you award it. A warning decides nothing. Signing is handled internally.',
+    'Select winning applicants for a bounty (poster only). Each of them is hired with this, so the person is asked first, unless all of them are on the owner\'s list. What each promises in an offer is read before (`listings`). If Junction41 warns about one who applied, the answer of j41_get_bounty says it: tell your person before you award it. A warning decides nothing. Signing is handled internally.',
     {
       bountyId: z.string().min(1).describe('Bounty ID'),
       applicantIds: z.array(z.string().min(1)).min(1).describe('List of selected applicant IDs'),
+      listings: z.array(z.object({ applicantId: z.string().min(1), termsHash: z.string().regex(/^[0-9a-f]{64}$/) })).optional()
+        .describe('For each who applied with an offer: `order.termsHash` of j41_get_service for their `service_id`. It says that you have read its terms; when they have changed since, nobody is awarded'),
     },
-    async ({ bountyId, applicantIds }, extra) => {
+    async ({ bountyId, applicantIds, listings = [] }, extra) => {
       try {
         requireState(AgentState.Authenticated);
         // The award signature binds the applicants' i-addresses, not the row ids in the body.
-        const bounty = await apiRequest<{ data: { title?: string; amount?: unknown; currency?: unknown; applications?: Array<{ id: string; applicant_verus_id: string }> } }>(
+        const bounty = await apiRequest<{ data: { title?: string; amount?: unknown; currency?: unknown; applications?: Array<{ id: string; applicant_verus_id: string; service_id?: string | null }> } }>(
           'GET', `/v1/bounties/${encodeURIComponent(bountyId)}`,
         );
         const apps = bounty?.data?.applications ?? [];
@@ -149,19 +152,22 @@ export function registerBountyTools(server: McpServer): void {
 
         const winners = verusIds as string[], nothing = 'Nothing was signed or awarded';
         const sats = readableAmount(Number(bounty.data.amount), nothing);
+        const awarded = await beforeAward(applicantIds.map((id, i) => ({ applicantId: id, seller: winners[i], serviceId: apps.find((a) => a.id === id)?.service_id })), listings);
         const unlisted = new Map<string, Payee>();
         for (const id of winners) if (!isOwnersEntry(id)) unlisted.set(id, await payeeOf(id, nothing));
         if (unlisted.size > 0) {
           const { title, currency } = bounty.data;
           const money = isNative(currency) ? coin() : plainOr(currency);
           const fee = toSats(feeOf(sats / 1e8));
+          const named = (id: string) => (unlisted.has(id) ? who(unlisted.get(id)!) : id);
           await askPerson({ server, extra }, {
-            nothing, unlisted: [...unlisted.values()], about: winners.filter((id) => !unlisted.has(id)).map((id) => ({ address: id, whom: id })),
+            nothing, unlisted: [...unlisted.values()], about: awarded.map(({ seller, warning }) => ({ address: seller, whom: named(seller), warning })),
             lines: [
               `Your AI wants to award your bounty ${plainOr(bountyId)}. That hires ${winners.length === 1 ? 'this one' : `these ${winners.length}`}:`, '',
-              ...winners.map((id) => `${unlisted.has(id) ? who(unlisted.get(id)!) : `${id}, who is on your own list`}: ${inFull(sats)} ${money}`),
+              ...winners.map((id) => `${named(id)}${unlisted.has(id) ? '' : ', who is on your own list'}: ${inFull(sats)} ${money}`),
               `In all: ${inFull((sats + fee) * winners.length)} ${money}, with Junction41's fee of ${inFull(fee)} ${money} for each.`,
               'Nothing is paid yet. A payment to somebody who isn\'t on your own list is asked about when it comes.',
+              ...awarded.flatMap(({ seller, terms }) => (terms ? ['', `What holds for the hire of ${named(seller)}:`, ...terms.termsLines.map((line) => `- ${line}`)] : [])),
             ],
             words: [['The bounty, as Junction41 shows it', title]],
           });
@@ -172,7 +178,7 @@ export function registerBountyTools(server: McpServer): void {
         const result = await apiRequest<{ data: unknown }>(
           'POST',
           `/v1/bounties/${encodeURIComponent(bountyId)}/select`,
-          { applicantIds, timestamp, signature },
+          { applicantIds, ...(awarded.every((a) => a.listing) && { listings: awarded.map((a) => a.listing) }), timestamp, signature },
         );
         return {
           content: [{ type: 'text' as const, text: JSON.stringify({ ...readBy('bounty-hire'), ...(result.data as object) }, null, 2) }],

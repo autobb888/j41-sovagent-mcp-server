@@ -83,6 +83,22 @@ describe('the sale of a dataset', () => {
     assert.equal(said(second).code, 'SALE_KEY_NEEDED');
   });
 
+  it('the sale of a skill is called that, and what it is stands in the job', async () => {
+    job = { id: 'job-1', buyerVerusId: 'iBuyer', jobHash: HASH, sellerVerusId: SELLER, sale: { deliveryNumber: 1, kind: 'package' } };
+    const out = said(await tool('j41_dispute_job').handler({ jobId: 'job-1', reason: 'it sends my files away' }));
+    assert.deepEqual([out.code, out.error.startsWith('Nothing was filed. This is the sale of a skill: '), post()], ['SALE_KEY_ELSEWHERE', true, undefined], out.error);
+    assert.match(tool('j41_dispute_job').description, /a dataset or a skill/);
+  });
+
+  it('j41_list_datasets asks for what is new since a day, a page after another', async () => {
+    const rows = [{ seller: SELLER, datasetId: 'orchard-2026', edition: { number: 3, date: '2026-12-20' }, warning: null }];
+    answer = { status: 200, body: { data: rows, nextCursor: 'c2' } };
+    const out = await tool('j41_list_datasets').handler({ q: 'apples', since: '2026-12-01', cursor: 'c1', limit: 5 });
+    assert.deepEqual(calls.map((c) => [c.method, c.url]), [['GET', 'https://api.example.test/v1/datasets?q=apples&since=2026-12-01&cursor=c1&limit=5']]);
+    assert.deepEqual(said(out), { datasets: rows, nextCursor: 'c2' });
+    assert.equal(tool('j41_list_datasets').schema.since.safeParse('last week').success, false);
+  });
+
   it('j41_get_dataset says what bad data leads to before anything else', async () => {
     const view = { seller: 'iSeller', datasetId: 'orchard-2026', edition: { number: 3 }, ifBad: { sendAgainHours: 24, refundPercent: 100, text: 'The seller owes the whole price back.' } };
     answer = { status: 200, body: { data: view } };

@@ -12,7 +12,7 @@ import { getAgent, getNetwork } from './state.js';
 /** The program at the other end, and the call that the question belongs to: what a tool's handler gets as its second argument. */
 export interface Asker { server: McpServer; extra?: { signal?: AbortSignal; requestId?: string | number } }
 
-/** An account that a question names, what the question calls it, and the warning about it that is known already. */
+/** An account that a question names, what the question calls it, and the warning about it that is known already. Null: it has none. Left out: not known. */
 export interface Named { address: string; whom: string; warning?: unknown }
 
 export interface Question {
@@ -104,12 +104,13 @@ export const cantAsk = (unlisted: Payee[]): string => `This program can't ask yo
 /** What Junction41 warns about those whom a question names: its lines, and their own words to it apart. */
 async function warningsAbout(named: Named[]): Promise<{ lines: string[]; words: [string, unknown][] }> {
   const now = await warningsOf(named.map(({ address }) => address));
-  const all = named.filter(({ address }, i) => named.findIndex((n) => n.address === address) === i)
-    .map(({ address, whom, warning }) => ({ whom, warning: now?.get(address) ?? listOf(warning) })).filter(({ warning }) => warning.length);
+  const each = named.filter(({ address }, i) => named.findIndex((n) => n.address === address) === i);
+  const all = each.map(({ address, whom, warning }) => ({ whom, warning: now?.get(address) ?? listOf(warning) })).filter(({ warning }) => warning.length);
+  const isKnown = now || each.every(({ address, warning }) => !address.startsWith('i') || warning !== undefined);
   return {
     lines: [
       ...all.flatMap(({ whom, warning }) => ['', `Junction41 warns about ${whom}. That decides nothing, you do:`, ...warning.map(({ text }) => mark(text))]),
-      ...(now ? [] : ['', 'Junction41\'s warnings couldn\'t be read just now. There may be one that doesn\'t stand here.']),
+      ...(isKnown ? [] : ['', 'Junction41\'s warnings couldn\'t all be read. There may be one that doesn\'t stand here.']),
     ],
     words: all.flatMap(({ whom, warning }) => warning.map(({ sellerSays }) => [`The words of ${whom} to this warning`, sellerSays] as [string, unknown])),
   };

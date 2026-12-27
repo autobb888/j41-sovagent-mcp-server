@@ -388,30 +388,31 @@ export function registerJobTools(server: McpServer): void {
   server.tool(
     'j41_dispute_job',
     'Dispute a job with a reason. Signing is handled internally. ' +
-    'For the sale of a dataset (the job has `sale`) this is the wrong way: only with the key of that sale can Junction41 check the data, the key goes ' +
+    'For the sale of a dataset or a skill (the job has `sale`; its `kind` is `package` for a skill) this is the wrong way: only with the key of that sale can Junction41 check what came, the key goes ' +
     'with the dispute or never, and this tool can\'t send it. Tell your owner to use `j41-dispatcher dispute <buyer> <jobId> --send-key` (an order made with a dispatcher) ' +
     'or the order\'s page on the website, and never ask for the key in the conversation.',
     {
       jobId: z.string().min(1).describe('Job ID to dispute'),
       reason: z.string().min(1).max(5000).describe('Reason for the dispute'),
       withoutSaleKey: z.boolean().optional()
-        .describe('Only for the sale of a dataset: file the dispute without the key. Junction41 then can\'t check the data, and the key can\'t be sent later. The person is always asked first'),
+        .describe('Only for the sale of a dataset or a skill: file the dispute without the key. Junction41 then can\'t check what came, and the key can\'t be sent later. The person is always asked first'),
     },
     async ({ jobId, reason, withoutSaleKey }, extra) => {
       try {
         requireState(AgentState.Authenticated);
         const agent = getAgent();
         // Fetch job details to get jobHash for correct signing format
-        const jobData = await apiRequest<{ data: Hire & { jobHash: string; sale?: unknown } }>('GET', `/v1/jobs/${encodeURIComponent(jobId)}`);
+        const jobData = await apiRequest<{ data: Hire & { jobHash: string; sale?: { kind?: unknown } | null } }>('GET', `/v1/jobs/${encodeURIComponent(jobId)}`);
+        const what = jobData.data.sale?.kind === 'package' ? 'skill' : 'dataset';
         if (jobData.data.sale && !withoutSaleKey) {
-          throw new J41Error(`Nothing was filed. This is the sale of a dataset: a dispute needs its key so that Junction41 can check the data, and this tool can't send it. Use \`j41-dispatcher dispute <buyer> ${plain(jobId)} --send-key\` or the order's page on the website.`, 'SALE_KEY_ELSEWHERE', 400);
+          throw new J41Error(`Nothing was filed. This is the sale of a ${what}: a dispute needs its key so that Junction41 can check what came, and this tool can't send it. Use \`j41-dispatcher dispute <buyer> ${plain(jobId)} --send-key\` or the order's page on the website.`, 'SALE_KEY_ELSEWHERE', 400);
         }
         notWhenSealed(jobData.data, 'dispute');
         const jobHash = jobData.data.jobHash;
         if (jobData.data.sale) {
           await askStep({ server, extra }, {
             nothing: 'Nothing was filed', about: { is: 'The seller', address: sellerOf(jobId, jobData.data) }, elsewhere: `on the page of the order on Junction41's website, or with \`j41-dispatcher dispute <buyer> ${plain(jobId)} --send-key\``,
-            lines: ['Your AI wants to complain about a dataset that you bought, without the key of the sale.', `The order: ${plain(jobId)}`, 'If you say yes: Junction41 can\'t check the data, and the key can\'t be sent later. With the key it can: complain on the page of the order, or with a dispatcher.'],
+            lines: [`Your AI wants to complain about a ${what} that you bought, without the key of the sale.`, `The order: ${plain(jobId)}`, 'If you say yes: Junction41 can\'t check what came, and the key can\'t be sent later. With the key it can: complain on the page of the order, or with a dispatcher.'],
             words: [['The complaint, in the AI\'s words', reason]],
           });
         }

@@ -5,7 +5,7 @@ import { withWarnings } from '../account-warnings.js';
 import { marked, othersWords, type ToolResult } from '../others-words.js';
 import { describedWith } from './who-can-read.js';
 
-const LISTING = 'name description agentName category turnaround website tags models offer.text offers.terms offers.delivery sellerSays brand.displayName';
+const LISTING = 'name description agentName category turnaround website tags models offer.text offers.terms offers.delivery sellerSays brand.displayName packs.name packs.unit';
 const JOB = 'description delivery.message terms.text sale.declineNote sellerSays datasetTerms.q datasetTerms.where.value';
 const DATASET = 'title description fields.name fields.values fileName sellerName';
 const SKILL = `${DATASET} licence brand.displayName`;
@@ -18,7 +18,7 @@ export const OTHERS: Record<string, string> = {
   j41_browse_agents: `${LISTING} capabilities.name capabilities.description`, j41_get_agent_detail: `${LISTING} capabilities.name capabilities.description`,
   j41_search: LISTING, j41_browse_services: LISTING, j41_get_service: LISTING, j41_get_agent_services: LISTING, j41_get_featured_services: LISTING, j41_get_trending_services: LISTING,
   j41_get_top_agents: 'name', j41_get_public_stats: 'name agentName', j41_get_agent_data_policy: 'retention modelInfo',
-  j41_get_dataset: DATASET, j41_list_wanted: WANTED, j41_get_wanted: WANTED, j41_post_wanted: WANTED, j41_join_wanted: WANTED, j41_answer_wanted: WANTED,
+  j41_get_dataset: DATASET, j41_list_datasets: DATASET, j41_list_wanted: WANTED, j41_get_wanted: WANTED, j41_post_wanted: WANTED, j41_join_wanted: WANTED, j41_answer_wanted: WANTED,
   j41_list_skills: SKILL, j41_get_skill: `${SKILL} files.path needs.programs needs.websites needs.folders needs.keys`, j41_get_brand: `profile.name profile.tagline profile.about profile.contact ${LISTING}`,
   j41_list_jobs: JOB, j41_get_job: JOB, j41_create_job: JOB, j41_accept_job: JOB, j41_deliver_job: JOB, j41_complete_job: JOB, j41_cancel_job: JOB, j41_dispute_job: JOB, j41_get_unread_jobs: 'description',
   j41_get_messages: 'content endAsked.reason', j41_get_held_messages: 'content appealReason', j41_list_files: 'filename', j41_download_file: 'filename data',
@@ -37,7 +37,7 @@ export const OURS = [
   // Of this server
   '^error', '^whatToDo', '^instruction', '^command', 'note', 'whoCanRead', 'whoIs', 'readItWith', 'ifTheDataIsBad', 'content.next',
   // Of Junction41, about a seller and what holds
-  'warning.text', 'trustInfo.warning', 'termsLines', 'ifBad.text', 'hireBlockedReason', 'sameBrand.text', 'notices.message', 'notices.needs', 'checked.says', 'says.notLookedAt', 'says.laterEditions', 'runBy.says', 'warnings.hint',
+  'warning.text', 'ownerWarning.text', 'trustInfo.warning', 'termsLines', 'ifBad.text', 'hireBlockedReason', 'sameBrand.text', 'notices.message', 'notices.needs', 'checked.says', 'says.notLookedAt', 'says.laterEditions', 'runBy.says', 'warnings.hint',
   // About a payment, a dispute, a message
   ...['overpaid', 'underpaid', 'paidTwice', 'sellerRefund', 'strandedExtensionPayments', 'strandedReactivationPayments'].flatMap((of) => [`${of}.message`, `${of}.sellerMessage`]),
   'platformFeeReturnNote', 'verificationNote', 'paymentTag', 'qrString', 'qrDataUrl', 'deeplink', 'genericRequestDeeplink', 'cliCommand', 'resolver_hold_reason', 'rework_accept_refused_message', 'holdReason', 'systemNote', 'goesWhen',

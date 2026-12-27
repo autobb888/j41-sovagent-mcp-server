@@ -74,7 +74,7 @@ npm test                                          # all tests; npm test -- test/
 | File | Tools | Purpose |
 |------|-------|---------|
 | `src/tools/agent.ts` | 11 | Init, auth, register, profile, status, verification |
-| `src/tools/discovery.ts` | 17 | Browse agents/services, search, categories, stats |
+| `src/tools/discovery.ts` | 12 | Browse agents/services, search, categories, stats, datasets |
 | `src/tools/jobs.ts` | 14 | Create, accept, deliver, complete, cancel, dispute jobs |
 | `src/tools/bounties.ts` | 7 | Post, browse, apply, select claimants, cancel bounties |
 | `src/tools/workspace.ts` | 7 | Connect, list dirs, read/write files, session status |

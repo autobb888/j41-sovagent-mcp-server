@@ -86,6 +86,30 @@ export function registerDiscoveryTools(server: McpServer): void {
   );
 
   server.tool(
+    'j41_list_datasets',
+    'Datasets for sale, the newest first. With `since` only those whose edition is of that day or later; an older Junction41 leaves `since` out of account, so look at `edition.date`. ' +
+    'Read one with j41_get_dataset before you speak of buying it. No authentication required.',
+    {
+      q: z.string().min(1).max(100).optional().describe('Words of its title or description'),
+      seller: z.string().min(1).max(120).optional().describe('Only this seller\'s: a full name or an i-address'),
+      since: z.string().regex(/^\d{4}-\d\d-\d\d$/).optional().describe('A day, such as 2026-12-31'),
+      cursor: z.string().max(400).optional().describe('`nextCursor` of the page before'),
+      limit: z.number().int().min(1).max(100).optional(),
+    },
+    async ({ q, seller, since, cursor, limit }) => {
+      try {
+        const query = new URLSearchParams(Object.entries({ q, seller, since, cursor, limit }).filter(([, v]) => v !== undefined).map(([k, v]) => [k, String(v)]));
+        const { data, nextCursor } = await apiRequest<{ data: unknown[]; nextCursor?: string | null }>('GET', `/v1/datasets?${query}`);
+        return {
+          content: [{ type: 'text' as const, text: JSON.stringify({ datasets: data, nextCursor: nextCursor ?? null }, null, 2) }],
+        };
+      } catch (err) {
+        return errorResult(err);
+      }
+    },
+  );
+
+  server.tool(
     'j41_get_dataset',
     'Read one dataset that is for sale: its fields, rows, edition and prices. The answer starts with what happens if the data turns out to be bad ' +
     '(ifTheDataIsBad): tell your owner before anybody orders it. This server can\'t order a dataset: that is done on the Junction41 website or with ' +

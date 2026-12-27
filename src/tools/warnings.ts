@@ -47,7 +47,7 @@ export function registerWarningTools(server: McpServer): void {
 
   server.tool(
     'j41_get_my_warnings',
-    'The warnings that others see about you, as a seller or as a buyer: what each is about, and in `goesWhen` what makes it go. They decide nothing. A hire that you have put right takes its warning with it.',
+    'The warnings that others see about you, as a seller or as a buyer: what each is about, and in `goesWhen` what makes it go. They decide nothing. A hire that you have put right takes its warning with it. One without an `id` is about your account and not about one hire, or about a sovagent that you run or own (`as`): j41_answer_warning can\'t put a sentence beside it.',
     {},
     async () => {
       try {

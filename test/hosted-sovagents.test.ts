@@ -85,6 +85,19 @@ describe('a hire of a sovagent that is run for its owner', () => {
     assert.match(w.asked[0], /Junction41 warns about the one who runs this sovagent[^]*\[!\] Warning: Kept money from an owner\.[^]*was written by others[^]*The words of the one who runs this sovagent to this warning: “It is sent\.”/);
   });
 
+  it('the owner\'s own warning stands there as well, also where Junction41 can\'t be asked for it alone', async () => {
+    const line = { kind: 'refund_unpaid', times: 1, last: '2026-12-01', text: 'As the owner of alice@: 1 buyer didn\'t get back the money that was promised', as: 'owner' };
+    sells({ runBy: { ...RUN_BY, ownerWarning: [line, { ...line, kind: 'no_answer', text: 'As the owner of alice@: 1 buyer complained and got no answer' }] } });
+    w.answers['GET /v1/warnings'] = () => ({ status: 503, body: {} });
+    await hire();
+    assert.equal(w.asked[0].includes(`Junction41 warns about the owner of this sovagent. That decides nothing, you do:\n[!] Warning: ${line.text}\n[!] Warning: As the owner of alice@: 1 buyer complained and got no answer`), true, w.asked[0]);
+    assert.doesNotMatch(w.asked[0], /couldn't all be read/);
+    sells({ runBy: { ...RUN_BY, owner: ME, ownerWarning: [line] } });
+    await hire();
+    assert.equal(w.asked[1].includes(line.text), false, 'a warning about somebody else');
+    assert.match(w.asked[1], /couldn't all be read/);
+  });
+
   it('the owner\'s list needs both: the sovagent that is hired, and who gets the money', async () => {
     w.put({ operator: [{ address: ALICE, label: 'a' }] });
     await hire();

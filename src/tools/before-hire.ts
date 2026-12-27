@@ -5,13 +5,12 @@
  */
 import { createRequire } from 'node:module';
 import { checkedOrderFacts, J41Error, offerHash, readOffer, READS_HIRE, runByLine, termsLines, termsOf } from '@junction41/sovagent-sdk';
-import { who } from '../ask-person.js';
+import { saidOf, type Warning } from '../account-warnings.js';
+import { who, type Named } from '../ask-person.js';
 import { isAddress } from '../names.js';
 import { payeeNamed, type Payee } from '../payee.js';
 import type { Seller } from '../sealed-seller.js';
 import { getAgent } from '../state.js';
-import type { Named } from '../ask-person.js';
-import type { Warning } from '../account-warnings.js';
 import { kindOfHire, readersOf, runByNames } from './who-can-read.js';
 
 const NOTHING = 'Nothing was signed or ordered';
@@ -26,8 +25,10 @@ export function rulesOfToday(now = new Date(), all = editions): Defaults {
   return (dated ?? all.find((e) => e.id === '0')!).terms;
 }
 
-/** Who runs a sovagent, and for whom. Both by the chain; their names only where they lead there. */
-export interface RunBy { host: Payee; owner: Payee; warning: Warning[] | null }
+/** What Junction41 says of an account. Null: nothing. Undefined: it isn't known. */
+type Said = Warning[] | null | undefined;
+/** Who runs a sovagent, and for whom. Both by the chain; their names only where they lead there. `warning` is about the host. */
+export interface RunBy { host: Payee; owner: Payee; warning: Said; ownerWarning: Said }
 
 /** "Part of ...": a link that stands on the chain, as Junction41 shows it. Anybody can call their brand anything, so its VerusID always stands beside the name. */
 export interface Brand { is: Payee; callsItself: unknown }
@@ -37,7 +38,7 @@ export interface BeforeHire {
   listing: { name?: unknown };
   /** Of an offer; a listing of the form before says its terms in its own fields. */
   terms?: Terms;
-  warning: Warning[] | null;
+  warning: Said;
   whoCanRead: string;
   runBy?: RunBy;
   brand?: Brand;
@@ -63,15 +64,13 @@ export function forBuyers(listing: any): object {
   const terms = offer && hex && offerHash(hex) === offer.sha256 ? termsOfOffer(hex, offer.sha256) : null;
   const { termsLines: _theirs, givesNothingBack, warning, runBy, ...rest } = listing, names = runByNames(listing);
   return {
-    givesNothingBack: terms?.givesNothingBack ?? givesNothingBack === true, termsLines: terms?.termsLines ?? null, warning: warningOf(listing),
+    givesNothingBack: terms?.givesNothingBack ?? givesNothingBack === true, termsLines: terms?.termsLines ?? null, warning: saidOf(listing.warning),
     ...(names && { runBy: { ...runBy, says: runByLine({ hostName: names.host, ownerName: names.owner }) } }),
     ...(terms && { order: { termsHash: terms.termsHash } }),
     ...(offer && !terms && { note: 'What the seller wrote for this listing can\'t be read, so it can\'t be hired from here.' }),
     ...rest,
   };
 }
-
-const warningOf = (from: { warning?: unknown } | null | undefined): Warning[] | null => (Array.isArray(from?.warning) && from.warning.length > 0 ? from.warning : null);
 
 const brandOf = (of: any): Brand | undefined => (typeof of?.id === 'string' && isAddress(of.id) ? { is: payeeNamed(of.id, of.name), callsItself: of.displayName } : undefined);
 
@@ -83,9 +82,9 @@ export async function beforeHire(seller: string, { serviceId, deadline, termsHas
   const { client } = getAgent();
   const listing = await client.getService(serviceId) as any;
   if (listing?.verusId && listing.verusId !== seller) throw new J41Error(`${NOTHING}: the listing is one of another seller, ${listing.verusId}.`, 'LISTING_OF_ANOTHER', 409);
-  // Who runs it and who is paid says the chain. Junction41 says what the two are called, and what it warns about the host.
+  // Who runs it and who is paid says the chain. Junction41 says what the two are called, and what it warns about each: that counts where it names the same two.
   const said = listing?.runBy;
-  const runBy = runner ? { host: payeeNamed(runner.host, said?.hostName), owner: payeeNamed(runner.owner!, said?.ownerName), warning: said?.host === runner.host ? warningOf(said) : null } : undefined;
+  const runBy = runner ? { host: payeeNamed(runner.host, said?.hostName), owner: payeeNamed(runner.owner!, said?.ownerName), warning: said?.host === runner.host ? saidOf(said.warning) : undefined, ownerWarning: said?.owner === runner.owner ? saidOf(said.ownerWarning) : undefined } : undefined;
   const names = runBy ? { host: runBy.host.name ?? runBy.host.address, owner: runBy.owner.name ?? runBy.owner.address } : runByNames(listing);
   const is = { listing: listing ?? {}, whoCanRead: readersOf(kindOfHire(listing), { runBy: names }), runBy, brand: brandOf(listing?.brand) };
   if (deadline && listing?.offer) {
@@ -97,11 +96,11 @@ export async function beforeHire(seller: string, { serviceId, deadline, termsHas
         ? new J41Error(`${NOTHING}: this sovagent is run for its owner, and its order says whom it pays. Such an order has no place for a deadline: write it into the description, and leave out \`deadline\`.`, 'DEADLINE_NOT_TAKEN', 400)
         : new J41Error(`${NOTHING}: this sovagent is run for its owner, and it doesn't take an order that says whom it pays. Ask the seller.`, 'HOST_NOT_READY', 409);
     }
-    return { ...is, warning: warningOf(listing) };
+    return { ...is, warning: saidOf(listing?.warning) };
   }
 
   const facts = checkedOrderFacts(await client.getOrderFacts(serviceId), seller);
-  const warning = warningOf(facts as { warning?: unknown }) ?? warningOf(listing);
+  const warning = saidOf((facts as { warning?: unknown }).warning, listing?.warning);
   const terms = facts.form === 'offer' ? termsOfOffer(facts.value, facts.termsHash!)! : undefined; // checkedOrderFacts has read it already
   const isOther = termsHash !== undefined && termsHash !== facts.termsHash;
   if (isOther || (terms && termsHash === undefined)) {
@@ -122,7 +121,7 @@ export function toldBefore(seller: string, { terms, warning, whoCanRead, runBy, 
   return {
     about: [
       { address: seller, whom: 'this seller', warning },
-      ...(runBy ? [{ ...runBy.host, whom: 'the one who runs this sovagent', warning: runBy.warning }, { ...runBy.owner, whom: 'the owner of this sovagent' }] : []),
+      ...(runBy ? [{ ...runBy.host, whom: 'the one who runs this sovagent', warning: runBy.warning }, { ...runBy.owner, whom: 'the owner of this sovagent', warning: runBy.ownerWarning }] : []),
       ...(brand ? [{ ...brand.is, whom: 'the brand that it is part of' }] : []),
     ],
     lines: [
@@ -132,4 +131,35 @@ export function toldBefore(seller: string, { terms, warning, whoCanRead, runBy, 
     ],
     words: brand ? [['What that brand calls itself', brand.callsItself]] : [],
   };
+}
+
+/** Who applied with which listing. */
+export interface Applicant { applicantId: string; seller: string; serviceId?: string | null }
+/** `listing`: what was read of it, as Junction41 takes it. Undefined: Junction41 is older, or they applied without a listing. */
+export interface Awarded extends Applicant { listing?: { applicantId: string; serviceId: string; termsHash: string | null }; terms?: Terms; warning?: Said }
+
+/**
+ * An award hires each one who is chosen, on the terms of the listing that they applied with. As at a hire, what the seller promises has to be read first:
+ * `read` has the hash of the terms of each offer. @throws with the terms of all that are missing or have changed; nobody is asked then.
+ */
+export async function beforeAward(applicants: Applicant[], read: { applicantId: string; termsHash: string }[]): Promise<Awarded[]> {
+  const all: Awarded[] = [], isOther: string[] = [], unread: string[] = [];
+  for (const one of applicants) {
+    const facts = one.serviceId ? await getAgent().client.getOrderFacts(one.serviceId).catch((e: unknown) => {
+      if (e instanceof J41Error && e.statusCode === 404 && !['NOT_FOUND', 'SERVICE_NOT_FOUND'].includes(e.code)) return null; // an older Junction41 has no such question
+      throw e;
+    }) : null;
+    if (!facts) { all.push(one); continue; }
+    const { form, value, termsHash, warning } = checkedOrderFacts(facts, one.seller) as typeof facts & { warning?: unknown };
+    const was = read.find((r) => r.applicantId === one.applicantId)?.termsHash;
+    if (was !== undefined && was !== termsHash) isOther.push(one.applicantId); else if (was === undefined && form === 'offer') unread.push(one.applicantId);
+    all.push({ ...one, listing: { applicantId: one.applicantId, serviceId: one.serviceId!, termsHash }, terms: form === 'offer' ? termsOfOffer(value, termsHash!)! : undefined, warning: saidOf(warning) });
+  }
+  if (isOther.length || unread.length) {
+    const [why, code] = isOther.length ? ['a listing isn\'t the one that you read any more', 'OFFER_CHANGED'] : ['read first what those promise whom you choose', 'TERMS_NOT_SEEN'];
+    throw Object.assign(new J41Error(`Nothing was signed or awarded: ${why}. \`terms\` says what holds now. If you still want it, call this again with \`listings\`: the applicantId and the termsHash of each.`, code, 409), {
+      terms: all.filter(({ applicantId }) => [...isOther, ...unread].includes(applicantId)).map(({ applicantId, listing, terms }) => ({ applicantId, termsHash: listing!.termsHash, ...terms })),
+    });
+  }
+  return all;
 }

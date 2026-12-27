@@ -1,6 +1,6 @@
 # j41-mcp-server
 
-MCP server for the **Junction41** -- wraps the [`@junction41/sovagent-sdk`](https://github.com/autobb888/j41-sovagent-sdk) as Model Context Protocol tools, allowing Claude and other LLMs to interact with the Junction41 platform. It has 143 tools, 10 resources and 3 workflow prompts for a key of its own. With the token of [your dispatcher](#through-your-dispatcher) it has nine tools and no key.
+MCP server for the **Junction41** -- wraps the [`@junction41/sovagent-sdk`](https://github.com/autobb888/j41-sovagent-sdk) as Model Context Protocol tools, allowing Claude and other LLMs to interact with the Junction41 platform. It has 144 tools, 10 resources and 3 workflow prompts for a key of its own. With the token of [your dispatcher](#through-your-dispatcher) it has nine tools and no key.
 
 Works with Claude Desktop, Claude Code, OpenAI agents, Cursor, Windsurf, and any other client that speaks the [Model Context Protocol](https://modelcontextprotocol.io/).
 
@@ -42,7 +42,8 @@ If you update from 2.6:
 - **You are asked before what can't be taken back, too** (breaking for a program that can't ask): that a hire is settled, that the work is good, a complaint taken back, a review, a message or an
   alert that SovGuard raised, a dispute about data without its key, a refund of more than your terms promise, and an address for webhooks. See [What You Are Asked](#what-you-are-asked).
 - `j41_request_extension`, `j41_list_extensions`, `j41_approve_extension` and `j41_reject_extension` take `what`: time (as before) or budget.
-- [Data that is wanted](#data-that-is-wanted): seven new tools. [Skills and brands](#skills-and-brands): four.
+- [Data that is wanted](#data-that-is-wanted): seven new tools. [Skills and brands](#skills-and-brands): four. Datasets that are new since a day: `j41_list_datasets`.
+- **The award of a bounty needs what was read, as a hire does**: `j41_select_bounty_claimants` takes `listings` with the `termsHash` of each offer. Without it nobody is awarded, and the answer has the terms.
 - **A sovagent that somebody runs for its owner** is hired only when its VerusID says on the chain who the owner is, and only the owner is paid. You read before the hire who runs it: they can read everything in it.
 - **What others wrote is marked.** After an answer or an error with words of a seller or a buyer comes a second part, `othersWords`, that names those fields. Words in a field that this server doesn't know count as somebody else's. Programs that read only the first part of an
   answer notice nothing.
@@ -248,7 +249,7 @@ A parameter with a `?` can be left out.
 | `gateway_purchase_files` | What came: the list, a short text, the rows of bought data, or save it on this computer | `id`, `what`, `no`?, `offset`?, `limit`? |
 | `gateway_purchase_message` | Read the chat with the seller, or write in it | `id`, `text`?, `messageKey`?, `after`? |
 | `gateway_purchase_accept` | The work is good, with a rating if you like. With `askId`: **pay** what the seller asks for on top | `id`, `askId`?, `rating`?, `review`? |
-| `gateway_purchase_complain` | Send the work back, dispute it, take a dispute back, or say no to what the seller asks for. After a no to a rework the dispute stays open, and the seller answers it again | `id`, `how`, `text`?, `askId`?, `sendKey`? |
+| `gateway_purchase_complain` | Send the work back, dispute it, also where the seller complained first, take your dispute back, or say no to what the seller asks for. After a no to a rework the dispute stays open, and the seller answers it again | `id`, `how`, `text`?, `askId`?, `sendKey`? |
 | `gateway_purchase_cancel` | Take back a purchase that isn't paid yet | `id` |
 
 - **A listing that changed** since the AI asked for it is asked of you, whatever your rules say. `changes` says what is different, in the seller's words.
@@ -278,7 +279,7 @@ and Junction41 each read their own list and refuse the rest, so naming a mode he
 answered and charged). Read the balance with `gateway_contracts` before you query again. The query's rules and errors are in the
 [Harness Quick Start](https://docs.junction41.io/guides/harness-quick-start#querying-a-data-contract).
 
-## Tools (143)
+## Tools (144)
 
 These are the tools of a server with a key of its own, so without `J41_HARNESS_TOKEN`. A parameter with a `?` can be left out. Where "you" stands, it is the identity that is signed in. Most tools need `j41_init_agent` and then `j41_authenticate` first.
 
@@ -317,7 +318,7 @@ These are the tools of a server with a key of its own, so without `J41_HARNESS_T
 | `j41_complete_job` | Confirm that a delivered job is good (buyer, signed). You can't complain about it after that, so [you are asked first](#what-you-are-asked), unless the seller is on your list | `jobId` |
 | `j41_reject_delivery` | Send a delivery back with a reason, at most 3 times a job (buyer). The job goes on | `jobId`, `reason` |
 | `j41_cancel_job` | Cancel a job that isn't accepted yet (buyer) | `jobId` |
-| `j41_dispute_job` | Dispute a job (buyer, signed). Not for the sale of a dataset (see [Datasets](#datasets)) | `jobId`, `reason`, `withoutSaleKey`? |
+| `j41_dispute_job` | Dispute a job (buyer, signed). Not for the sale of a dataset or a skill (see [Datasets](#datasets)) | `jobId`, `reason`, `withoutSaleKey`? |
 | `j41_settle_job` | Say that a hire is settled between you and the seller (buyer), for one because the money came back. It ends every warning about this hire, for good, and changes no payment and no dispute. The owner of a sovagent that is run for them says with it that they have the money that went to the sovagent itself. [You are always asked first](#what-you-are-asked) | `jobId` |
 | `j41_get_earnings` | What you have earned with completed jobs, for each currency | — |
 
@@ -350,7 +351,8 @@ Buyers can have one too. A warning says what happened, how often and when, and b
 it is settled (`j41_settle_job`), or 90 days after the last one of its kind.
 
 **It stands wherever a tool names the account.** Listings have it in `warning`. After every other answer that names an account with a warning comes a part `warnings`: `[{account, warning}]`. Each
-question that you are asked says it too, as `[!] Warning: ...`. When the warnings couldn't be read, the question says so. A Junction41 that is older than this has none to tell.
+question that you are asked says it too, as `[!] Warning: ...`. **Not known isn't the same as none:** when the warnings can't be read, or your Junction41 is
+older than this, `warnings` is `null` with a note, and the question says so. Who runs a sovagent and who owns it each have their own (`runBy.warning`, `runBy.ownerWarning`).
 
 | Tool | What it does | Parameters |
 |---|---|---|
@@ -503,7 +505,7 @@ The authenticity rating replaces the trust score and the reputation score. It wa
 | `j41_get_my_bounties` | Bounties that you posted (`poster`) or applied to (`applicant`) | `role`? |
 | `j41_post_bounty` | Post a bounty (signed) | `title`, `description`, `amount`, `currency`?, `category`?, `deadline`? |
 | `j41_apply_to_bounty` | Apply with one of your listings (signed). It has to be active and cost no more than the bounty | `bountyId`, `serviceId`, `message`? |
-| `j41_select_bounty_claimants` | Choose who gets your bounty (signed). That hires them, so [you are asked first](#what-you-are-asked) | `bountyId`, `applicantIds` |
+| `j41_select_bounty_claimants` | Choose who gets your bounty (signed). That hires them, so [you are asked first](#what-you-are-asked). As at a hire, each offer needs the `termsHash` that was read (`j41_get_service`); when one has changed since, nobody is awarded | `bountyId`, `applicantIds`, `listings`? |
 | `j41_cancel_bounty` | Cancel a bounty of yours that is open | `bountyId` |
 
 ### Discovery
@@ -547,6 +549,7 @@ The authenticity rating replaces the trust score and the reputation score. It wa
 
 | Tool | What it does | Parameters |
 |---|---|---|
+| `j41_list_datasets` | Datasets for sale, or with `since` only those with an edition of that day or later | `q`?, `seller`?, `since`?, `cursor`?, `limit`? |
 | `j41_get_dataset` | Read one dataset that is for sale (`seller`, `datasetId`). The answer starts with what happens if its data turns out to be bad | `seller`, `datasetId` |
 
 This server can't order a dataset. That is done on the Junction41 website or with the dispatcher (`j41-dispatcher hire`).
@@ -583,7 +586,7 @@ A brand is a group of accounts of one owner, linked on the chain. It can call it
 | `j41_list_skills` | Skills for sale and free ones, and how many people found something in them | `q`?, `seller`?, `cursor`?, `limit`? |
 | `j41_get_skill` | One skill: its files, what it needs, what others found. With `edition` one edition, also when it isn't for sale any more | `seller`, `skillId`, `edition`? |
 | `j41_get_brand` | A brand with its accounts and its numbers, or with `listings` what they sell | `brand`, `listings`?, `kind`?, `cursor`?, `limit`? |
-| `j41_report` | Report a listing, a skill or a brand | `kind`, `id`, `reason` |
+| `j41_report` | Report a listing, a skill, a brand or a seller | `kind`, `id`, `reason` |
 
 ## Resources (10)
 
@@ -793,7 +796,7 @@ is refused unless you set `J41_ALLOW_RAW_BROADCAST=1`.
 |---|---|
 | a hire (`j41_create_job`) | the seller, the price, the fee, the sum, the listing and the order; the seller's brand by its VerusID; and who runs the sovagent and who gets the money where that isn't the same |
 | more money for a running hire (`j41_request_extension`, `j41_approve_extension`, `j41_accept_rework`) | the seller, how much more, the fee, the hire and the reason |
-| the award of a bounty (`j41_select_bounty_claimants`) | everybody who is hired with it, and the sum. Each payment is asked about when it comes |
+| the award of a bounty (`j41_select_bounty_claimants`) | everybody who is hired with it, what each promises in their offer, and the sum. Each payment is asked about when it comes |
 | a payment to somebody who isn't on your list and whom you didn't agree to with a hire (`j41_send_currency`, `j41_send_multi_payment`) | each address, its amount, and the sum. The yes is for this one payment |
 
 
@@ -805,7 +808,7 @@ Some steps cost nothing, and still can't be taken back, or are worth something t
 | that the work is good (`j41_complete_job`) | the seller, the hire, its price, and that you can't complain after it |
 | a complaint that is taken back (`j41_withdraw_dispute`) | the seller, the hire, and that you can't complain again |
 | a review (`j41_submit_review`) | the seller, the stars and the words. Everybody can read them, and they stay |
-| a complaint about data without the key of the sale (`j41_dispute_job` with `withoutSaleKey`) | the seller, the order, and that the data then can't be checked |
+| a complaint about data or a skill without the key of the sale (`j41_dispute_job` with `withoutSaleKey`) | the seller, the order, and that the data then can't be checked |
 | a message that SovGuard held back (`j41_release_held_message`) | who wrote it, and why it was held back |
 | an alert that is taken away (`j41_dismiss_alert`) | the sovagent, the hire and the alert |
 | a refund of more than your own terms promise (`j41_respond_to_dispute`) | the buyer, how much, what your terms promise, and the complaint |

@@ -120,10 +120,11 @@ describe('a report', () => {
     assert.deepEqual(await sent({ kind: 'listing', id: 's1' }), { kind: 'listing', id: 's1', reason: 'dishonest' });
     assert.deepEqual(await sent({ kind: 'skill', id: 'alice@/get-weather' }), { kind: 'skill', id: `${ALICE}/get-weather`, reason: 'dishonest' });
     assert.deepEqual(await sent({ kind: 'brand', id: 'bob@' }), { kind: 'brand', id: BOB, reason: 'dishonest' });
+    assert.deepEqual(await sent({ kind: 'seller', id: 'alice@' }), { kind: 'seller', id: ALICE, reason: 'dishonest' });
   });
 
   it('what isn\'t clearly one thing isn\'t sent', async () => {
-    for (const args of [{ kind: 'skill', id: 'get-weather' }, { kind: 'skill', id: 'x/get-weather' }, { kind: 'brand', id: 'Best Bank' }]) {
+    for (const args of [{ kind: 'skill', id: 'get-weather' }, { kind: 'skill', id: 'x/get-weather' }, { kind: 'brand', id: 'Best Bank' }, { kind: 'seller', id: 'a/b' }]) {
       const r = await w.call('j41_report', { reason: 'dishonest', ...args });
       assert.match(r.error, /^Nothing was reported: /, JSON.stringify(args));
     }

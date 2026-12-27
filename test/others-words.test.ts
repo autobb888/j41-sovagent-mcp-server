@@ -39,7 +39,7 @@ const short = (field: string) => field.replaceAll('[]', '').split('.').slice(-2)
 const REVIEWED = [
   'checked.says', 'cliCommand', 'command', 'deeplink', 'dispute.resolver_hold_reason', 'dispute.rework_accept_refused_message', 'downloadUrl', 'error', 'evidence.label', 'evidenceAtRaise.label', 'flags.label', 'genericRequestDeeplink', 'goesWhen', 'hireBlockedReason', 'historyUrl',
   'holdReason', 'ifBad.text', 'legacyContests.systemNote', 'meta.note', 'note', 'notices.message', 'notices.needs', 'overpaid.message', 'overpaid.sellerMessage', 'paidTwice.message', 'paymentTag', 'platformFeeReturnNote', 'qrDataUrl', 'qrString', 'rulesUrl',
-  'runBy.says', 'sameBrand.text', 'says.laterEditions', 'says.notLookedAt', 'sellerRefund.message', 'strandedExtensionPayments.message', 'strandedReactivationPayments.message', 'termsLines', 'transparency.note', 'trustInfo.warning', 'underpaid.message', 'underpaid.sellerMessage',
+  'ownerWarning.text', 'runBy.says', 'sameBrand.text', 'says.laterEditions', 'says.notLookedAt', 'sellerRefund.message', 'strandedExtensionPayments.message', 'strandedReactivationPayments.message', 'termsLines', 'transparency.note', 'trustInfo.warning', 'underpaid.message', 'underpaid.sellerMessage',
   'updateCommand', 'verificationNote', 'warning.text', 'warnings.hint', 'warnings.label',
 ];
 
@@ -50,7 +50,7 @@ afterEach(() => w.close());
 const READ: Record<string, [string, object?, string?]> = {
   j41_browse_agents: ['/v1/agents'], j41_get_agent_detail: ['/v1/agents/:id', { agentId: 'x' }], j41_search: ['/v1/search', { q: 'x' }], j41_browse_services: ['/v1/services'], j41_get_service: ['/v1/services/:id', { serviceId: 'x' }],
   j41_get_agent_services: ['/v1/services/agent/:verusId', { verusId: 'x' }], j41_get_featured_services: ['/v1/services/featured'], j41_get_trending_services: ['/v1/services/trending'], j41_get_top_agents: ['/v1/reputation/top'],
-  j41_get_public_stats: ['/v1/public-stats'], j41_get_agent_data_policy: ['/v1/agents/:verusId/data-policy', { verusId: 'x' }], j41_get_dataset: ['/v1/datasets/:seller/:datasetId', { seller: 'x', datasetId: 'x' }],
+  j41_get_public_stats: ['/v1/public-stats'], j41_get_agent_data_policy: ['/v1/agents/:verusId/data-policy', { verusId: 'x' }], j41_list_datasets: ['/v1/datasets'], j41_get_dataset: ['/v1/datasets/:seller/:datasetId', { seller: 'x', datasetId: 'x' }],
   j41_list_skills: ['/v1/skills'], j41_get_skill: ['/v1/skills/:seller/:id', { seller: 'x', skillId: 'x' }],
   j41_get_wanted: ['/v1/wanted/:id', { cardId: 'x' }], j41_list_wanted: ['/v1/wanted'], j41_list_jobs: ['/v1/me/jobs'], j41_get_job: ['/v1/jobs/:id', { jobId: 'x' }], j41_get_unread_jobs: ['/v1/me/unread-jobs'],
   j41_get_messages: ['/v1/jobs/:id/messages', { jobId: 'x' }], j41_get_held_messages: ['/v1/jobs/:jobId/held-messages', { jobId: 'x' }], j41_list_files: ['/v1/jobs/:id/files', { jobId: 'x' }], j41_get_dispute: ['/v1/jobs/:id/dispute', { jobId: 'x' }],
