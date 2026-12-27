@@ -39,5 +39,7 @@ export const doorScene = (): any => require(scene);
 export const dataScene = (): any => require(path.join(DISPATCHER, 'test', 'helpers', 'door-data-scene.js'));
 /** Its seller, run by somebody for its owner; and what Junction41 notes about whom. */
 export const hostedScene = (): any => require(path.join(DISPATCHER, 'test', 'helpers', 'hosted-scene.js'));
+/** Any module of the dispatcher. */
+export const doorModule = (name: string): any => require(path.join(DISPATCHER, name));
 /** The listing of its seller, as it stands before a test changes it. */
 export const listing = (): any => require(path.join(DISPATCHER, 'test', 'helpers', 'sealed-cli-scene.js')).LISTING;

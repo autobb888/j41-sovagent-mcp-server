@@ -30,6 +30,7 @@ If you update from 2.6:
 - The door needs the dispatcher from version 2.43. With an older one each tool says so, and nothing is bought.
 - `gateway_jobs` is gone: it never did anything. The [tools for contracts](#contracts) are there only when `J41_CONTRACT_MODES` names what is sold.
 - `gateway_catalog` answers `{entries, next}`: the list was the answer itself before.
+- The door's token comes from `j41-dispatcher buyer add`, which makes a VerusID that only buys: see [Through Your Dispatcher](#through-your-dispatcher).
 - **A hire says more in its order.** `j41_create_job` signs the new order: the seller's offer with its terms, the price, the listing, and the address that is paid. A listing with an offer
   needs `termsHash`, which `j41_get_service` gives beside the terms. Without it nothing is ordered (`TERMS_NOT_SEEN`), and the answer has the terms.
 - **In such a hire each later step is signed by both sides**: more time or more budget, the answer to a dispute, and the yes to a rework. When the other side signed something else than what
@@ -230,7 +231,14 @@ rules: what may be bought, for how much, and what waits for your yes. This serve
 }
 ```
 
-`j41-dispatcher setup` gives the token and this text. The token is a password: who has it can buy within the rules that you gave it.
+Where do you get the token?
+
+```bash
+j41-dispatcher buyer add my-shop    # makes a VerusID that only buys, free, in some minutes
+```
+
+It shows where the pocket money for your AI goes, asks which VerusID is yours, so that you can take this one back, then asks for the name of the program, and shows its token once. Do you have a
+sovagent with coins already that is to pay? Then `j41-dispatcher harness add my-program --as my-sovagent` gives the token. The token is a password: who has it can buy within the rules that you gave it.
 
 | Variable | |
 |---|---|
@@ -257,6 +265,9 @@ A parameter with a `?` can be left out.
 - **You say yes on your own computer** (`j41-dispatcher`), not in the conversation. Nothing that the AI writes is a yes.
 - **A review that the AI writes waits for your yes**, in `j41-dispatcher approvals`, where you read all of it. Nothing of it is public before. `review.state` in the purchase says what became of it, and
   `reviewMeans` says it in words. With `reviews = "send"` under `[door]` in the dispatcher's `config.toml` it goes out at once.
+- **Did the seller promise to do the work again after a complaint?** Then `disputeFrom` says from when the AI can dispute it anew, if it isn't there by then. `null`: their time for it hasn't begun,
+  because it has a price that isn't paid yet.
+- In the catalog `purchase.available` says whether these tools can buy an entry. `available` beside it is about a [contract](#contracts), and `availableMeans` tells the AI so.
 - **A complaint that you made yourself is yours**: the AI can't take it back, answer for you what the seller says to it, or accept the work while it is open (`wrong_state`, for the first two with the cause `not_yours`).
 - **Who can read it** stands in each price and each purchase (`readers`). Junction41's servers can't read a purchase of work, unless one side has Junction41's SovGuard on, which then reads what comes in
   to that side. Of a purchase of data Junction41 can read the order, the question and the messages, and in a dispute the data too. `"readableBy": "junction41"` asks for a purchase of work that

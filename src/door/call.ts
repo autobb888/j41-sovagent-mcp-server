@@ -48,9 +48,9 @@ async function open(method: 'GET' | 'POST', path: string, body: object | undefin
     if (method === 'POST' && res.status >= 500) throw new DoorError(lost, 'outcome_unknown');
     throw new DoorError(typeof said?.error === 'string' ? said.error : `Your dispatcher answered ${res.status}`, `http_${res.status}`);
   }
-  const { error, code, cause, retryAfter } = said;
+  const { error, code, cause, retryAfter, disputeFrom } = said;
   if (method === 'POST' && code === 'internal') throw new DoorError(`${meaningOf(DOOR.callCodes, code)} ${lost}`, code);
-  throw new DoorError(typeof error === 'string' && error ? error : meaningOf(DOOR.callCodes, code) ?? code, code, { ...(cause === undefined ? {} : { cause }), ...(retryAfter === undefined ? {} : { retryAfter }) });
+  throw new DoorError(typeof error === 'string' && error ? error : meaningOf(DOOR.callCodes, code) ?? code, code, { ...(cause === undefined ? {} : { cause }), ...(retryAfter === undefined ? {} : { retryAfter }), ...(disputeFrom === undefined ? {} : { disputeFrom }) });
 }
 
 /**

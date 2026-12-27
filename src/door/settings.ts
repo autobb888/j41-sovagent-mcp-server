@@ -1,7 +1,7 @@
 // The way through the local door: a dispatcher on this computer buys, with its owner's rules, and this server only asks it. This folder loads nothing that
 // knows a key, and not the Junction41 SDK either: test/door-start.test.ts looks at what is loaded.
 
-/** The token that `j41-dispatcher harness add` shows. With one, this server goes through the door. */
+/** The token that `j41-dispatcher buyer add` shows, or `harness add` for a sovagent that has coins. With one, this server goes through the door. */
 export const doorToken = (): string => (process.env.J41_HARNESS_TOKEN ?? '').trim();
 
 const DEFAULT_URL = 'http://127.0.0.1:9843';

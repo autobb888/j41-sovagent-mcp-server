@@ -22,21 +22,32 @@ const theirs = (data: unknown, names: string[] = []) => (names.includes('*') ? [
 const NOT_READ = 'Where `warningUnknown` stands, Junction41\'s warnings couldn\'t all be read, so it isn\'t known here whether there is one that doesn\'t stand here. Don\'t say that there are none.';
 const unread = (...all: Json[]) => (all.some((is) => is?.warningUnknown || is?.runBy?.warningUnknown) ? { warningMeans: NOT_READ } : {});
 
+/** `available` of an entry is about contracts, and stands beside `purchase.available`. */
+const ABOUT_CONTRACTS = '`available` and its `reason` in an entry are about a contract, which these tools don\'t make. Whether you can buy it stands in `purchase.available`.';
+
+/** The seller does the work again: from when there is something to dispute. Once that is over, `work_late` says so. */
+const anewFrom = ({ disputeFrom: from, reason }: Json) => (from === undefined || reason === 'work_late' ? {} : {
+  disputeFromMeans: `The seller promised to do the work again after a complaint. ${from ? 'If it isn\'t there by then, it can be disputed anew.' : 'Their time for it hasn\'t begun, because it has a price that isn\'t paid yet.'}`,
+});
+
+/** Where nobody pays for this program yet: how a person begins. */
+const BEGIN = 'On their computer your person can make a VerusID that only buys: j41-dispatcher buyer add <name>. It asks for the name of the program, and shows the token that this server needs then.';
+
 /** A purchase or a price, with what its state, its reason and the state of its review mean. */
 const explained = (p: Json) => {
   const stateMeans = meaningOf(DOOR.states, p.state), reasonMeans = meaningOf(DOOR.reasons, p.reason), reviewMeans = meaningOf(DOOR.reviews, p.review?.state);
-  return { ...p, ...(stateMeans ? { stateMeans } : {}), ...(reasonMeans ? { reasonMeans } : {}), ...(reviewMeans ? { reviewMeans } : {}), ...unread(p) };
+  return { ...p, ...(stateMeans ? { stateMeans } : {}), ...(reasonMeans ? { reasonMeans: p.reason === 'no_buyer_agent' ? `${reasonMeans} ${BEGIN}` : reasonMeans } : {}), ...(reviewMeans ? { reviewMeans } : {}), ...anewFrom(p), ...unread(p) };
 };
 const purchase = (p: Json, words: Words) => answer(explained(p), theirs(p, words.purchase));
 /** One of a list, in short: the whole one comes when it is asked for alone. */
-const short = ({ id, kind, state, reason, version, next, sellerName, warning, warningUnknown, listingName, total, currency, spent, deliverySignedAt, review, reviewUntil, expiresAt, updatedAt }: Json) =>
-  ({ id, kind, state, reason, version, next, sellerName, warning, warningUnknown, listingName, total, currency, spent, deliverySignedAt, review, reviewUntil, expiresAt, updatedAt });
+const short = ({ id, kind, state, reason, version, next, sellerName, warning, warningUnknown, listingName, total, currency, spent, deliverySignedAt, disputeFrom, review, reviewUntil, expiresAt, updatedAt }: Json) =>
+  ({ id, kind, state, reason, version, next, sellerName, warning, warningUnknown, listingName, total, currency, spent, deliverySignedAt, disputeFrom, review, reviewUntil, expiresAt, updatedAt });
 
 const at = (id: string) => encodeURIComponent(id);
 const query = (of: Json) => { const q = new URLSearchParams(Object.entries(of).filter(([, v]) => v !== undefined).map(([k, v]) => [k, String(v)])).toString(); return q && `?${q}`; };
 
 /** `about` calls the whole catalog the sellers' words. The warning about one isn't: an AI that is told so wouldn't pass it on. */
-const BUT_THE_WARNING = '`text` in the `warning` of an entry: that is Junction41\'s sentence about the seller', BUT_OURS = '`warningMeans`: that is this server\'s';
+const BUT_THE_WARNING = '`text` in the `warning` of an entry: that is Junction41\'s sentence about the seller';
 
 /** The longest text that goes into a conversation, in bytes. */
 const READ_MOST = 50_000;
@@ -69,8 +80,10 @@ export function registerDoorTools(server: McpServer): void {
   }, READS, async (asked, words) => {
     // Beside the list it can say that a part of it is missing just now.
     const { data, next, ...more } = await gatewayCall('GET', `/v1/harness/catalog${query(asked)}`);
-    const entries: Json[] = Array.isArray(data) ? data : [], means = unread(...entries);
-    const but = [...(entries.some((e) => Array.isArray(e?.warning) && e.warning.length) ? [BUT_THE_WARNING] : []), ...(means.warningMeans ? [BUT_OURS] : [])];
+    const entries: Json[] = Array.isArray(data) ? data : [];
+    const means = { ...(entries.some((e) => typeof e?.available === 'boolean') ? { availableMeans: ABOUT_CONTRACTS } : {}), ...unread(...entries) }, ours = Object.keys(means).map((k) => `\`${k}\``);
+    const but = [...(entries.some((e) => Array.isArray(e?.warning) && e.warning.length) ? [BUT_THE_WARNING] : []),
+      ...(ours.length ? [`${ours.join(' and ')}: ${ours.length > 1 ? 'those are' : 'that is'} this server's`] : [])];
     const which = theirs(data, words.catalog).map((w) => (w === 'all of it' && but.length ? `${w}, but not ${but.join(', and not ')}` : w));
     return answer({ entries: data, next: next ?? null, ...more, ...means }, which);
   });
@@ -164,7 +177,7 @@ export function registerDoorTools(server: McpServer): void {
     return purchase(p, words);
   });
 
-  tool('gateway_purchase_complain', '`send-back`: the work isn\'t there yet, `text` says what is missing. `dispute`: your person wants money back or the work again, `text` says why; the seller answers. It also takes the place of a complaint of the seller\'s. `withdraw`: takes back only the complaint that you made through this purchase. `no`: refuses what the seller asks for (`askId`). After a no to a rework the dispute stays open, and the seller answers it again. `wrong_state` with the cause `not_yours`: it is your person\'s, leave it alone.', {
+  tool('gateway_purchase_complain', '`send-back`: the work isn\'t there yet, `text` says what is missing. `dispute`: your person wants money back or the work again, `text` says why; the seller answers. It also takes the place of a complaint of the seller\'s. `withdraw`: takes back only the complaint that you made through this purchase. `no`: refuses what the seller asks for (`askId`). After a no to a rework the dispute stays open, and the seller answers it again. While they do the work again, a new dispute goes only from `disputeFrom` on. `wrong_state` with the cause `not_yours`: it is your person\'s, leave it alone.', {
     id: ID,
     how: z.enum(['send-back', 'dispute', 'withdraw', 'no']),
     text: z.string().optional(),

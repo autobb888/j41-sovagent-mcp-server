@@ -110,6 +110,24 @@ describe('what it answers', () => {
     const r = await p.call('gateway_purchases', { id: ID });
     assert.deepEqual([r.changes, r.reasonMeans, r.othersWords], [changes, DOOR.reasons.offer_changed, ['changes[].what', 'changes[].before', 'changes[].now']]);
   });
+  it('work that the seller does again: from when it can be disputed anew, in one, in the list and where it is too early', async () => {
+    const from = '2026-12-30T10:00:00.000Z', one = { id: ID, state: 'working', reason: null, next: ['messages'], disputeFrom: from };
+    says[`GET /v1/harness/purchases/${ID}`] = { body: { data: one } };
+    says['GET /v1/harness/purchases'] = { body: { data: [one, { id: ID, state: 'working' }], next: null } };
+    const r = await p.call('gateway_purchases', { id: ID });
+    assert.deepEqual([r.disputeFrom, r.disputeFromMeans, r.othersWords], [from, 'The seller promised to do the work again after a complaint. If it isn\'t there by then, it can be disputed anew.', undefined]);
+    assert.deepEqual((await p.call('gateway_purchases')).purchases, [one, { id: ID, state: 'working' }]);
+    says[`GET /v1/harness/purchases/${ID}`] = { body: { data: { ...one, disputeFrom: null } } };
+    const unpaid = await p.call('gateway_purchases', { id: ID });
+    assert.deepEqual([unpaid.disputeFrom, unpaid.disputeFromMeans], [null, 'The seller promised to do the work again after a complaint. Their time for it hasn\'t begun, because it has a price that isn\'t paid yet.']);
+    says[`GET /v1/harness/purchases/${ID}`] = { body: { data: { ...one, reason: 'work_late', next: ['messages', 'dispute'] } } };
+    const late = await p.call('gateway_purchases', { id: ID });
+    assert.deepEqual([late.reasonMeans, late.reasonMeans.startsWith('The seller promised to do the work again, and it isn\'t there in time.'), 'disputeFromMeans' in late], [DOOR.reasons.work_late, true, false]);
+    for (const disputeFrom of [from, null]) {
+      says[`POST /v1/harness/purchases/${ID}/dispute`] = { status: 409, body: { error: 'The seller does the work again', code: 'wrong_state', disputeFrom } };
+      assert.deepEqual(await p.call('gateway_purchase_complain', { id: ID, how: 'dispute', text: 'Late' }), { isError: true, error: 'The seller does the work again', code: 'wrong_state', disputeFrom });
+    }
+  });
   it('the list says in short when the work was signed for, and how long it can be complained about', async () => {
     const one = { id: ID, state: 'delivered', deliverySignedAt: '2026-12-26T18:54:20.000Z', reviewUntil: '2026-12-26T19:54:20.510Z' };
     says['GET /v1/harness/purchases'] = { body: { data: [{ ...one, terms: {} }], next: null } };
@@ -143,6 +161,20 @@ describe('what it answers', () => {
     says[`GET /v1/harness/purchases/${ID}`] = { body: { data: none } };
     assert.equal('warningMeans' in await p.call('gateway_purchases', { id: ID }), false, 'nothing noted is nothing to explain');
   });
+  it('`available` beside `purchase.available` is about contracts, and the catalog says so', async () => {
+    const MEANS = '`available` and its `reason` in an entry are about a contract, which these tools don\'t make. Whether you can buy it stands in `purchase.available`.';
+    const one = { name: 'Alice', available: false, purchase: { available: true, reason: null, price: '1' } };
+    says['GET /v1/harness/catalog'] = { body: { data: [one], next: null } };
+    const r = await p.call('gateway_catalog');
+    assert.deepEqual([r.entries, r.availableMeans, r.othersWords], [[one], MEANS, ['all of it, but not `availableMeans`: that is this server\'s']]);
+    says['GET /v1/harness/catalog'] = { body: { data: [{ ...one, warning: null, warningUnknown: true }], next: null } };
+    assert.deepEqual((await p.call('gateway_catalog')).othersWords, ['all of it, but not `availableMeans` and `warningMeans`: those are this server\'s']);
+    // The seller's words can't make that sentence, nor a list without entries.
+    for (const data of [[], [{ name: 'available', purchase: { available: true } }]]) {
+      says['GET /v1/harness/catalog'] = { body: { data, next: null } };
+      assert.equal('availableMeans' in await p.call('gateway_catalog'), false, JSON.stringify(data));
+    }
+  });
   it('one of the catalog has a warning, and that of another couldn\'t be read: both are said', async () => {
     const warning = [{ kind: 'stopped', times: 1, last: '2026-12-01', text: 'Junction41 stopped this account', sellerSays: null }];
     says['GET /v1/harness/catalog'] = { body: { data: [{ name: 'Houses', warning }, { name: 'Boats', warning: null, warningUnknown: true }], next: null } };
@@ -174,6 +206,11 @@ describe('what it answers', () => {
     assert.equal((await p.call('gateway_purchase_files', { id: ID, what: 'list' })).error, DOOR.callCodes.skill_withdrawn.what);
     const { description } = (await p.client.listTools()).tools.find((t) => t.name === 'gateway_purchase_complain')!;
     assert.match(description!, /`dispute`[^;]*[^]*takes the place of a complaint of the seller's/);
+  });
+  it('nobody here pays for this program yet: how your person begins', async () => {
+    says['POST /v1/harness/purchases/price'] = { body: { data: { state: 'refused', reason: 'no_buyer_agent' } } };
+    const { idempotencyKey: _, ...asked } = wish;
+    assert.equal((await p.call('gateway_price', asked)).reasonMeans, `${DOOR.reasons.no_buyer_agent} On their computer your person can make a VerusID that only buys: j41-dispatcher buyer add <name>. It asks for the name of the program, and shows the token that this server needs then.`);
   });
   it('a word that is newer than this server goes on as it came', async () => {
     says[`GET /v1/harness/purchases/${ID}`] = { body: { data: { id: ID, state: 'dreaming', reason: 'toString', sellerName: 'Marta' } } };

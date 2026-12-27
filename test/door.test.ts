@@ -6,7 +6,7 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { DOOR } from '../src/door/call.js';
-import { dataScene, doorScene, hostedScene, listing, noDoor, programAt, type DoorProgram } from './helpers/door.js';
+import { dataScene, doorModule, doorScene, hostedScene, listing, noDoor, programAt, type DoorProgram } from './helpers/door.js';
 
 const skip = noDoor;
 async function open(t: any, o: object = {}): Promise<{ x: any; p: DoorProgram }> {
@@ -155,6 +155,32 @@ it('messages, a yes and a no to what the seller asks for, and work that is sent 
   assert.equal((await p.call('gateway_purchase_complain', { id, how: 'dispute', text: 'Still wrong.' })).state, 'disputed');
   const back = await p.call('gateway_purchase_complain', { id, how: 'withdraw' });
   assert.equal(back.reasonMeans, DOOR.reasons.dispute_withdrawn, JSON.stringify(back));
+});
+
+it('work that the seller promised after a complaint: from when it can be disputed anew, not before, and what is said once it is late', { skip }, async (t) => {
+  const { x, p } = await open(t), { answerDispute } = doorModule('src/sealed-hires/disputes');
+  x.delivers = { text: 'First.', files: {} };
+  const { id } = await p.call('gateway_purchase', x.wish('a', { maxTotal: '2' })), { jobId } = await x.goesTo(id, 'delivered');
+  x.delivers = null;
+  assert.equal('disputeFrom' in await p.call('gateway_purchases', { id }), false);
+  assert.equal((await p.call('gateway_purchase_complain', { id, how: 'dispute', text: 'Wrong.' })).state, 'disputed');
+  await answerDispute({ seller: x.program.seller, job: await x.program.core.junction41().job(jobId), words: 'I looked at it again.', action: 'rework', reworkCost: 0.25 });
+  x.tells('job.dispute.responded', jobId);
+  await x.goesTo(id, 'needs_answer');
+  x.block();
+  await p.call('gateway_purchase_accept', { id, askId: 'rework' });
+  const is = async (what: (q: any) => unknown) => { let q: any; await x.until(async () => { q = await p.call('gateway_purchases', { id }); return what(q); }, () => JSON.stringify(q)); return q; };
+  const again = await is((q) => q.disputeFrom), { dispute } = x.job(jobId);
+  assert.deepEqual([again.state, again.next, again.disputeFrom], ['working', ['messages'], dispute.deadline_at]);
+  assert.match(again.disputeFromMeans, /If it isn't there by then, it can be disputed anew\.$/);
+  assert.equal((await p.call('gateway_purchases')).purchases[0].disputeFrom, dispute.deadline_at);
+  const early = await p.call('gateway_purchase_complain', { id, how: 'dispute', text: 'Where is it?' });
+  assert.deepEqual([early.code, early.disputeFrom, early.othersWords], ['wrong_state', dispute.deadline_at, undefined], JSON.stringify(early));
+  dispute.deadline_at = new Date(Date.now() + 2500).toISOString();
+  x.tells('hire.message', jobId);
+  const late = await is((q) => q.reason === 'work_late');
+  assert.deepEqual([late.next.includes('dispute'), late.reasonMeans, 'disputeFromMeans' in late], [true, DOOR.reasons.work_late, false]);
+  assert.equal((await p.call('gateway_purchase_complain', { id, how: 'dispute', text: 'Nothing came.' })).state, 'disputed');
 });
 
 it('bought data: its price, its rows, and no chat', { skip }, async (t) => {
