@@ -33,6 +33,17 @@ describe('a new bounty', () => {
     await post();
     assert.deepEqual([Object.keys(w.posted[1].body).sort(), readBountyV1(w.posted[1].body.line).endsAt], [['description', 'line', 'signature', 'title'], null]);
   });
+  it('says what it will cost with Junction41\'s part, before and after', async () => {
+    const says = (await w.tools()).find((t) => t.name === 'j41_post_bounty').description;
+    assert.match(says, /Junction41 gets 5% of it on top/);
+    for (const [amount, feeEach, totalWithFees] of [[8, 0.4, 8.4], [1.2347, 0.061735, 1.296435], [1.00000005, 0.05, 1.05000005]]) {
+      const r = await post({ amount });
+      assert.deepEqual([r.id, r.feeEach, r.totalWithFees], ['b', feeEach, totalWithFees]);
+    }
+    clearBackendFeatureCache();
+    w.answers['GET /v1/version'] = () => ({ status: 503, body: {} });
+    assert.equal((await post()).totalWithFees, 8.4, 'in the form of before too');
+  });
   it('the coin is the one of this network, under either of its names; it pays no other one', async () => {
     for (const currency of [undefined, 'VRSC', 'vrsctest']) { w.posted.length = 0; await post({ currency }); assert.equal(readBountyV1(w.posted[0].body.line).currency, 'VRSCTEST', String(currency)); }
     w.posted.length = 0;
@@ -89,6 +100,29 @@ describe('the award', () => {
     assert.deepEqual([b.to, b.termsHash, b.bountyHash], [BOB, null, bountyHash(line)]);
     assert.ok(a.ts >= Math.floor(real() / 1000) + 55, 'not the time of the question');
   });
+  it('who reads the bounty before the award reads what each winner costs', async () => {
+    const r = await w.call('j41_get_bounty', { bountyId: 'b' });
+    assert.deepEqual([r.amount, r.feeEach, r.eachWithFee], ['8', 0.4, 8.4]);
+    bounty.amount = 'x';
+    assert.equal('feeEach' in await w.call('j41_get_bounty', { bountyId: 'b' }), false);
+  });
+  it('the answer has the whole sum, as the question had it, and the orders that were signed', async () => {
+    const r = await award();
+    assert.deepEqual([r.totalCost, r.feeEach, r.totalWithFees], [16, 0.4, 16.8], 'worked out here where an older Junction41 doesn\'t say it');
+    assert.deepEqual(r.orders, sent()[0].orders.map(({ applicantId, line }: any) => ({ applicantId, line })));
+    assert.equal('refusedMeans' in r, false);
+    Object.assign(w.answers['POST /v1/bounties/b/select'] as object, { feeEach: 0.5, totalWithFees: 17 });
+    const said = await award();
+    assert.deepEqual([said.feeEach, said.totalWithFees], [0.5, 17], 'what Junction41 says holds');
+    assert.match((await w.tools()).find((t) => t.name === 'j41_select_bounty_claimants').description, /`totalWithFees`.*`orders`/);
+  });
+  it('the sum in the question is counted as the order counts it, to the last satoshi', async () => {
+    ({ line } = newBounty({ from: ME, title: TITLE, words: WORDS, amount: '1.00000005', currency: 'VRSCTEST', winners: 3, endsAt: null, now: now() - 100 }));
+    Object.assign(bounty, { line, amount: '1.00000005' }); orders.line = line;
+    await award();
+    assert.ok(w.asked[0].includes(`In all: 2.1000001 VRSCTEST, with Junction41's fee of 0.05 VRSCTEST for each.`), w.asked[0]);
+    assert.equal(readHireV1(sent()[0].orders[0].line).fee, '0.05');
+  });
   it('one whose program doesn\'t read an order is hired with the text of before, beside the others', async () => {
     orders.winners[1].order.reads = []; bounty.id = 'c'; // the text names the one that was asked for
     assert.equal((await award()).isError, false);
@@ -106,7 +140,7 @@ describe('the award', () => {
     const r = await award();
     assert.ok(w.asked[0].includes(`Junction41 warns about ${BOB}. That decides nothing, you do:\n[!] Warning: ${text}`), w.asked[0]);
     assert.deepEqual([r.isError, r.refused, r.othersWords], [false, [gone('a2', BOB)], undefined], JSON.stringify(r));
-    for (const part of ['That hires this one:', 'In all: 8.4 VRSCTEST', `can't be hired any more, as Junction41 says, and is left out:\n${BOB}: “bob.VRSCTEST@ can't be hired right now: their program is offline.”`, 'The award ends the bounty. You can hire who isn\'t in it directly.']) assert.ok(w.asked[0].includes(part), `${part} in\n${w.asked[0]}`);
+    for (const part of ['That hires this one:', 'In all: 8.4 VRSCTEST', `can't be hired any more, as Junction41 says, and is left out:\n${BOB}: “bob.VRSCTEST@ can't be hired right now: their program is offline.”`, 'The award ends the bounty, so their place in it is gone. You can hire them directly.']) assert.ok(w.asked[0].includes(part), `${part} in\n${w.asked[0]}`);
     assert.deepEqual(sent()[0].orders.map((o: any) => o.applicantId), ['a1']);
   });
   it('the person hears of it too where the others are on the owner\'s list; a program that can\'t ask is told how it goes without them', async () => {
@@ -138,6 +172,8 @@ describe('the award', () => {
     w.answers['POST /v1/bounties/b/select'] = { bountyId: 'b', status: 'awarded', jobsCreated: ['j1'], totalCost: 8, refused: [late] };
     const r = await award();
     assert.deepEqual([r.jobsCreated, r.refused, r.othersWords], [['j1'], [late], undefined]);
+    assert.match(r.refusedMeans, /^The award ended the bounty, so their place in it is gone\. You can hire them directly\.$/);
+    assert.equal(r.totalWithFees, 8.4, 'of those who are hired');
   });
   it('an offer that wasn\'t read, or isn\'t the one that was: nobody is asked or awarded', async () => {
     for (const [listings, code] of [[[], 'TERMS_NOT_SEEN'], [[{ applicantId: 'a1', termsHash: 'ab'.repeat(32) }], 'OFFER_CHANGED'], [[{ applicantId: 'a1', termsHash: hash }, { applicantId: 'a2', termsHash: hash }], 'OFFER_CHANGED']] as const) {

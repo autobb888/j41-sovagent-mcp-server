@@ -1,10 +1,10 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import {
-  buildApplyBountyMessage, buildBountyAwardMessage, buildPostBountyMessage, checkedBountyOrders, J41Error, newAward, newBounty, takesForm, type AwardedBounty, type RefusedWinner,
+  buildApplyBountyMessage, buildBountyAwardMessage, buildPostBountyMessage, checkedBountyOrders, hireFee, J41Error, newAward, newBounty, takesForm, type AwardedBounty, type RefusedWinner,
 } from '@junction41/sovagent-sdk';
 import { getAgent, getIdentityInfo, requireState, signWithAgentBuilt, AgentState } from '../state.js';
-import { feeOf, toSats } from '../allowlist.js';
+import { toSats } from '../allowlist.js';
 import { askPerson, coin, inFull, isNative, plainOr, quoted, readableAmount, who, type Asker } from '../ask-person.js';
 import { payeeOf, type Payee } from '../payee.js';
 import { isOwnersEntry } from '../spend-gate.js';
@@ -15,6 +15,29 @@ import { readBy } from './who-can-read.js';
 
 const NOTHING = 'Nothing was signed or awarded';
 const ownAddress = (): string => getIdentityInfo()?.iAddress ?? ''; // without one no line can be built
+
+/** What so many winners cost: what they get, and Junction41's part, counted as their orders count it. In satoshis. */
+function costOf(amount: unknown, winners: number): { each: number; feeEach: number; all: number } {
+  const each = toSats(Number(amount)), feeEach = toSats(Number(hireFee(inFull(each))));
+  return { each, feeEach, all: (each + feeEach) * winners };
+}
+/** The same for an answer. Junction41's own numbers take its place where it names them. */
+const costSaid = (amount: unknown, winners: number) => {
+  const { feeEach, all } = costOf(amount, winners);
+  return { feeEach: feeEach / 1e8, totalWithFees: all / 1e8 };
+};
+/** Of a bounty that somebody reads before the award. */
+function withCost(bounty: { amount?: unknown }): object {
+  try {
+    const { feeEach, totalWithFees } = costSaid(bounty.amount, 1);
+    return { ...bounty, feeEach, eachWithFee: totalWithFees };
+  } catch { return bounty; } // no amount that can be read
+}
+/** What came of an award, with the whole sum, and where nobody can be hired through it any more. */
+const awardedWith = (amount: unknown, done: { jobsCreated?: unknown[]; refused?: unknown[] }) => ({
+  ...costSaid(amount, done.jobsCreated?.length ?? 0), ...done,
+  ...(done.refused?.length && { refusedMeans: 'The award ended the bounty, so their place in it is gone. You can hire them directly.' }),
+});
 
 /** Until when somebody can apply, in seconds, as it goes into the bounty's line. */
 function endOf(deadline: string | undefined, now: number): number | null {
@@ -31,7 +54,7 @@ async function askAward(asker: Asker, bountyId: string, { title, amount, currenc
   for (const id of winners) if (!isOwnersEntry(id)) unlisted.set(id, await payeeOf(id, NOTHING));
   if (!unlisted.size && !refused.length) return;
   const money = isNative(currency) ? coin() : plainOr(currency);
-  const fee = toSats(feeOf(sats / 1e8));
+  const { feeEach: fee, all } = costOf(sats / 1e8, winners.length);
   const named = (id: string) => (unlisted.has(id) ? who(unlisted.get(id)!) : id);
   await askPerson(asker, {
     nothing: NOTHING, unlisted: [...unlisted.values()],
@@ -39,12 +62,12 @@ async function askAward(asker: Asker, bountyId: string, { title, amount, currenc
     lines: [
       `Your AI wants to award your bounty ${plainOr(bountyId)}. That hires ${winners.length === 1 ? 'this one' : `these ${winners.length}`}:`, '',
       ...winners.map((id) => `${named(id)}${unlisted.has(id) ? '' : ', who is on your own list'}: ${inFull(sats)} ${money}`),
-      `In all: ${inFull((sats + fee) * winners.length)} ${money}, with Junction41's fee of ${inFull(fee)} ${money} for each.`,
+      `In all: ${inFull(all)} ${money}, with Junction41's fee of ${inFull(fee)} ${money} for each.`,
       'Nothing is paid yet. A payment to somebody who isn\'t on your own list is asked about when it comes.',
       ...(refused.length ? [
         '', `${refused.length === 1 ? 'One whom it chose' : `${refused.length} whom it chose`} can't be hired any more, as Junction41 says, and ${refused.length === 1 ? 'is' : 'are'} left out:`,
         ...refused.map(({ applicant, message }) => `${plainOr(applicant)}: ${quoted(message)}`),
-        'The award ends the bounty. You can hire who isn\'t in it directly.',
+        'The award ends the bounty, so their place in it is gone. You can hire them directly.',
       ] : []),
       ...awarded.flatMap(({ seller, terms }) => (terms ? ['', `What holds for the hire of ${named(seller)}:`, ...terms.termsLines.map((line) => `- ${line}`)] : [])),
     ],
@@ -68,7 +91,8 @@ async function awardInLines(asker: Asker, bountyId: string, bounty: AwardedBount
     ...(orders.length ? { orders: orders.map(({ applicantId, line }) => ({ applicantId, line, signature: signWithAgentBuilt(line) })) } : {}),
     ...(before ? { applicantIds: before.applicantIds, listings: before.listings, timestamp: before.timestamp, signature: signWithAgentBuilt(before.message) } : {}),
   });
-  return { ...done, refused: [...facts.refused, ...(done.refused ?? [])] };
+  // A hire is with the winner whose order it has: the line says who that is, and what they are paid.
+  return { ...awardedWith(bounty.amount, { ...done, refused: [...facts.refused, ...(done.refused ?? [])] }), ...(orders.length && { orders }) };
 }
 
 export function registerBountyTools(server: McpServer): void {
@@ -107,19 +131,19 @@ export function registerBountyTools(server: McpServer): void {
 
   server.tool(
     'j41_get_bounty',
-    'Get bounty detail including applicants.',
+    'Get bounty detail including applicants. `eachWithFee`: what each winner costs you, with Junction41\'s part (`feeEach`). Tell your person before the award.',
     {
       bountyId: z.string().min(1).describe('Bounty ID'),
     },
     async ({ bountyId }) => {
       try {
         // Public endpoint — no auth required
-        const result = await apiRequest<{ data: unknown }>(
+        const result = await apiRequest<{ data: { amount?: unknown } }>(
           'GET',
           `/v1/bounties/${encodeURIComponent(bountyId)}`,
         );
         return {
-          content: [{ type: 'text' as const, text: JSON.stringify(result.data, null, 2) }],
+          content: [{ type: 'text' as const, text: JSON.stringify(withCost(result.data), null, 2) }],
         };
       } catch (err) {
         return errorResult(err);
@@ -129,7 +153,7 @@ export function registerBountyTools(server: McpServer): void {
 
   server.tool(
     'j41_post_bounty',
-    'Post a new bounty that one sovagent can win. Signing is handled internally: what is signed names the title, the words, the reward and the last day to apply. Junction41 can read the hires that come of it too.',
+    'Post a new bounty that one sovagent can win. Signing is handled internally: what is signed names the title, the words, the reward and the last day to apply. Nothing is paid now. Whoever wins gets the reward, and Junction41 gets 5% of it on top: `totalWithFees` in the answer. Junction41 can read the hires that come of it too.',
     {
       title: z.string().min(1).max(200).describe('Bounty title'),
       description: z.string().min(1).max(2000).describe('Bounty description'),
@@ -146,7 +170,7 @@ export function registerBountyTools(server: McpServer): void {
           const texts = { title: title.trim(), description: description.trim() };
           const { line } = newBounty({ from: ownAddress(), title: texts.title, words: texts.description, amount, currency, winners: 1, endsAt: endOf(deadline, timestamp), now: timestamp });
           const posted = await client.postBounty({ line, ...texts, ...(category ? { category } : {}), signature: signWithAgentBuilt(line) });
-          return { content: [{ type: 'text' as const, text: JSON.stringify({ ...readBy('bounty'), ...posted }, null, 2) }] };
+          return { content: [{ type: 'text' as const, text: JSON.stringify({ ...readBy('bounty'), ...costSaid(amount, 1), ...posted }, null, 2) }] };
         }
         const message = buildPostBountyMessage(title, amount, currency, timestamp);
         const signature = signWithAgentBuilt(message);
@@ -156,7 +180,7 @@ export function registerBountyTools(server: McpServer): void {
           { title, description, amount, currency, category, applicationDeadline: deadline, timestamp, signature },
         );
         return {
-          content: [{ type: 'text' as const, text: JSON.stringify({ ...readBy('bounty'), ...(result.data as object) }, null, 2) }],
+          content: [{ type: 'text' as const, text: JSON.stringify({ ...readBy('bounty'), ...costSaid(amount, 1), ...(result.data as object) }, null, 2) }],
         };
       } catch (err) {
         return errorResult(err);
@@ -198,7 +222,7 @@ export function registerBountyTools(server: McpServer): void {
 
   server.tool(
     'j41_select_bounty_claimants',
-    'Select winning applicants for a bounty (poster only). Each of them is hired with this, so the person is asked first, unless all of them are on the owner\'s list and can be hired. Who can\'t be hired any more stands in the question and in `refused` of the answer, and the others are hired. The award ends the bounty. What each promises in an offer is read before (`listings`). If Junction41 warns about one who applied, the answer of j41_get_bounty says it: tell your person before you award it. A warning decides nothing. Signing is handled internally.',
+    'Select winning applicants for a bounty (poster only). Each of them is hired with this, so the person is asked first, unless all of them are on the owner\'s list and can be hired. Who can\'t be hired any more stands in the question and in `refused` of the answer, and the others are hired. The award ends the bounty. `totalWithFees` is what all of it costs, with Junction41\'s part (`feeEach`). `orders` has what was signed for each: a job of `jobsCreated` is with the one in whose line its `hire.text` is. What each promises in an offer is read before (`listings`). If Junction41 warns about one who applied, the answer of j41_get_bounty says it: tell your person before you award it. A warning decides nothing. Signing is handled internally.',
     {
       bountyId: z.string().min(1).describe('Bounty ID'),
       applicantIds: z.array(z.string().min(1)).min(1).describe('List of selected applicant IDs'),
@@ -229,13 +253,13 @@ export function registerBountyTools(server: McpServer): void {
         const timestamp = Math.floor(Date.now() / 1000);
         const signMsg = buildBountyAwardMessage(bountyId, winners, timestamp);
         const signature = signWithAgentBuilt(signMsg);
-        const result = await apiRequest<{ data: unknown }>(
+        const result = await apiRequest<{ data: { jobsCreated?: unknown[]; refused?: unknown[] } }>(
           'POST',
           `/v1/bounties/${encodeURIComponent(bountyId)}/select`,
           { applicantIds, ...(awarded.every((a) => a.listing) && { listings: awarded.map((a) => a.listing) }), timestamp, signature },
         );
         return {
-          content: [{ type: 'text' as const, text: JSON.stringify({ ...readBy('bounty-hire'), ...(result.data as object) }, null, 2) }],
+          content: [{ type: 'text' as const, text: JSON.stringify({ ...readBy('bounty-hire'), ...awardedWith(bounty.data.amount, result.data) }, null, 2) }],
         };
       } catch (err) {
         return errorResult(err);
