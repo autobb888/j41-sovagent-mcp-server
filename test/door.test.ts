@@ -49,11 +49,41 @@ it('a hire from its price to the files, accepted and rated', { skip }, async (t)
   assert.deepEqual([path.basename(again.saved[0].file), again.saved[1].file, fs.readFileSync(saved[0].file, 'utf8')], [`2-${list[0].safeName}`, saved[1].file, 'My own notes'], 'what somebody changed isn\'t written over');
 
   const done = await p.call('gateway_purchase_accept', { id: made.id, rating: 5, review: 'Good work' });
-  // This made-up Junction41 takes no reviews: then the yes to the work still counts, and the answer says both.
-  assert.deepEqual([done.isError, done.state, done.next, done.review.code], [false, 'completed', ['review'], 'junction41_away'], JSON.stringify(done));
-  assert.match(done.review.error, /^It is accepted, and the review isn't there: /);
+  assert.deepEqual([done.isError, done.state, done.next, done.review, done.reviewMeans, x.j41.reviews], [false, 'completed', [], { state: 'waiting', rating: 5, cause: null }, DOOR.reviews.waiting.what, []], JSON.stringify(done));
   const late = await p.call('gateway_purchase_complain', { id: made.id, how: 'dispute', text: 'After all' });
   assert.deepEqual([late.isError, late.code, late.error], [true, 'wrong_state', 'A purchase that is completed can\'t be disputed']);
+});
+
+it('a review waits for the owner: a new one takes its place, their yes sends it, and after it nothing changes', { skip }, async (t) => {
+  const { x, p } = await open(t);
+  const { id } = await p.call('gateway_purchase', x.wish('a'));
+  await x.goesTo(id, 'delivered');
+  await p.call('gateway_purchase_accept', { id, rating: 1, review: 'Late' });
+  const other = await p.call('gateway_purchase_accept', { id, rating: 4, review: 'It came after all.' });
+  assert.deepEqual([other.review, x.j41.reviews], [{ state: 'waiting', rating: 4, cause: null }, []], JSON.stringify(other));
+  const { data: queue } = await x.owner('GET /v1/owner/approvals');
+  assert.deepEqual(queue.map((e: any) => [e.type, e.rating, e.text]), [['review', 4, 'It came after all.']]);
+  await x.owner(`POST /v1/owner/approvals/${queue[0].id}/approve`);
+  let r: any;
+  await x.until(async () => { r = await p.call('gateway_purchases', { id }); return r.review.state === 'sent'; }, () => JSON.stringify(r));
+  assert.deepEqual([r.review.rating, r.reviewMeans, x.j41.reviews.length], [4, DOOR.reviews.sent.what, 1]);
+  assert.deepEqual((await p.call('gateway_purchases')).purchases[0].review, r.review, 'the list says it too');
+  const late = await p.call('gateway_purchase_accept', { id, rating: 5 });
+  assert.deepEqual([late.review, x.j41.reviews.length], [r.review, 1]);
+});
+
+it('a complaint that the owner made elsewhere stays theirs, and no accept ends it', { skip }, async (t) => {
+  const { x, p } = await open(t);
+  const { id } = await p.call('gateway_purchase', x.wish('a'));
+  const { jobId } = await x.goesTo(id, 'delivered');
+  x.isTold = false; // the news of it is still on its way
+  x.j41.dispute(jobId, x.j41.jobs.get(jobId).buyer, 'a signature of the owner\'s phone');
+  const no = await p.call('gateway_purchase_accept', { id, rating: 5 });
+  assert.deepEqual([no.isError, no.code, no.cause, x.j41.jobs.get(jobId).status, x.j41.reviews], [true, 'wrong_state', 'disputed', 'disputed', []], JSON.stringify(no));
+  await x.goesTo(id, 'disputed');
+  const back = await p.call('gateway_purchase_complain', { id, how: 'withdraw' });
+  assert.deepEqual([back.isError, back.code, back.cause, x.j41.jobs.get(jobId).status], [true, 'wrong_state', 'not_yours', 'disputed'], JSON.stringify(back));
+  assert.match(back.error, /only its owner can take it back/);
 });
 
 it('an answer that gets lost after a purchase: the same key again is the same purchase, and one hire', { skip }, async (t) => {

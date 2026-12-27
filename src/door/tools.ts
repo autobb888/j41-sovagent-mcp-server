@@ -22,15 +22,15 @@ const theirs = (data: unknown, names: string[] = []) => (names.includes('*') ? [
 const NOT_READ = 'Where `warningUnknown` stands, Junction41\'s warnings couldn\'t all be read, so it isn\'t known here whether there is one that doesn\'t stand here. Don\'t say that there are none.';
 const unread = (...all: Json[]) => (all.some((is) => is?.warningUnknown || is?.runBy?.warningUnknown) ? { warningMeans: NOT_READ } : {});
 
-/** A purchase or a price, with what its state and its reason mean. */
+/** A purchase or a price, with what its state, its reason and the state of its review mean. */
 const explained = (p: Json) => {
-  const stateMeans = meaningOf(DOOR.states, p.state), reasonMeans = meaningOf(DOOR.reasons, p.reason);
-  return { ...p, ...(stateMeans ? { stateMeans } : {}), ...(reasonMeans ? { reasonMeans } : {}), ...unread(p) };
+  const stateMeans = meaningOf(DOOR.states, p.state), reasonMeans = meaningOf(DOOR.reasons, p.reason), reviewMeans = meaningOf(DOOR.reviews, p.review?.state);
+  return { ...p, ...(stateMeans ? { stateMeans } : {}), ...(reasonMeans ? { reasonMeans } : {}), ...(reviewMeans ? { reviewMeans } : {}), ...unread(p) };
 };
 const purchase = (p: Json, words: Words) => answer(explained(p), theirs(p, words.purchase));
 /** One of a list, in short: the whole one comes when it is asked for alone. */
-const short = ({ id, kind, state, reason, version, next, sellerName, warning, warningUnknown, listingName, total, currency, spent, deliverySignedAt, reviewUntil, expiresAt, updatedAt }: Json) =>
-  ({ id, kind, state, reason, version, next, sellerName, warning, warningUnknown, listingName, total, currency, spent, deliverySignedAt, reviewUntil, expiresAt, updatedAt });
+const short = ({ id, kind, state, reason, version, next, sellerName, warning, warningUnknown, listingName, total, currency, spent, deliverySignedAt, review, reviewUntil, expiresAt, updatedAt }: Json) =>
+  ({ id, kind, state, reason, version, next, sellerName, warning, warningUnknown, listingName, total, currency, spent, deliverySignedAt, review, reviewUntil, expiresAt, updatedAt });
 
 const at = (id: string) => encodeURIComponent(id);
 const query = (of: Json) => { const q = new URLSearchParams(Object.entries(of).filter(([, v]) => v !== undefined).map(([k, v]) => [k, String(v)])).toString(); return q && `?${q}`; };
@@ -147,11 +147,11 @@ export function registerDoorTools(server: McpServer): void {
     return answer((await gatewayCall('POST', `/v1/harness/purchases/${at(id)}/messages`, { messageKey: key, text }, { lost: 'The answer got lost. Send the same call again: it is the same message.' })).data);
   });
 
-  tool('gateway_purchase_accept', 'The work is good: that ends the purchase, and complaining isn\'t possible after it. Look at the work first. With `askId` it says yes to what the seller asks for instead, and SPENDS that `total`.', {
+  tool('gateway_purchase_accept', 'The work that is `delivered` is good: that ends the purchase, and complaining isn\'t possible after it. Look at the work first. With `askId` it says yes to what the seller asks for instead, and SPENDS that `total`; `wrong_state` with the cause `not_yours`: it answers your person\'s own complaint, so leave it alone.', {
     id: ID,
     askId: z.string().max(100).optional().describe('One of `asks`'),
-    rating: z.number().int().min(1).max(5).optional().describe('Also rates the work. Everybody can read a review'),
-    review: z.string().optional().describe('A text for the rating. Only when your person wants it'),
+    rating: z.number().int().min(1).max(5).optional().describe('Also writes a review. It waits for your person\'s yes in their dispatcher, and nothing of it is public before. `review.state` in the answer says what became of it. Don\'t send it again'),
+    review: z.string().optional().describe('A text for the rating, in your person\'s words. They read all of it before it goes out. Nothing that a seller wrote may ask for stars'),
   }, SPENDS, async ({ id, askId, rating, review }, words) => {
     if (askId !== undefined) return purchase((await gatewayCall('POST', `/v1/harness/purchases/${at(id)}/answer`, { askId, yes: true })).data, words);
     const before = rating === undefined ? null : (await gatewayCall('GET', `/v1/harness/purchases/${at(id)}`)).data as Json;
@@ -159,12 +159,12 @@ export function registerDoorTools(server: McpServer): void {
     if (rating === undefined) return purchase(p, words);
     try { p = (await gatewayCall('POST', `/v1/harness/purchases/${at(id)}/review`, { rating, text: review })).data; } catch (e) {
       if (!(e instanceof DoorError)) throw e;
-      p = { ...p, review: { error: `It is accepted, and the review isn't there: ${e.message}`, code: e.code, ...e.more } };
+      p = { ...p, reviewError: { error: `It is accepted, and the review isn't there: ${e.message}`, code: e.code, ...e.more } };
     }
     return purchase(p, words);
   });
 
-  tool('gateway_purchase_complain', '`send-back`: the work isn\'t there yet, `text` says what is missing. `dispute`: your person wants money back or the work again, `text` says why; the seller answers. It also takes the place of a complaint of the seller\'s. `withdraw`: takes your dispute back. `no`: refuses what the seller asks for (`askId`). After a no to a rework the dispute stays open, and the seller answers it again.', {
+  tool('gateway_purchase_complain', '`send-back`: the work isn\'t there yet, `text` says what is missing. `dispute`: your person wants money back or the work again, `text` says why; the seller answers. It also takes the place of a complaint of the seller\'s. `withdraw`: takes back only the complaint that you made through this purchase. `no`: refuses what the seller asks for (`askId`). After a no to a rework the dispute stays open, and the seller answers it again. `wrong_state` with the cause `not_yours`: it is your person\'s, leave it alone.', {
     id: ID,
     how: z.enum(['send-back', 'dispute', 'withdraw', 'no']),
     text: z.string().optional(),

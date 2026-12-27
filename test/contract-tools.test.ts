@@ -135,6 +135,16 @@ describe('the tools for contracts (made-up dispatcher on loopback)', () => {
     assert.equal(two.safeParse(noTerm).success, false, 'both modes on sale need a term');
   });
 
+  it('a contract names its seller and nothing says whether there is a warning: that is said, in one and in the list', async () => {
+    const one = { id: 'c1', seller: 'iSeller', state: 'active' };
+    for (const [data, isSaid] of [[one, true], [[one], true], [{ ...one, warning: null }, false], [[], false], [{ requestId: 'r1' }, false]] as const) {
+      reply = { status: 200, body: { data } };
+      const out = await registeredTools().get('gateway_contracts')!.handler({});
+      assert.deepEqual([payload(out), out.content.length], [data, isSaid ? 2 : 1]);
+      if (isSaid) assert.match(JSON.parse(out.content[1].text).warningMeans, /isn't known\. Don't say that there is no warning/);
+    }
+  });
+
   it('gateway_data_query answers the rows as the gateway gave them, from one request', async () => {
     reply = { status: 200, body: { data: { rows: [{ id: 1, color: 'red' }], total: 1, nextOffset: null } } };
     const out = await registeredTools().get('gateway_data_query')!.handler(queryArgs);

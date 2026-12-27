@@ -173,7 +173,7 @@ describe('what it answers', () => {
     says[`GET /v1/harness/purchases/${ID}/files`] = { status: 410, body: { code: 'skill_withdrawn' } };
     assert.equal((await p.call('gateway_purchase_files', { id: ID, what: 'list' })).error, DOOR.callCodes.skill_withdrawn.what);
     const { description } = (await p.client.listTools()).tools.find((t) => t.name === 'gateway_purchase_complain')!;
-    assert.match(description!, /`dispute`[^;]*[^]*takes the place of a complaint of the seller's[^]*`withdraw`: takes your dispute back/);
+    assert.match(description!, /`dispute`[^;]*[^]*takes the place of a complaint of the seller's/);
   });
   it('a word that is newer than this server goes on as it came', async () => {
     says[`GET /v1/harness/purchases/${ID}`] = { body: { data: { id: ID, state: 'dreaming', reason: 'toString', sellerName: 'Marta' } } };
@@ -214,6 +214,32 @@ describe('what it answers', () => {
     const r = await p.call('gateway_purchase_accept', { id: ID, rating: 4, review: 'Fine' });
     assert.deepEqual([r.isError, r.rated], [false, { rating: 4, text: 'Fine' }]);
     assert.ok(!calls().some((c) => c.endsWith('/accept')));
+  });
+  it('the work is accepted and the review isn\'t taken: both are said, and what the door says of a review keeps its own field', async () => {
+    says[`GET /v1/harness/purchases/${ID}`] = { body: { data: { id: ID, state: 'delivered', review: null } } };
+    says[`POST /v1/harness/purchases/${ID}/accept`] = { body: { data: { id: ID, state: 'completed', review: null } } };
+    says[`POST /v1/harness/purchases/${ID}/review`] = { status: 503, body: { error: 'Junction41 doesn\'t answer', code: 'junction41_away', retryAfter: 9 } };
+    const r = await p.call('gateway_purchase_accept', { id: ID, rating: 4 });
+    assert.deepEqual([r.isError, r.state, r.review, r.reviewMeans, r.othersWords], [false, 'completed', null, undefined, undefined], JSON.stringify(r));
+    assert.deepEqual(r.reviewError, { error: 'It is accepted, and the review isn\'t there: Junction41 doesn\'t answer', code: 'junction41_away', retryAfter: 9 });
+  });
+  it('what became of a review: its state in words, in one and in the list', async () => {
+    for (const [state, { what }] of Object.entries(DOOR.reviews)) {
+      const one = { id: ID, state: 'completed', review: { state, rating: 4, cause: state === 'not_possible' ? 'TOO_LATE' : null } };
+      says[`GET /v1/harness/purchases/${ID}`] = { body: { data: one } };
+      says['GET /v1/harness/purchases'] = { body: { data: [one], next: null } };
+      const r = await p.call('gateway_purchases', { id: ID }), list = await p.call('gateway_purchases');
+      assert.deepEqual([r.review, r.reviewMeans, r.othersWords, list.purchases, list.othersWords], [one.review, what, undefined, [one], undefined], state);
+    }
+  });
+  it('an AI is told that a review waits for its person, and that a complaint of theirs is left alone', async () => {
+    const { tools } = await p.client.listTools(), of = (name: string) => tools.find((t) => t.name === name)! as any;
+    const accept = of('gateway_purchase_accept'), complain = of('gateway_purchase_complain');
+    assert.match(accept.inputSchema.properties.rating.description, /waits for your person's yes in their dispatcher, and nothing of it is public before[^]*`review\.state`[^]*Don't send it again/);
+    assert.match(accept.inputSchema.properties.review.description, /your person's words[^]*read all of it before it goes out[^]*seller/);
+    assert.match(complain.description, /`withdraw`: takes back only the complaint that you made through this purchase/);
+    for (const { description } of [accept, complain]) assert.match(description, /`not_yours`[^]*your person's[^]*leave it alone/);
+    assert.match(accept.description, /`delivered`/);
   });
   it('a number of a purchase can\'t lead to another address', async () => {
     await p.call('gateway_purchase_cancel', { id: '../../owner/x' });

@@ -31,7 +31,10 @@ const fail = (error: string, extra: Record<string, unknown> = {}): ToolResult =>
   content: [{ type: 'text', text: JSON.stringify({ error, ...extra }) }],
   isError: true,
 });
-const ok = (data: unknown): ToolResult => ({ content: [{ type: 'text', text: JSON.stringify(data, null, 2) }] });
+/** The dispatcher says nothing of warnings with a contract yet. An AI that names its seller has to know that it isn't "none". */
+const NOT_SAID = 'Your dispatcher doesn\'t say here whether Junction41 warns about the seller, so it isn\'t known. Don\'t say that there is no warning.';
+const namesOne = (is: any): boolean => (Array.isArray(is) ? is.some(namesOne) : typeof is?.seller === 'string' && !Object.hasOwn(is, 'warning'));
+const ok = (data: unknown): ToolResult => ({ content: [data, ...(namesOne(data) ? [{ warningMeans: NOT_SAID }] : [])].map((is) => ({ type: 'text', text: JSON.stringify(is, null, 2) })) });
 
 /** What the gateway said with a 5xx, for an outcome_unknown answer: its status, code and Retry-After, when it gave them. */
 type Said = { statusCode?: number; gatewayCode?: string; retryAfter?: number };
