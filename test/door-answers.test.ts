@@ -103,6 +103,18 @@ describe('what it answers', () => {
       assert.match(description, /Your person is asked/);
     }
   });
+  it('a listing that changed: what is different is there in the seller\'s words, marked, also where it is one word', async () => {
+    const changes = [{ what: 'The seller promises', before: 'Half of it back', now: null }, { what: 'price', before: '1', now: 'Settled' }];
+    says['GET /v1/harness/about'] = { body: { data: { ...ABOUT, sellersWords: { ...ABOUT.sellersWords, purchase: ['changes[].what', 'changes[].before', 'changes[].now'] } } } };
+    says[`GET /v1/harness/purchases/${ID}`] = { body: { data: { id: ID, state: 'pending_approval', reason: 'offer_changed', changes } } };
+    const r = await p.call('gateway_purchases', { id: ID });
+    assert.deepEqual([r.changes, r.reasonMeans, r.othersWords], [changes, DOOR.reasons.offer_changed, ['changes[].what', 'changes[].before', 'changes[].now']]);
+  });
+  it('the list says in short when the work was signed for, and how long it can be complained about', async () => {
+    const one = { id: ID, state: 'delivered', deliverySignedAt: '2026-12-26T18:54:20.000Z', reviewUntil: '2026-12-26T19:54:20.510Z' };
+    says['GET /v1/harness/purchases'] = { body: { data: [{ ...one, terms: {} }], next: null } };
+    assert.deepEqual((await p.call('gateway_purchases')).purchases, [one]);
+  });
   it('a word that is newer than this server goes on as it came', async () => {
     says[`GET /v1/harness/purchases/${ID}`] = { body: { data: { id: ID, state: 'dreaming', reason: 'toString', sellerName: 'Marta' } } };
     assert.deepEqual(await p.call('gateway_purchases', { id: ID }), { isError: false, id: ID, state: 'dreaming', reason: 'toString', sellerName: 'Marta', othersWords: ['sellerName'] });
@@ -121,6 +133,15 @@ describe('what it answers', () => {
     says['GET /v1/harness/purchases'] = { status: 302, body: {}, headers: { location: '/v1/harness/elsewhere' } };
     assert.equal((await p.call('gateway_purchases')).isError, true);
     assert.ok(!calls().includes('GET /v1/harness/elsewhere'));
+  });
+  it('the search for data that is new, and for skills', async () => {
+    says['GET /v1/harness/catalog?kind=data&since=2026-12-20'] = { body: { data: [], next: null } };
+    says['GET /v1/harness/catalog?kind=skill'] = { body: { data: [], next: 'c2', skillsUnavailable: true } };
+    assert.deepEqual(await p.call('gateway_catalog', { kind: 'data', since: '2026-12-20' }), { isError: false, entries: [], next: null, othersWords: ['all of it'] });
+    assert.deepEqual(await p.call('gateway_catalog', { kind: 'skill' }), { isError: false, entries: [], next: 'c2', skillsUnavailable: true, othersWords: ['all of it'] }, 'a part that is missing is said');
+    const all = (await p.client.listTools()).tools, says_ = (name: string) => JSON.stringify(all.find((t) => t.name === name));
+    assert.match(says_('gateway_purchase'), /only your person adds one to an AI/);
+    assert.match(says_('gateway_purchase_complain'), /After a no to a rework the dispute stays open/);
   });
   it('the search and the list pass on what is asked, and the page after', async () => {
     says['GET /v1/harness/catalog?q=a+b&kind=data&cursor=c1'] = { body: { data: [{ name: 'Houses' }], next: 'c2' } };

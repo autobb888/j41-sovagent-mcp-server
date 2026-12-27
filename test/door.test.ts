@@ -6,7 +6,7 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { DOOR } from '../src/door/call.js';
-import { dataScene, doorScene, noDoor, programAt, type DoorProgram } from './helpers/door.js';
+import { dataScene, doorScene, listing, noDoor, programAt, type DoorProgram } from './helpers/door.js';
 
 const skip = noDoor;
 async function open(t: any, o: object = {}): Promise<{ x: any; p: DoorProgram }> {
@@ -140,4 +140,26 @@ it('bought data: its price, its rows, and no chat', { skip }, async (t) => {
   assert.deepEqual([rows.rows.map((r: any) => r.n), rows.total, rows.othersWords], [[21, 23, 25], 13, ['all of it']]);
   const chat = await p.call('gateway_purchase_message', { id, text: 'hello' });
   assert.deepEqual([chat.code, chat.error], ['wrong_state', 'Data has no chat']);
+});
+
+it('a listing that changed while the owner was asked: they are asked again, and what is different comes marked', { skip }, async (t) => {
+  const { x, p } = await open(t, { rules: [] });
+  const { id } = await p.call('gateway_purchase', x.wish('a'));
+  x.s.pass(61_000);
+  x.s.show({ list: [{ ...listing(), description: 'Without the pictures.' }] });
+  await x.owner(`POST /v1/owner/approvals/${id}/approve`);
+  let r: any;
+  await x.until(async () => { r = await p.call('gateway_purchases', { id }); return r.reason === 'offer_changed'; }, () => JSON.stringify(r));
+  assert.deepEqual([r.state, r.changes, x.broadcasts.length], ['pending_approval', [{ what: 'description', before: listing().description, now: 'Without the pictures.' }], 0]);
+  for (const its of ['changes[].what', 'changes[].before', 'changes[].now']) assert.equal(r.othersWords.includes(its), true, its);
+  assert.equal(r.reasonMeans, DOOR.reasons.offer_changed);
+});
+
+it('the search for data that is new: the door takes a day, and says so where it is none', { skip }, async (t) => {
+  const { p } = await open(t);
+  const no = await p.call('gateway_catalog', { kind: 'data', since: 'yesterday' });
+  assert.deepEqual([no.isError, no.code], [true, 'bad_request'], JSON.stringify(no));
+  assert.match(no.error, /since is a day/);
+  // (The Junction41 of this scene has no datasets.)
+  assert.notEqual((await p.call('gateway_catalog', { kind: 'data', since: '2026-12-01' })).code, 'bad_request');
 });

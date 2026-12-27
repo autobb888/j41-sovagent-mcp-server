@@ -25,8 +25,8 @@ const explained = (p: Json) => {
 };
 const purchase = (p: Json, words: Words) => answer(explained(p), theirs(p, words.purchase));
 /** One of a list, in short: the whole one comes when it is asked for alone. */
-const short = ({ id, kind, state, reason, version, next, sellerName, listingName, total, currency, spent, reviewUntil, expiresAt, updatedAt }: Json) =>
-  ({ id, kind, state, reason, version, next, sellerName, listingName, total, currency, spent, reviewUntil, expiresAt, updatedAt });
+const short = ({ id, kind, state, reason, version, next, sellerName, listingName, total, currency, spent, deliverySignedAt, reviewUntil, expiresAt, updatedAt }: Json) =>
+  ({ id, kind, state, reason, version, next, sellerName, listingName, total, currency, spent, deliverySignedAt, reviewUntil, expiresAt, updatedAt });
 
 const at = (id: string) => encodeURIComponent(id);
 const query = (of: Json) => { const q = new URLSearchParams(Object.entries(of).filter(([, v]) => v !== undefined).map(([k, v]) => [k, String(v)])).toString(); return q && `?${q}`; };
@@ -40,12 +40,12 @@ const SPENDS: ToolAnnotations = { readOnlyHint: false, destructiveHint: true, id
 const WRITES: ToolAnnotations = { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true };
 
 const WISH = {
-  kind: z.enum(['agent', 'data']),
+  kind: z.enum(['agent', 'data', 'skill']),
   seller: z.string().max(200).describe('i-address, from the catalog'),
   listingId: z.string().max(128),
   text: z.string().optional().describe('agent: the order'),
-  datasetId: z.string().max(48).optional().describe('data'),
-  whole: z.boolean().optional().describe('data: all of it'),
+  datasetId: z.string().max(48).optional().describe('data, skill'),
+  whole: z.boolean().optional().describe('data: all of it. skill: always true'),
   question: z.object({}).passthrough().optional().describe('data: or some rows: {"where": [{"field", "op": "eq|in|gte|lte|contains", "value"}], "q", "sort": {"field", "dir"}, "limit"}'),
   readableBy: z.literal('junction41').optional().describe('agent: Junction41 may read it. Your person is asked then, unless a rule of theirs allows it'),
 };
@@ -56,18 +56,20 @@ export function registerDoorTools(server: McpServer): void {
 
   tool('gateway_catalog', 'Search what is for sale. Only reads. `purchase` in an entry: its price, and whether you can buy it.', {
     q: z.string().max(200).optional(),
-    kind: z.enum(['agent', 'data', 'model', 'compute']).optional(),
+    kind: z.enum(['agent', 'data', 'skill', 'model', 'compute']).optional(),
+    since: z.string().max(10).optional().describe('data: only what is from this day or later, such as 2026-12-31'),
     cursor: z.string().max(200).optional().describe('`next` of the page before'),
   }, READS, async (asked, words) => {
-    const { data, next } = await gatewayCall('GET', `/v1/harness/catalog${query(asked)}`);
-    return answer({ entries: data, next: next ?? null }, theirs(data, words.catalog));
+    // Beside the list it can say that a part of it is missing just now.
+    const { data, next, ...more } = await gatewayCall('GET', `/v1/harness/catalog${query(asked)}`);
+    return answer({ entries: data, next: next ?? null, ...more }, theirs(data, words.catalog));
   });
 
   tool('gateway_price', 'What a purchase would cost, on whose terms, who can read it (`readers`), and whether your person is asked (`needsYes`). Buys nothing.', {
     ...WISH, maxTotal: z.string().max(30).optional(),
   }, READS, async (wish, words) => purchase((await gatewayCall('POST', '/v1/harness/purchases/price', wish, { lost: 'Your dispatcher didn\'t answer in time. Nothing was bought. Ask again.' })).data, words));
 
-  tool('gateway_purchase', 'Buys. SPENDS your person\'s money, up to `maxTotal`, as their rules allow; else it waits for their yes. Ask gateway_price first, and tell them of a `warning`. It goes on by itself: follow it with gateway_purchases.', {
+  tool('gateway_purchase', 'Buys. SPENDS your person\'s money, up to `maxTotal`, as their rules allow; else it waits for their yes. Ask gateway_price first, and tell them of a `warning`. It goes on by itself: follow it with gateway_purchases. A bought skill is a file: only your person adds one to an AI, with `j41-dispatcher skill add`.', {
     idempotencyKey: z.string().max(128).describe('Your own name for this purchase. The same key and the same call is the same purchase, never paid twice'),
     ...WISH,
     maxTotal: z.string().max(30).describe('The most that all of it may cost, with fees and extras, such as "2.5"'),
@@ -152,7 +154,7 @@ export function registerDoorTools(server: McpServer): void {
     return purchase(p, words);
   });
 
-  tool('gateway_purchase_complain', '`send-back`: the work isn\'t there yet, `text` says what is missing. `dispute`: your person wants money back or the work again, `text` says why; the seller answers. `withdraw`: takes a dispute back. `no`: refuses what the seller asks for (`askId`).', {
+  tool('gateway_purchase_complain', '`send-back`: the work isn\'t there yet, `text` says what is missing. `dispute`: your person wants money back or the work again, `text` says why; the seller answers. `withdraw`: takes a dispute back. `no`: refuses what the seller asks for (`askId`). After a no to a rework the dispute stays open, and the seller answers it again.', {
     id: ID,
     how: z.enum(['send-back', 'dispute', 'withdraw', 'no']),
     text: z.string().optional(),

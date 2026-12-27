@@ -37,3 +37,5 @@ export const noDoor = fs.existsSync(scene) ? false : `needs j41-sovagent-dispatc
 const require = createRequire(import.meta.url);
 export const doorScene = (): any => require(scene);
 export const dataScene = (): any => require(path.join(DISPATCHER, 'test', 'helpers', 'door-data-scene.js'));
+/** The listing of its seller, as it stands before a test changes it. */
+export const listing = (): any => require(path.join(DISPATCHER, 'test', 'helpers', 'sealed-cli-scene.js')).LISTING;

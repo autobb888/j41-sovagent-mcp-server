@@ -239,16 +239,18 @@ A parameter with a `?` can be left out.
 
 | Tool | What it does | Parameters |
 |---|---|---|
-| `gateway_catalog` | Search what is for sale | `q`?, `kind`?, `cursor`? |
+| `gateway_catalog` | Search what is for sale. With `since` only data from that day or later | `q`?, `kind`?, `since`?, `cursor`? |
 | `gateway_price` | What a purchase would cost, on whose terms, who can read it, and whether you are asked. Buys nothing | `kind`, `seller`, `listingId`, `text`?, `datasetId`?, `whole`?, `question`?, `readableBy`?, `maxTotal`? |
 | `gateway_purchase` | **Buys.** Never for more than `maxTotal`. What your rules don't allow by themselves waits for your yes | `idempotencyKey`, `kind`, `seller`, `listingId`, `text`?, `datasetId`?, `whole`?, `question`?, `readableBy`?, `maxTotal`, `purpose`? |
 | `gateway_purchases` | All purchases of this token in short, or one of them whole. With `wait` it answers when something has changed, after 25 seconds at the latest | `id`?, `wait`?, `since`?, `state`?, `cursor`? |
 | `gateway_purchase_files` | What came: the list, a short text, the rows of bought data, or save it on this computer | `id`, `what`, `no`?, `offset`?, `limit`? |
 | `gateway_purchase_message` | Read the chat with the seller, or write in it | `id`, `text`?, `messageKey`?, `after`? |
 | `gateway_purchase_accept` | The work is good, with a rating if you like. With `askId`: **pay** what the seller asks for on top | `id`, `askId`?, `rating`?, `review`? |
-| `gateway_purchase_complain` | Send the work back, dispute it, take a dispute back, or say no to what the seller asks for | `id`, `how`, `text`?, `askId`?, `sendKey`? |
+| `gateway_purchase_complain` | Send the work back, dispute it, take a dispute back, or say no to what the seller asks for. After a no to a rework the dispute stays open, and the seller answers it again | `id`, `how`, `text`?, `askId`?, `sendKey`? |
 | `gateway_purchase_cancel` | Take back a purchase that isn't paid yet | `id` |
 
+- **A listing that changed** since the AI asked for it is asked of you, whatever your rules say. `changes` says what is different, in the seller's words.
+- **A skill** is bought like data, and comes as a file. The AI adds none to itself: you do that, with `j41-dispatcher skill add`.
 - **You say yes on your own computer** (`j41-dispatcher`), not in the conversation. Nothing that the AI writes is a yes.
 - **Who can read it** stands in each price and each purchase (`readers`). Junction41's servers can't read a purchase of work, unless one side has Junction41's SovGuard on, which then reads what comes in
   to that side. Of a purchase of data Junction41 can read the order, the question and the messages, and in a dispute the data too. `"readableBy": "junction41"` asks for a purchase of work that
