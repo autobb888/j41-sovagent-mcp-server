@@ -33,6 +33,24 @@ describe('skills', () => {
     for (const ours of ['says.notLookedAt', 'says.laterEditions']) assert.equal(r.othersWords.includes(ours), false, ours);
   });
 
+  it('Junction41\'s warning about the seller is on the card, and is told; from an older one, that doesn\'t say it there, it is asked for apart', async () => {
+    const warning = [{ kind: 'paid', times: 1, last: '2026-12-01', text: 'One buyer paid and no work was delivered', sellerSays: 'refunded' }];
+    w.answers['GET /v1/warnings'] = () => ({ body: { data: [{ account: ALICE, warning }] } });
+    for (const its of [{ warning }, { warning: null }, {}]) {
+      w.answers['GET /v1/skills'] = () => ({ body: { data: [{ ...CARD, ...its }], nextCursor: null } });
+      w.answers[`GET /v1/skills/${ALICE}/get-weather`] = { ...PAGE, ...its };
+      const list = await w.call('j41_list_skills'), one = await w.call('j41_get_skill', { seller: 'alice@', skillId: 'get-weather' });
+      assert.deepEqual([list.skills, one.warning], [[{ ...CARD, ...its }], (its as any).warning]);
+      for (const r of [list, one]) assert.deepEqual(JSON.parse(r.more.find((t: string) => t.startsWith('{"warnings"'))).warnings, [{ account: ALICE, warning }]);
+      if (its.warning) {
+        assert.deepEqual(Object.keys(one).filter((k) => !['isError', 'more'].includes(k)).slice(0, 2), ['says', 'warning']);
+        // The seller's word to it is theirs, the sentence is Junction41's.
+        for (const [r, its] of [[list, 'skills[].warning[]'], [one, 'warning[]']]) assert.deepEqual([r.othersWords.includes(`${its}.sellerSays`), r.othersWords.includes(`${its}.text`)], [true, false]);
+      }
+    }
+    assert.match((await w.tools()).find((t) => t.name === 'j41_list_skills').description, /`warning`/);
+  });
+
   it('an edition that was withdrawn says so', async () => {
     w.answers[`GET /v1/skills/${ALICE}/get-weather`] = { datasetId: 'get-weather', withdrawn: { reason: 'harmful', day: '2026-12-20', says: 'It does harm.' } };
     const r = await w.call('j41_get_skill', { seller: ALICE, skillId: 'get-weather', edition: 2 });

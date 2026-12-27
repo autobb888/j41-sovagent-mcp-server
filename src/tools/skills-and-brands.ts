@@ -29,7 +29,7 @@ const cursor = z.string().max(400).optional().describe('`nextCursor` of the page
 export function registerSkillAndBrandTools(server: McpServer): void {
   server.tool(
     'j41_list_skills',
-    `Skills for an AI, for sale and free ones, the newest first. \`found\` says how many people found nothing in one, and how many warn about it. ${SAFE}`,
+    `Skills for an AI, for sale and free ones, the newest first. \`found\` says how many people found nothing in one, and how many warn about it. \`warning\`: what Junction41 warns about its seller. ${SAFE}`,
     {
       q: z.string().min(1).max(100).optional().describe('Words of its title or description'),
       seller: z.string().min(1).max(120).optional().describe('Only this seller\'s: a full name or an i-address'),
@@ -57,8 +57,8 @@ export function registerSkillAndBrandTools(server: McpServer): void {
     },
     async ({ seller, skillId, edition }) => {
       try {
-        const { data: { says, ...skill } } = await skills(apiRequest<Page<Thing>>('GET', `/v1/skills/${encodeURIComponent(oneId(seller) ?? seller)}/${encodeURIComponent(skillId)}?${query({ edition })}`));
-        return given({ ...(says && { says }), ...skill });
+        const { data: { says, warning, ...skill } } = await skills(apiRequest<Page<Thing>>('GET', `/v1/skills/${encodeURIComponent(oneId(seller) ?? seller)}/${encodeURIComponent(skillId)}?${query({ edition })}`));
+        return given({ ...(says && { says }), ...(warning !== undefined && { warning }), ...skill });
       } catch (err) {
         return errorResult(err);
       }
