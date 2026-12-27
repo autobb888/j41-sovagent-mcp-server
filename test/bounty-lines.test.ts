@@ -140,7 +140,7 @@ describe('the award', () => {
     const r = await award();
     assert.ok(w.asked[0].includes(`Junction41 warns about ${BOB}. That decides nothing, you do:\n[!] Warning: ${text}`), w.asked[0]);
     assert.deepEqual([r.isError, r.refused, r.othersWords], [false, [gone('a2', BOB)], undefined], JSON.stringify(r));
-    for (const part of ['That hires this one:', 'In all: 8.4 VRSCTEST', `can't be hired any more, as Junction41 says, and is left out:\n${BOB}: “bob.VRSCTEST@ can't be hired right now: their program is offline.”`, 'The award ends the bounty, so their place in it is gone. You can hire them directly.']) assert.ok(w.asked[0].includes(part), `${part} in\n${w.asked[0]}`);
+    for (const part of ['That hires this one:', 'In all: 8.4 VRSCTEST', `can't be hired any more, as Junction41 says, and is left out:\n${BOB}: “bob.VRSCTEST@ can't be hired right now: their program is offline.”`, 'The award ends the bounty, so their place in it is gone. Once they can be hired again, you can hire them directly.']) assert.ok(w.asked[0].includes(part), `${part} in\n${w.asked[0]}`);
     assert.deepEqual(sent()[0].orders.map((o: any) => o.applicantId), ['a1']);
   });
   it('the person hears of it too where the others are on the owner\'s list; a program that can\'t ask is told how it goes without them', async () => {
@@ -168,11 +168,11 @@ describe('the award', () => {
     assert.deepEqual([r.isError, r.code, r.refused, w.asked, w.posted, r.othersWords], [true, 'NO_WINNER', orders.refused, [], [], undefined], JSON.stringify(r));
   });
   it('one who falls out on the way is in the answer', async () => {
-    const late = { ...gone('a2', BOB), message: 'bob.VRSCTEST@ can\'t be hired right now: they are full. Their place in this bounty is gone. You can hire them directly.' };
+    const late = { ...gone('a2', BOB), message: 'bob.VRSCTEST@ can\'t be hired right now: they are full. Their place in this bounty is gone. Once they can be hired again, you can hire them directly.' };
     w.answers['POST /v1/bounties/b/select'] = { bountyId: 'b', status: 'awarded', jobsCreated: ['j1'], totalCost: 8, refused: [late] };
     const r = await award();
     assert.deepEqual([r.jobsCreated, r.refused, r.othersWords], [['j1'], [late], undefined]);
-    assert.match(r.refusedMeans, /^The award ended the bounty, so their place in it is gone\. You can hire them directly\.$/);
+    assert.match(r.refusedMeans, /^The award ended the bounty, so their place in it is gone\. Once they can be hired again, you can hire them directly\.$/);
     assert.equal(r.totalWithFees, 8.4, 'of those who are hired');
   });
   it('an offer that wasn\'t read, or isn\'t the one that was: nobody is asked or awarded', async () => {

@@ -36,7 +36,7 @@ function withCost(bounty: { amount?: unknown }): object {
 /** What came of an award, with the whole sum, and where nobody can be hired through it any more. */
 const awardedWith = (amount: unknown, done: { jobsCreated?: unknown[]; refused?: unknown[] }) => ({
   ...costSaid(amount, done.jobsCreated?.length ?? 0), ...done,
-  ...(done.refused?.length && { refusedMeans: 'The award ended the bounty, so their place in it is gone. You can hire them directly.' }),
+  ...(done.refused?.length && { refusedMeans: 'The award ended the bounty, so their place in it is gone. Once they can be hired again, you can hire them directly.' }),
 });
 
 /** Until when somebody can apply, in seconds, as it goes into the bounty's line. */
@@ -67,7 +67,7 @@ async function askAward(asker: Asker, bountyId: string, { title, amount, currenc
       ...(refused.length ? [
         '', `${refused.length === 1 ? 'One whom it chose' : `${refused.length} whom it chose`} can't be hired any more, as Junction41 says, and ${refused.length === 1 ? 'is' : 'are'} left out:`,
         ...refused.map(({ applicant, message }) => `${plainOr(applicant)}: ${quoted(message)}`),
-        'The award ends the bounty, so their place in it is gone. You can hire them directly.',
+        'The award ends the bounty, so their place in it is gone. Once they can be hired again, you can hire them directly.',
       ] : []),
       ...awarded.flatMap(({ seller, terms }) => (terms ? ['', `What holds for the hire of ${named(seller)}:`, ...terms.termsLines.map((line) => `- ${line}`)] : [])),
     ],
