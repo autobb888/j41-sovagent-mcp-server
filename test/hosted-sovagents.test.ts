@@ -146,11 +146,23 @@ describe('the owner\'s word that the money is there', () => {
   it('asks them that, and nobody else is asked', async () => {
     const at = `POST /v1/jobs/${JOB}/settled`;
     w.answers[at] = { jobId: JOB, settledAt: '2026-12-27T00:00:00.000Z' };
-    w.answers[`GET /v1/jobs/${JOB}`] = { id: JOB, status: 'completed', sellerVerusId: ALICE, runBy: { ...RUN_BY, owner: ME } };
+    // What everybody sees of a hire, and the owner isn't one of its two sides: neither the buyer nor who runs it stands there.
+    const open = { id: JOB, jobHash: 'ab', currency: 'VRSCTEST', status: 'completed', timestamps: {} };
+    w.answers[`GET /v1/jobs/${JOB}`] = { ...open, sellerVerusId: ALICE };
     assert.equal((await w.call('j41_settle_job', { jobId: JOB })).isError, false);
     assert.match(w.asked[0], /you have the money of a hire that went to your sovagent itself/);
-    w.answers[`GET /v1/jobs/${JOB}`] = { id: JOB, status: 'completed', sellerVerusId: ALICE, runBy: RUN_BY };
+    // The seller itself, and one who sees another buyer in it.
+    for (const mine of [{ ...open, sellerVerusId: ME }, { ...open, sellerVerusId: ME, buyerVerusId: BOB }, { ...open, sellerVerusId: ALICE, buyerVerusId: BOB, runBy: RUN_BY }]) {
+      w.answers[`GET /v1/jobs/${JOB}`] = mine;
+      const r = await w.call('j41_settle_job', { jobId: JOB });
+      assert.deepEqual([r.code, w.asked.length, w.posted.length], ['NOT_BUYER', 1, 1], JSON.stringify(mine));
+    }
+  });
+
+  it('whoever isn\'t the owner is told so by Junction41', async () => {
+    w.answers[`GET /v1/jobs/${JOB}`] = { id: JOB, status: 'completed', sellerVerusId: ALICE };
+    w.answers[`POST /v1/jobs/${JOB}/settled`] = () => ({ status: 409, body: { error: { code: 'NOTHING_TO_PASS_ON', message: 'No payment for this hire went to the sovagent itself.' } } });
     const r = await w.call('j41_settle_job', { jobId: JOB });
-    assert.deepEqual([r.code, w.asked.length, w.posted.length], ['NOT_BUYER', 1, 1]);
+    assert.deepEqual([r.isError, r.code], [true, 'NOTHING_TO_PASS_ON']);
   });
 });

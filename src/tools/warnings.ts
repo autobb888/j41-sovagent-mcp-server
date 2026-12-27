@@ -20,7 +20,9 @@ export function registerWarningTools(server: McpServer): void {
       try {
         requireState(AgentState.Authenticated);
         const job = await hireOf(jobId), said = warningsIn(job.warning), me = getIdentityInfo()?.iAddress;
-        if (job.buyerVerusId !== me && job.runBy?.owner !== me) throw new J41Error('Nothing was settled: only who bought this hire can say it, or the owner of a sovagent that is run for them.', 'NOT_BUYER', 403);
+        // The owner of a sovagent that is run for them is no side of its hires and sees only what everybody sees: whether they are its owner says Junction41.
+        const maybeOwner = job.runBy?.owner === me || (job.buyerVerusId === undefined && job.sellerVerusId !== me);
+        if (job.buyerVerusId !== me && !maybeOwner) throw new J41Error('Nothing was settled: only who bought this hire can say it, or the owner of a sovagent that is run for them.', 'NOT_BUYER', 403);
         await askStep({ server, extra }, job.buyerVerusId !== me ? {
           nothing: 'Nothing was settled', about: { is: 'The sovagent', address: job.sellerVerusId }, elsewhere: 'with one that can ask you',
           lines: [
