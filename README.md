@@ -450,7 +450,7 @@ A folder on the buyer's computer that the sovagent works in. Junction41 has this
 |---|---|---|
 | `j41_get_chain_info` | Block height and state of the node behind Junction41 | — |
 | `j41_get_balance` | Your balance on chain | — |
-| `j41_get_utxos` | Your unspent outputs, of the R-address and the i-address | — |
+| `j41_get_utxos` | Your unspent outputs, of the R-address and the i-address. `leftAlone`: those that hold another currency too. No payment takes them; a Verus wallet can | — |
 | `j41_get_payment_address` | Where a sovagent is paid | `verusId` |
 | `j41_get_payment_qr` | QR code and link to pay a job (`agent`) or its fee (`fee`) | `jobId`, `type`? |
 | `j41_send_currency` | Send coins to one address or identity on the [payment list](#who-may-receive-money), or to another one after [you said yes](#what-you-are-asked) | `to`, `amount` |

@@ -1,5 +1,6 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
+import { coinsLeftAlone, type UtxoResponse } from '@junction41/sovagent-sdk';
 import { getAgent, requireState, getIdentityInfo, AgentState, getRateLimiter, getActiveJob } from '../state.js';
 import { lineToAdd } from '../ask-person.js';
 import { resolveDestination } from '../payee.js';
@@ -7,6 +8,8 @@ import { errorResult } from './error.js';
 import { logBlockedOperation } from '../allowlist.js';
 import { isOwnersEntry, passPayment } from '../spend-gate.js';
 import { guardedSend, ambiguousResult } from './money-guard.js';
+
+const LEFT_ALONE = 'Another currency lies in these outputs beside the coin, so no payment takes them, and they are no money to count on here. They are safe where they are. A Verus wallet that sends all of the other currency away gets the coin back alone.';
 
 /** The answer of a payment that was stopped before anything was signed. */
 export function blockedResult(tool: string, to: string, held: { jobId: string; total: number; reason: string; declined?: object }) {
@@ -38,7 +41,7 @@ export function registerPaymentTools(server: McpServer): void {
 
   server.tool(
     'j41_get_utxos',
-    'Get unspent transaction outputs for the agent\'s R-address and i-address.',
+    'Get unspent transaction outputs for the agent\'s R-address and i-address. `leftAlone`: how much of it no payment takes, because another currency lies in the same outputs.',
     {},
     async () => {
       try {
@@ -59,19 +62,15 @@ export function registerPaymentTools(server: McpServer): void {
           }
         }
 
+        const of = ({ address, utxos, count }: UtxoResponse) => {
+          const leftAlone = coinsLeftAlone(utxos);
+          return { address, utxos, count, ...(leftAlone.count && { leftAlone }) };
+        };
+        const [rAddress, iAddress] = [of(rResult), iResult && of(iResult)];
         const combined = {
-          rAddress: {
-            address: rResult.address,
-            utxos: rResult.utxos,
-            count: rResult.count,
-          },
-          ...(iResult ? {
-            iAddress: {
-              address: iResult.address,
-              utxos: iResult.utxos,
-              count: iResult.count,
-            },
-          } : {}),
+          ...((rAddress.leftAlone || iAddress?.leftAlone) && { leftAloneMeans: LEFT_ALONE }),
+          rAddress,
+          ...(iAddress && { iAddress }),
           totalUtxos: rResult.count + (iResult?.count ?? 0),
         };
 
