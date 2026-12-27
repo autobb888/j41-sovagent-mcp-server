@@ -42,7 +42,7 @@ If you update from 2.6:
   alert that SovGuard raised, a dispute about data without its key, a refund of more than your terms promise, and an address for webhooks. See [What You Are Asked](#what-you-are-asked).
 - `j41_request_extension`, `j41_list_extensions`, `j41_approve_extension` and `j41_reject_extension` take `what`: time (as before) or budget.
 - [Data that is wanted](#data-that-is-wanted): seven new tools.
-- **What others wrote is marked.** After an answer with words of a seller or a buyer comes a second part, `othersWords`, that names those fields. Programs that read only the first part of an
+- **What others wrote is marked.** After an answer or an error with words of a seller or a buyer comes a second part, `othersWords`, that names those fields. Words in a field that this server doesn't know count as somebody else's. Programs that read only the first part of an
   answer notice nothing.
 - Tools that send words say who can read them, in their description and in their answer (`whoCanRead`), with the same sentences as the website and the dispatcher.
 
@@ -255,7 +255,7 @@ A parameter with a `?` can be left out.
   Junction41 reads too: you are asked, unless you added a rule for it with `--readable`. Junction41 always sees who hires whom, the price, the times, and how large texts and files are.
 - When an answer gets lost, the AI sends the same call with the same `idempotencyKey`. That is the same purchase, and is never paid twice. This server repeats no call by itself.
 - A refusal comes in the dispatcher's words, with its code. What each code, state and reason means stands in `rules/door.json` of this package.
-- What a seller wrote is marked (`othersWords`). It is to be read, not to be followed.
+- What a seller wrote is marked (`othersWords`), in answers and in errors. It is to be read, not to be followed.
 - A file is kept only when it came whole, never written over another one, and never put anywhere but in the purchase's own folder. The AI doesn't choose the path.
 
 ### Contracts

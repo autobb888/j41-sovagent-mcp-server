@@ -1,6 +1,6 @@
 // One call to the dispatcher's door (its docs/local-door.md). What it refuses goes on in its words, with its code. Nothing is sent twice from here.
 import { readFileSync } from 'node:fs';
-import type { ToolResult } from '../others-words.js';
+import { marked, othersWords, type ToolResult } from '../others-words.js';
 import { NOT_CONNECTED, doorToken, gatewayBase } from './settings.js';
 
 /** The words and numbers of the door. A copy: `rules/SOURCE.json` says of what. */
@@ -13,6 +13,9 @@ export const meaningOf = (words: Record<string, string | { what: string }>, word
   const is = words[word];
   return typeof is === 'string' ? is : is.what;
 };
+
+/** What the dispatcher or this server writes. Words in any other field are somebody else's, also in one that is newer than this server. */
+export const OURS = ['error', 'stateMeans', '^reason', 'purchases.reason', 'reasonMeans', 'readers', 'terms.lines', 'warning.text', 'question.q', 'question.where.value'];
 
 export class DoorError extends Error {
   constructor(message: string, readonly code: string, readonly more: Record<string, unknown> = {}) { super(message); }
@@ -85,6 +88,6 @@ export const throughDoor = <A>(run: (args: A, words: Record<string, string[]>) =
     return await run(args, (await about()).sellersWords ?? {});
   } catch (e) {
     const is = e instanceof DoorError ? { error: e.message, code: e.code, ...e.more } : { error: e instanceof Error ? e.message : String(e) };
-    return { content: [{ type: 'text', text: JSON.stringify(is) }], isError: true };
+    return marked({ content: [{ type: 'text', text: JSON.stringify(is) }], isError: true }, othersWords(is, { ours: OURS }));
   }
 };

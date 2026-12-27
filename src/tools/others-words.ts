@@ -1,10 +1,11 @@
-// What a seller, a buyer or somebody else wrote is marked as theirs, in the answer of each tool that gives it on: see ../others-words.ts.
+// What a seller, a buyer or somebody else wrote is marked as theirs, in every answer of every tool, and in its refusals: see ../others-words.ts. Words are
+// marked unless OURS names their field; OTHERS names those where a single word is somebody's words too, such as the name of a listing.
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { marked, othersWords, type ToolResult } from '../others-words.js';
 import { describedWith } from './who-can-read.js';
 
-const LISTING = 'name description agentName category turnaround website tags models offer.text offers.terms offers.delivery sellerSays';
-const JOB = 'description delivery.message terms.text sale.declineNote sellerMessage sellerSays datasetTerms.q datasetTerms.where.value';
+const LISTING = 'name description agentName category turnaround website tags models offer.text offers.terms offers.delivery sellerSays brand.displayName';
+const JOB = 'description delivery.message terms.text sale.declineNote sellerSays datasetTerms.q datasetTerms.where.value';
 const DATASET = 'title description fields.name fields.values fileName sellerName';
 const FLAGS = 'statements.text legacyContests.text';
 const BOUNTY = 'title description category message';
@@ -22,20 +23,51 @@ export const OTHERS: Record<string, string> = {
   j41_browse_bounties: BOUNTY, j41_get_bounty: BOUNTY, j41_get_my_bounties: BOUNTY,
   j41_get_reviews: 'message name', j41_get_buyer_reviews: 'message', j41_get_job_review: 'message', j41_get_authenticity: FLAGS, j41_get_my_authenticity: FLAGS,
   j41_get_inbox: 'message jobDescription', j41_get_inbox_item: 'message jobDetails.description', j41_get_notifications: 'title body',
-  j41_workspace_read_file: '*', j41_workspace_list_directory: '*',
+  j41_workspace_read_file: '*', j41_workspace_list_directory: '*', j41_workspace_write_file: '*',
 };
 
-function mark(result: ToolResult, fields: string): ToolResult {
-  if (result.isError) return result;
-  return marked(result, fields === '*' ? ['all of it'] : othersWords(JSON.parse(result.content[0].text), fields.split(' ')));
+/**
+ * What Junction41 or this server writes: its sentences, and the commands that it builds. A field of Junction41 with one of these names counts as ours, so
+ * test/others-words.test.ts holds the list of all that fit: a new one has to be looked at first.
+ */
+export const OURS = [
+  // Of this server
+  '^error', '^whatToDo', '^instruction', '^command', 'note', 'whoCanRead', 'whoIs', 'readItWith', 'ifTheDataIsBad', 'content.next',
+  // Of Junction41, about a seller and what holds
+  'warning.text', 'trustInfo.warning', 'termsLines', 'ifBad.text', 'hireBlockedReason', 'sameBrand.text', 'notices.message', 'notices.needs', 'checked.says', 'says.notLookedAt', 'says.laterEditions', 'warnings.hint',
+  // About a payment, a dispute, a message
+  ...['overpaid', 'underpaid', 'paidTwice', 'sellerRefund', 'strandedExtensionPayments', 'strandedReactivationPayments'].flatMap((of) => [`${of}.message`, `${of}.sellerMessage`]),
+  'platformFeeReturnNote', 'verificationNote', 'paymentTag', 'qrString', 'qrDataUrl', 'deeplink', 'genericRequestDeeplink', 'cliCommand', 'resolver_hold_reason', 'rework_accept_refused_message', 'holdReason', 'systemNote', 'goesWhen',
+  'evidence.label', 'evidenceAtRaise.label', 'flags.label', 'warnings.label',
+  'updateCommand', 'downloadUrl', 'historyUrl', 'rulesUrl',
+];
+/** The same for single tools: what they send back of this side's own, and sentences in fields that others fill elsewhere. */
+export const OURS_HERE: Record<string, string> = {
+  j41_get_my_warnings: 'what sellerSays', j41_answer_warning: 'what sellerSays', j41_send_message: 'reason content', j41_generate_keypair: 'message keyFile', j41_enable_canary: 'systemPromptInsert',
+  j41_get_my_services: LISTING, j41_register_service: LISTING, j41_update_service: LISTING, j41_set_data_policy: 'retention modelInfo', j41_set_communication_policy: 'handle', j41_get_service_categories: 'name icon subs',
+  j41_post_bounty: 'title description category', j41_apply_to_bounty: 'message', j41_submit_review: 'message', j41_request_extension: 'reason', j41_upload_file: 'filename',
+  j41_register_webhook: 'url', j41_update_webhook: 'url', j41_list_webhooks: 'url', j41_withdraw_dispute: '^warning', j41_get_my_trust: 'penaltyReason tips', j41_recommend_price: 'tips',
+};
+
+function mark(result: ToolResult, tool: string): ToolResult {
+  const theirs = Object.hasOwn(OTHERS, tool) ? OTHERS[tool] : '', here = Object.hasOwn(OURS_HERE, tool) ? OURS_HERE[tool] : '';
+  // The buyer's computer answers here, also when it refuses.
+  if (theirs === '*') return marked(result, ['all of it']);
+  const whose = { theirs: theirs ? theirs.split(' ') : [], ours: here ? [...OURS, ...here.split(' ')] : OURS };
+  return marked(result, [...new Set(result.content.flatMap(({ text }) => {
+    let answer: unknown;
+    try { answer = JSON.parse(text); } catch { return OWN_SENTENCE.test(text) ? [] : ['all of it']; }
+    return othersWords(answer, whose);
+  }))]);
 }
+/** The answers of this server that are a sentence and no JSON. */
+const OWN_SENTENCE = /^(?:Connected to workspace|Disconnected workspace|Signaled done) for job [\w-]{1,100}\.(?: |$)/;
 
 /** The server for registering tools: what is registered on it says who can read what it sends, and marks the words of others. */
 export function saidWhose(server: McpServer): McpServer {
   const tool = (name: string, description: string, ...rest: any[]) => {
     const handler = rest.pop() as (...args: unknown[]) => Promise<ToolResult>;
-    const fields = Object.hasOwn(OTHERS, name) ? OTHERS[name] : undefined;
-    return (server.tool as any)(name, describedWith(name, description), ...rest, fields ? async (...args: unknown[]) => mark(await handler(...args), fields) : handler);
+    return (server.tool as any)(name, describedWith(name, description), ...rest, async (...args: unknown[]) => mark(await handler(...args), name));
   };
   return Object.create(server, { tool: { value: tool } });
 }

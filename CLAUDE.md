@@ -55,7 +55,7 @@ npm test                                          # all tests; npm test -- test/
 | `src/index.ts` | Entry point: picks one of the two ways, before it loads anything of it, and starts the transport |
 | `src/own-key.ts` | The way with a key of its own: registers all `j41_` tools, resources and prompts, and starts the check of the payment list |
 | `src/door/` | The way through the owner's dispatcher. `tools.ts` the nine tools, `call.ts` one call and what a refusal means, `save.ts` bought files, `contracts.ts` the tools for contracts |
-| `src/others-words.ts` | Marks what somebody else wrote, in both ways. Which fields: `src/tools/others-words.ts`, and for the door the dispatcher's own `about` |
+| `src/others-words.ts` | Marks what somebody else wrote, in both ways, in answers and in errors: all words, but for the fields that are known as Junction41's or this server's. Which those are: `OURS` in `src/tools/others-words.ts`, and `OURS` in `src/door/call.ts` for the door |
 | `rules/door.json` | The door's codes, states and reasons in words, a copy from the SDK. `rules/SOURCE.json` says of which commit. Never edit it here |
 | `src/state.ts` | Global state: agent instance, auth state, allowlist, rate limiter. `getAgent()`, `requireState()`. |
 | `src/allowlist.ts` | Financial allowlist for payment operations: the owner's entries, and those of hires with what was agreed |
@@ -109,7 +109,7 @@ npm test                                          # all tests; npm test -- test/
 - **State machine**: `AgentState.Uninitialized → Initialized → Authenticated`. Tools call `requireState(AgentState.Authenticated)`.
 - **Error handling**: All tools return `errorResult(err)` on failure — never throw.
 - **Tool registration**: Each file exports `registerXxxTools(server: McpServer)`, called from `index.ts`.
-- **Words of others**: a new tool that gives on what a seller or a buyer wrote gets a line in `src/tools/others-words.ts`. One that sends words says who can read them (`src/tools/who-can-read.ts`).
+- **Words of others**: words in an answer are marked by themselves. A sentence that Junction41 or this server writes gets its field into `OURS` in `src/tools/others-words.ts`, once you have looked who writes it; a field where a single word is somebody's too, such as a name, goes into `OTHERS`. One that sends words says who can read them (`src/tools/who-can-read.ts`).
 - **All texts of the door together stay under 3,000 tokens**: each AI reads them before it does anything.
 - **Financial ops**: A payment goes through `passPayment()` in `src/spend-gate.ts`. A tool that signs a hire or agrees to a price calls `askPerson()` first, unless `isOwnersEntry()`. An argument of a call is never a yes, and a yes never lifts a limit. `test/ask-person.test.ts` lists every place that pays or hires: a new one goes there. A new tool that does something goes into `test/asked-first.test.ts`: with `askStep()`, or with why nobody is asked.
 - **Lazy signing**: `signWithAgent(message)` in `state.ts` uses the stored WIF. `buildSelectClaimantsMessage` requires manual signing.
