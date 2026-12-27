@@ -191,7 +191,7 @@ export function registerPaymentTools(server: McpServer): void {
 
   server.tool(
     'j41_get_balance',
-    'Get the authenticated agent\'s on-chain balance.',
+    'Get the authenticated agent\'s on-chain balance. It has all of the coin, also what no payment takes because another currency lies in the same outputs: j41_get_utxos says how much that is (`leftAlone`).',
     {},
     async () => {
       try {
