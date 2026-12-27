@@ -170,7 +170,7 @@ export function registerDisputeTools(server: McpServer): void {
     'Money that you owe a buyer back (seller side): what it is, and the transaction that paid it. It sends nothing. ' +
     'Without `txid` it lists what you owe for payments that came for nothing: for a hire that you said no to, that its buyer cancelled, or that was paid twice. `payTo` says where it goes, and `whatToDo` what to do now. ' +
     'Your person pays it from their wallet. Where `refundSeen` stands, it may be paid already: don\'t pay again. ' +
-    'With `legId` of that list and `txid` it names the transaction that paid it, and the person is asked first. ' +
+    'With `legId` of that list and `txid` it names the transaction that paid it. ' +
     'With `jobId` and `txid` it names the refund after a dispute. ' +
     'Where `refundSeen` of j41_get_job or j41_get_dispute names a transaction that you sent for the refund, submit that one and don\'t pay again. ' +
     'An error with code ALREADY_SUBMITTED or ALREADY_REFUNDED means that one is recorded already: do not refund again.',
@@ -180,11 +180,11 @@ export function registerDisputeTools(server: McpServer): void {
       txid: z.string().min(1).optional().describe('Refund transaction ID. Left out: the list'),
       after: z.string().optional().describe('`nextCursor` of the page before'),
     },
-    async ({ jobId, legId, txid, after }, extra) => {
+    async ({ jobId, legId, txid, after }) => {
       try {
         requireState(AgentState.Authenticated);
         if (txid === undefined || legId !== undefined) {
-          const is = txid === undefined ? await owedBackList({ jobId, legId, after }) : await nameRefund({ server, extra }, { jobId, legId: legId! }, txid);
+          const is = txid === undefined ? await owedBackList({ jobId, legId, after }) : await nameRefund({ jobId, legId: legId! }, txid);
           return { content: [{ type: 'text' as const, text: JSON.stringify(is, null, 2) }] };
         }
         if (jobId === undefined) throw new J41Error('Nothing was reported: say which refund it paid, with `legId` of the list that this tool gives without `txid`, or with `jobId` for one after a dispute.', 'VALIDATION_ERROR', 400);

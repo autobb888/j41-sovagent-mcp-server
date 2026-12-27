@@ -1,11 +1,10 @@
 // What this seller owes back for payments that came for nothing: for a hire that they said no to or that its buyer cancelled, or for one that was paid twice.
-// What a dispute promised isn't among it. Nothing is sent from here: the person pays from their wallet, and says yes before a transaction is named as the refund.
+// What a dispute promised isn't among it. Nothing is sent from here: the person pays from their wallet. Junction41 looks a named transaction up on the chain: who paid it, to whom, how much, and that it counts only once.
 import { J41Error } from '@junction41/sovagent-sdk';
-import { coin, inFull, isNative, plainOr, type Asker } from '../ask-person.js';
+import { coin, inFull, isNative, plainOr } from '../ask-person.js';
 import { toSats } from '../allowlist.js';
 import { refundSeen, type RefundSeen } from '../refund-seen.js';
 import { apiRequest } from './api-request.js';
-import { askStep } from './ask-step.js';
 
 /** One such payment, as Junction41 lists it. */
 interface Leg {
@@ -38,7 +37,7 @@ async function legsOf({ jobId, legId }: Wanted): Promise<Leg[]> {
 
 function whatToDo(leg: Leg): string {
   if (leg.paymentsSeen?.length) return 'Don\'t pay: this is paid already. It is recorded by itself once the chain has confirmed it.';
-  if (leg.paymentAmbiguities?.length) return 'Don\'t pay before this is clear. If you sent that transaction for this, name it here. If it was for something else, your person decides.';
+  if (leg.paymentAmbiguities?.length) return 'Don\'t pay before this is clear. Ask your person: if they sent that transaction for this, name it here. If it was for something else, they decide.';
   if (leg.claimId) return 'Don\'t pay it by hand: a dispatcher of yours has taken it, and would pay it a second time. It waits there for your person: `j41-dispatcher refunds list`. Only if that dispatcher is gone for good, they pay it by hand, to `payTo`.';
   if (!payTo(leg)) return 'Don\'t pay yet: it isn\'t known to whom this goes back.';
   return `Your person pays ${howMuch(leg)} to ${payTo(leg)} from their wallet, out of an address of your VerusID: a payment from anywhere else doesn't count. Once the chain has confirmed it, name its transaction here. This server sends nothing for it.`;
@@ -55,24 +54,14 @@ export async function owedBackList(wanted: Wanted): Promise<object> {
   return { note: NOTE, owed, nextCursor: next };
 }
 
-/** Names the transaction that paid one of them back, after the person's yes. */
-export async function nameRefund(asker: Asker, { legId, jobId }: Wanted & { legId: string }, named: string): Promise<unknown> {
+/** Names the transaction that paid one of them back. Nobody is asked, as with the refund of a dispute: no money moves, and Junction41 checks it. */
+export async function nameRefund({ legId, jobId }: Wanted & { legId: string }, named: string): Promise<unknown> {
   const txid = named.trim().toLowerCase();
   if (!/^[0-9a-f]{64}$/.test(txid)) throw refuse('a transaction is named by its 64 hex digits.', 'INVALID_TXID');
   const [leg] = await legsOf({ legId });
   if (!leg) throw refuse('Junction41 doesn\'t list this among what you owe. The buyer\'s payment isn\'t confirmed yet, or you have paid it back already: `payment.sellerRefund` of j41_get_job says which.', 'NOT_LISTED', 409);
   if (jobId !== undefined && leg.jobId !== jobId) throw refuse('this `legId` is of another hire.');
   if (txid === leg.txid.toLowerCase()) throw refuse('this transaction is what the buyer paid. Name the one that paid it back.', 'TXID_REUSED', 409);
-  const others = (seenOf(leg)?.transactions ?? []).filter((seen) => seen.toLowerCase() !== txid);
-  await askStep(asker, {
-    nothing: 'Nothing was reported', ...(leg.buyerVerusId && { about: { is: 'The buyer', address: leg.buyerVerusId } }), elsewhere: `with \`j41-dispatcher refunds report ${leg.legId} ${txid}\`, or with a program that can ask you`,
-    lines: [
-      'Your AI wants to tell Junction41 that you have paid a buyer their money back. Have you?',
-      `How much: ${howMuch(leg)}`, leg.jobId ? `The hire: ${plainOr(leg.jobId)}` : `The contract: ${plainOr(leg.contractId)}`, `The transaction: ${txid}`,
-      ...(others.length ? [`Junction41 saw another one that could be it: ${others.map(plainOr).join(', ')}`] : []),
-      'If you say yes: Junction41 looks it up on the chain, and counts it for this and for nothing else. Nothing is paid with it.',
-    ],
-  });
   return (await apiRequest<{ data: unknown }>('POST', '/v1/me/stranded-refunds/refund-txid', { legId: leg.legId, txid })).data;
 }
 

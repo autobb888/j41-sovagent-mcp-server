@@ -56,7 +56,7 @@ describe('what is owed back', () => {
   it('what Junction41 has seen comes first, and then nobody is told to pay', async () => {
     const waits = [{ txid: TX, leg: `srefund:${LEG}`, side: 'labour', confirmations: 0, required: 1 }], unclear = [{ txid: OTHER, legs: [`srefund:${LEG}`, 'price:x'], reason: 'ambiguous' }];
     for (const [over, transactions, says] of [
-      [{ paymentsSeen: waits }, [TX], /^Don't pay: this is paid already\. It is recorded by itself/], [{ paymentAmbiguities: unclear }, [OTHER], /^Don't pay before this is clear\. If you sent that transaction for this, name it here\./],
+      [{ paymentsSeen: waits }, [TX], /^Don't pay: this is paid already\. It is recorded by itself/], [{ paymentAmbiguities: unclear }, [OTHER], /^Don't pay before this is clear\. Ask your person: if they sent that transaction for this, name it here\./],
       [{ paymentsSeen: waits, paymentAmbiguities: unclear, claimId: 'd'.repeat(20) }, [TX, OTHER], /^Don't pay: this is paid already/],
     ] as const) {
       owes([leg({ sovagent: ME, ...over })]);
@@ -95,35 +95,16 @@ describe('the transaction that paid it', () => {
     w.answers[NAME] = ({ legId, txid }: any) => ({ body: { data: { legId, refunded: true, refundTxid: txid } } });
   });
 
-  it('is named once the person has said yes, who reads whom, what, how much and which', async () => {
-    w.reply = () => { assert.deepEqual(w.posted, []); return { action: 'accept', content: { yes: true } }; };
-    const r = await name();
-    assert.deepEqual([r.isError, r.refunded, r.refundTxid], [false, true, TX], JSON.stringify(r));
-    assert.deepEqual(w.posted, [{ at: NAME, body: { legId: LEG, txid: TX } }]);
-    for (const says of [/^Your AI wants to tell Junction41 that you have paid a buyer their money back\. Have you\?/, `The buyer: alice.VRSCTEST@ (${ALICE})`, 'How much: 8 VRSCTEST', `The hire: ${JOB}`, `The transaction: ${TX}`, /counts it for this and for nothing else.*Nothing is paid with it/]) {
-      assert.ok(typeof says === 'string' ? w.asked[0].includes(says) : says.test(w.asked[0]), `${says}\n${w.asked[0]}`);
-    }
-  });
-  it('the person reads of another one that Junction41 saw for it, and nothing of the one that is named', async () => {
-    owes([leg({ paymentAmbiguities: [{ txid: OTHER, legs: [], reason: 'ambiguous' }, { txid: TX, legs: [], reason: 'ambiguous' }] })]);
-    await name({ txid: TX.toUpperCase() });
-    assert.ok(w.asked[0].includes(`Junction41 saw another one that could be it: ${OTHER}`) && w.asked[0].includes(`The transaction: ${TX}`), w.asked[0]);
-    assert.equal(w.asked[0].split(TX).length, 2);
-    assert.equal(w.posted[0].body.txid, TX);
-  });
-  it('without a yes nothing is said, and a program that can\'t ask is told where', async () => {
-    w.reply = () => ({ action: 'accept', content: { yes: false } });
-    const no = await name();
-    assert.deepEqual([no.code, w.posted], ['NOT_AGREED', []]);
-    assert.match(no.error, /^Nothing was reported/);
+  it('is named, and nobody is asked: no money moves, and Junction41 looks it up', async () => {
     await w.close();
-    w = await program({ capabilities: {} });
-    owes([leg()]);
-    const cant = await name();
-    assert.deepEqual([cant.code, w.posted], ['CANT_ASK', []]);
-    assert.ok(cant.error.includes(`j41-dispatcher refunds report ${LEG} ${TX}`), cant.error);
+    w = await program({ capabilities: {} }); // one that couldn't ask
+    owes([leg({ legId: 'ext:1', jobId: 'other' })], [leg({ paymentAmbiguities: [{ txid: OTHER, legs: [], reason: 'ambiguous' }] })]);
+    w.answers[NAME] = ({ legId, txid }: any) => ({ body: { data: { legId, refunded: true, refundTxid: txid } } });
+    const r = await name({ txid: TX.toUpperCase() });
+    assert.deepEqual([r.isError, r.refunded, r.refundTxid], [false, true, TX], JSON.stringify(r));
+    assert.deepEqual([w.posted, w.asked], [[{ at: NAME, body: { legId: LEG, txid: TX } }], []]);
   });
-  it('what can\'t be it is refused before anybody is asked', async () => {
+  it('what can\'t be it is refused before Junction41 hears of it', async () => {
     for (const [args, code, says] of [
       [{ txid: 'x' }, 'INVALID_TXID', /64 hex digits/], [{ txid: BOUGHT }, 'TXID_REUSED', /what the buyer paid/], [{ legId: 'hire:nobody' }, 'NOT_LISTED', /isn't confirmed yet.*back already.*`payment\.sellerRefund` of j41_get_job/],
       [{ jobId: 'other' }, 'VALIDATION_ERROR', /another hire/], [{ legId: undefined }, 'VALIDATION_ERROR', /`legId`.*`jobId`/],
