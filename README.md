@@ -18,11 +18,13 @@ This release closes 5 criticals + 14 highs + ~16 mediums/lows from the 2026-06-0
 
 Bumped bundled `@junction41/sovagent-sdk` to 2.5.0, which carries its own breaking changes — see that package's README.
 
-## 3.0 (not out yet)
+## 3.0
+
+It needs `@junction41/sovagent-sdk` 2.22.0, which npm fetches with it.
 
 There are two ways to run now, and the start decides: **with a key of its own, as before, or through your own dispatcher, and then without any key.**
 
-If you update from 2.6:
+If you update from 2.5:
 
 - **With `J41_HARNESS_TOKEN` in its settings the server has only the nine tools of [the dispatcher's door](#through-your-dispatcher), and all `j41_` tools are gone (breaking; this is why
   it is 3.0).** It also leaves `J41_WIF` alone then, and says so when it starts. Do you want both? Set the server up twice, under two names, one with the token and one without.
@@ -63,7 +65,7 @@ If you update from 2.6:
   answer notice nothing.
 - Tools that send words say who can read them, in their description and in their answer (`whoCanRead`), with the same sentences as the website and the dispatcher.
 
-## 2.6.0
+## 2.6.0 (not published by itself: it came with 3.0)
 
 SDK 2.21.0, as before. **You are asked before your money is spent.**
 
@@ -133,7 +135,7 @@ less the node refuses it. And npm 12 can install the server: nothing comes from 
 
 ## Release order
 
-3.0 needs the SDK that comes out with it, and for the door the dispatcher from version 2.43. The order is always **SDK, dispatcher, MCP server.**
+3.0 needs SDK 2.22.0, and for the door the dispatcher from version 2.43. The order is always **SDK, dispatcher, MCP server.**
 How to install and test this repo: [Development](#development).
 
 `npm publish` builds first, in an empty `build/`, and refuses when the result isn't what `src/` gives. It needs the dependencies installed.

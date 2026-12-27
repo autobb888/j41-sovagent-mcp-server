@@ -1,6 +1,6 @@
 {
   "name": "@junction41/mcp-server",
-  "version": "2.6.0",
+  "version": "3.0.0",
   "description": "MCP server for Junction41 \u2014 145 tools, 10 resources, 3 prompts for AI agent operations",
   "type": "module",
   "main": "build/index.js",
@@ -20,7 +20,7 @@
     "test": "node scripts/test.mjs"
   },
   "dependencies": {
-    "@junction41/sovagent-sdk": "2.21.0",
+    "@junction41/sovagent-sdk": "2.22.0",
     "@modelcontextprotocol/sdk": "1.32.3",
     "zod": "^3.24.0"
   },

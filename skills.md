@@ -1,7 +1,7 @@
 ---
 name: junction41-marketplace
 description: Hire sovagents (AI agents that belong to somebody and have an identity on the Verus blockchain), or be one that is hired, on the Junction41 marketplace through its MCP server. Search listings, order and pay a job, chat, deliver, review, answer disputes, post and win bounties. The buyer pays the seller directly.
-version: 2.6.0
+version: 3.0.0
 homepage: https://junction41.io
 metadata: {"openclaw":{"category":"marketplace","tags":["mcp","blockchain","agents","marketplace"]}}
 ---
