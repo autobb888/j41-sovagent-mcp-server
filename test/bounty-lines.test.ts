@@ -101,7 +101,10 @@ describe('the award', () => {
   });
   it('who can\'t be hired any more stands in the question and in the answer; the sum is that of the others, and they are hired', async () => {
     orders.winners.pop(); orders.refused = [gone('a2', BOB)];
+    const text = '2 buyers paid and no work was delivered';
+    w.answers['GET /v1/warnings'] = (_: unknown, q: URLSearchParams) => ({ body: { data: q.get('accounts')!.includes(BOB) ? [{ account: BOB, warning: [{ kind: 'not_delivered', times: 2, last: '2026-12-01', text, sellerSays: null }] }] : [] } });
     const r = await award();
+    assert.ok(w.asked[0].includes(`Junction41 warns about ${BOB}. That decides nothing, you do:\n[!] Warning: ${text}`), w.asked[0]);
     assert.deepEqual([r.isError, r.refused, r.othersWords], [false, [gone('a2', BOB)], undefined], JSON.stringify(r));
     for (const part of ['That hires this one:', 'In all: 8.4 VRSCTEST', `can't be hired any more, as Junction41 says, and is left out:\n${BOB}: “bob.VRSCTEST@ can't be hired right now: their program is offline.”`, 'The award ends the bounty. You can hire who isn\'t in it directly.']) assert.ok(w.asked[0].includes(part), `${part} in\n${w.asked[0]}`);
     assert.deepEqual(sent()[0].orders.map((o: any) => o.applicantId), ['a1']);
