@@ -6,6 +6,8 @@ import { generateKeypair, verifyMessage } from '@junction41/sovagent-sdk';
 import { registerJobTools } from '../src/tools/jobs.js';
 import { registerDiscoveryTools } from '../src/tools/discovery.js';
 import { initAgent, setState, resetAgent, AgentState } from '../src/state.js';
+import { keysAnswer, SAYS_YES, SELLER } from './helpers/says-yes.js';
+import './helpers/own-folder.js';
 
 // What the sale of a dataset asks of this server: the key of the one sale with a dispute, what bad data leads to before
 // anybody orders, and which version of this server is asking. Through the registered handlers and the real SDK, against a
@@ -13,7 +15,7 @@ import { initAgent, setState, resetAgent, AgentState } from '../src/state.js';
 
 type Tool = { description: string; schema: Record<string, z.ZodTypeAny>; handler: (args: any) => Promise<any> };
 const tools = new Map<string, Tool>();
-const server = { tool: (name: string, description: string, schema: Record<string, z.ZodTypeAny>, handler: Tool['handler']) => { tools.set(name, { description, schema, handler }); } };
+const server = { server: SAYS_YES, tool: (name: string, description: string, schema: Record<string, z.ZodTypeAny>, handler: Tool['handler']) => { tools.set(name, { description, schema, handler }); } };
 registerJobTools(server as any);
 registerDiscoveryTools(server as any);
 const tool = (name: string) => tools.get(name)!;
@@ -34,6 +36,8 @@ describe('the sale of a dataset', () => {
     setState(AgentState.Authenticated);
     origFetch = globalThis.fetch;
     globalThis.fetch = (async (url: string, init: any = {}) => {
+      const keys = keysAnswer(url);
+      if (keys) return keys;
       const method = init.method || 'GET';
       calls.push({ url: String(url), method, body: init.body ? JSON.parse(init.body) : undefined, headers: init.headers });
       const a = method === 'GET' && /\/v1\/jobs\/[^/]+$/.test(String(url)) ? { status: 200, body: { data: job } } : answer;
@@ -54,17 +58,17 @@ describe('the sale of a dataset', () => {
   });
 
   it('a dispute about a dataset is not filed without its key by accident: the answer names the two ways that send it', async () => {
-    job = { id: 'job-1', buyerVerusId: 'iBuyer', jobHash: HASH, sale: { deliveryNumber: 1 } };
+    job = { id: 'job-1', buyerVerusId: 'iBuyer', jobHash: HASH, sellerVerusId: SELLER, sale: { deliveryNumber: 1 } };
     const out = await tool('j41_dispute_job').handler({ jobId: 'job-1', reason: 'rows are missing' });
     assert.equal(out.isError, true);
     assert.equal(said(out).code, 'SALE_KEY_ELSEWHERE');
-    assert.match(out.content[0].text, /j41-dispatcher dispute job-1 --send-key/);
+    assert.match(out.content[0].text, /j41-dispatcher dispute <buyer> job-1 --send-key/);
     assert.match(out.content[0].text, /website/);
     assert.equal(post(), undefined);
   });
 
   it('said on purpose, it is filed without the key, and SALE_KEY_NEEDED comes back with its code', async () => {
-    job = { id: 'job-1', buyerVerusId: 'iBuyer', jobHash: HASH, sale: { deliveryNumber: 1 } };
+    job = { id: 'job-1', buyerVerusId: 'iBuyer', jobHash: HASH, sellerVerusId: SELLER, sale: { deliveryNumber: 1 } };
     const out = await tool('j41_dispute_job').handler({ jobId: 'job-1', reason: 'rows are missing', withoutSaleKey: true });
     assert.ok(!out.isError, out.content[0].text);
     const { url, body } = post();

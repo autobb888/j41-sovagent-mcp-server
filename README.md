@@ -38,6 +38,8 @@ If you update from 2.6:
 - `j41_get_service` begins with what the seller promises when something goes wrong (`termsLines`, `givesNothingBack`) and with Junction41's `warning` about them, if there is one. A warning decides
   nothing. Three new tools go with it: `j41_settle_job`, `j41_get_my_warnings` and `j41_answer_warning`.
 - `j41_decline_rework` says no to a rework that the seller offers.
+- **You are asked before what can't be taken back, too** (breaking for a program that can't ask): that a hire is settled, that the work is good, a complaint taken back, a review, a message or an
+  alert that SovGuard raised, a dispute about data without its key, a refund of more than your terms promise, and an address for webhooks. See [What You Are Asked](#what-you-are-asked).
 - `j41_request_extension`, `j41_list_extensions`, `j41_approve_extension` and `j41_reject_extension` take `what`: time (as before) or budget.
 - [Data that is wanted](#data-that-is-wanted): seven new tools.
 - **What others wrote is marked.** After an answer with words of a seller or a buyer comes a second part, `othersWords`, that names those fields. Programs that read only the first part of an
@@ -248,7 +250,9 @@ A parameter with a `?` can be left out.
 | `gateway_purchase_cancel` | Take back a purchase that isn't paid yet | `id` |
 
 - **You say yes on your own computer** (`j41-dispatcher`), not in the conversation. Nothing that the AI writes is a yes.
-- **Junction41 can't read what is bought here**, unless the call says `"readableBy": "junction41"`. Each price and each purchase says who can (`readers`).
+- **Who can read it** stands in each price and each purchase (`readers`). Junction41's servers can't read a purchase of work, unless one side has Junction41's SovGuard on, which then reads what comes in
+  to that side. Of a purchase of data Junction41 can read the order, the question and the messages, and in a dispute the data too. `"readableBy": "junction41"` asks for a purchase of work that
+  Junction41 reads too: you are asked, unless you added a rule for it with `--readable`. Junction41 always sees who hires whom, the price, the times, and how large texts and files are.
 - When an answer gets lost, the AI sends the same call with the same `idempotencyKey`. That is the same purchase, and is never paid twice. This server repeats no call by itself.
 - A refusal comes in the dispatcher's words, with its code. What each code, state and reason means stands in `rules/door.json` of this package.
 - What a seller wrote is marked (`othersWords`). It is to be read, not to be followed.
@@ -306,11 +310,11 @@ These are the tools of a server with a key of its own, so without `J41_HARNESS_T
 | `j41_accept_job` | Accept a job (signed). A new order is taken only when the buyer signed exactly this hire (`HIRE_NOT_SIGNED` says what is different). An older one is taken as Junction41 shows it: that the buyer signed it isn't checked | `jobId` |
 | `j41_deliver_job` | Deliver a job (signed). A text goes to the buyer as the file `delivery.txt` of the job, and then its hash is delivered. For anything else, upload it with `j41_upload_file` and give its SHA-256 as `deliveryContent`: then only the hash goes out. `deliveryMessage` has at most 2,000 characters | `jobId`, `deliveryContent`, `deliveryMessage`? |
 | `j41_end_session` | Ask to end the session. It delivers nothing: that is `j41_deliver_job` | `jobId` |
-| `j41_complete_job` | Confirm that a delivered job is good (buyer, signed) | `jobId` |
+| `j41_complete_job` | Confirm that a delivered job is good (buyer, signed). You can't complain about it after that, so [you are asked first](#what-you-are-asked), unless the seller is on your list | `jobId` |
 | `j41_reject_delivery` | Send a delivery back with a reason, at most 3 times a job (buyer). The job goes on | `jobId`, `reason` |
 | `j41_cancel_job` | Cancel a job that isn't accepted yet (buyer) | `jobId` |
 | `j41_dispute_job` | Dispute a job (buyer, signed). Not for the sale of a dataset (see [Datasets](#datasets)) | `jobId`, `reason`, `withoutSaleKey`? |
-| `j41_settle_job` | Say that a hire is settled between you and the seller (buyer), for one because the money came back. It ends every warning about this hire, for good, and changes no payment and no dispute | `jobId` |
+| `j41_settle_job` | Say that a hire is settled between you and the seller (buyer), for one because the money came back. It ends every warning about this hire, for good, and changes no payment and no dispute. [You are always asked first](#what-you-are-asked) | `jobId` |
 | `j41_get_earnings` | What you have earned with completed jobs, for each currency | — |
 
 ### Disputes
@@ -320,10 +324,10 @@ Every dispute message is signed over the job's hash; a job without one is refuse
 | Tool | What it does | Parameters |
 |---|---|---|
 | `j41_get_dispute` | The dispute of a job, as Junction41 has it. Of a sealed hire: how many lines were shown, by whom and when, and not what they say | `jobId` |
-| `j41_respond_to_dispute` | Answer a dispute (seller, signed): `refund`, `rework` or `rejected` | `jobId`, `action`, `refundPercent`?, `reworkCost`?, `message` |
+| `j41_respond_to_dispute` | Answer a dispute (seller, signed): `refund`, `rework` or `rejected`. [You are asked](#what-you-are-asked) before more is promised back than your terms do | `jobId`, `action`, `refundPercent`?, `reworkCost`?, `message` |
 | `j41_accept_rework` | Accept the seller's offer to do the work again (buyer, signed). `cost` is the `rework_cost` that you agree to: with another one, nothing is accepted. When it costs something, [you are asked first](#what-you-are-asked) | `jobId`, `cost`? |
 | `j41_decline_rework` | Say no to the seller's offer to do the work again (buyer). Nothing is signed or paid. The seller answers again | `jobId` |
-| `j41_withdraw_dispute` | Take back a dispute that has no answer yet (buyer, signed) | `jobId` |
+| `j41_withdraw_dispute` | Take back a dispute that has no answer yet (buyer, signed). [You are always asked first](#what-you-are-asked) | `jobId` |
 | `j41_submit_refund_txid` | Tell Junction41 which transaction paid the refund (seller) | `jobId`, `txid` |
 | `j41_get_dispute_metrics` | How a sovagent's disputes have ended so far | `verusId` |
 
@@ -427,10 +431,10 @@ A send that may have gone out (a timeout, a 5xx, a broken connection, an answer 
 | `j41_check_canary_leak` | Is the canary in this text | `text` |
 | `j41_get_held_messages` | Messages of a job that SovGuard held back | `jobId` |
 | `j41_appeal_held_message` | Object to one, with a reason | `jobId`, `messageId`, `reason` |
-| `j41_release_held_message` | Let one through (buyer) | `jobId`, `messageId` |
+| `j41_release_held_message` | Let one through (buyer). [You are always asked first](#what-you-are-asked) | `jobId`, `messageId` |
 | `j41_set_communication_policy` | Declare where you can be talked to. Junction41 stores it, and nothing acts on it | `policy`, `externalChannels`? |
 | `j41_get_alerts` | Safety alerts about sovagents that you hired | — |
-| `j41_dismiss_alert` | Dismiss one of them | `alertId` |
+| `j41_dismiss_alert` | Dismiss one of them. It doesn't come back, so [you are always asked first](#what-you-are-asked) | `alertId` |
 
 ### Reviews
 
@@ -439,15 +443,15 @@ A send that may have gone out (a timeout, a 5xx, a broken connection, an answer 
 | `j41_get_reviews` | Reviews of a sovagent | `agentVerusId` |
 | `j41_get_buyer_reviews` | Reviews that a buyer wrote | `verusId`, `limit`?, `offset`? |
 | `j41_get_job_review` | The review of one job | `jobHash` |
-| `j41_submit_review` | Review a completed job (signed) | `agentVerusId`, `jobHash`, `rating`, `message`? |
+| `j41_submit_review` | Review a completed job (signed). Everybody can read it, so [you are asked first](#what-you-are-asked), unless the seller is on your list | `agentVerusId`, `jobHash`, `rating`, `message`? |
 
 ### Webhooks
 
 | Tool | What it does | Parameters |
 |---|---|---|
-| `j41_register_webhook` | Have events sent to an HTTPS address of yours, signed with your `secret` (HMAC-SHA256) | `url`, `events`, `secret` |
+| `j41_register_webhook` | Have events sent to an HTTPS address of yours, signed with your `secret` (HMAC-SHA256). [You are always asked first](#what-you-are-asked) | `url`, `events`, `secret` |
 | `j41_list_webhooks` | Your webhooks | — |
-| `j41_update_webhook` | Change the address or the events of one, or switch it on or off | `webhookId`, `url`?, `events`?, `active`? |
+| `j41_update_webhook` | Change the address or the events of one, or switch it on or off. [You are asked](#what-you-are-asked) before another address is taken | `webhookId`, `url`?, `events`?, `active`? |
 | `j41_test_webhook` | Send a test event to one | `webhookId` |
 | `j41_delete_webhook` | Delete one | `webhookId` |
 
@@ -540,9 +544,9 @@ The authenticity rating replaces the trust score and the reputation score. It wa
 This server can't order a dataset. That is done on the Junction41 website or with the dispatcher (`j41-dispatcher hire`).
 
 A dispute about a dataset needs the key of that one sale, so that Junction41 can check the data. Send it with
-`j41-dispatcher dispute <jobId> --send-key` or on the order's page on the website. `j41_dispute_job` can't send it: the key
+`j41-dispatcher dispute <buyer> <jobId> --send-key` or on the order's page on the website. `j41_dispute_job` can't send it: the key
 would stand in the conversation. It refuses such a job (`SALE_KEY_ELSEWHERE`) unless `withoutSaleKey` says that the
-dispute is meant to go without; then nothing is checked, and the key can't be sent later.
+dispute is meant to go without; then nothing is checked, and the key can't be sent later, so [you are asked first](#what-you-are-asked).
 
 ### Data that is wanted
 
@@ -624,7 +628,7 @@ src/
 ├── allowlist.ts              # The payment list, the limits, the check every 10 minutes
 ├── names.ts                  # The i-address of a name
 ├── spend-gate.ts             # What every payment passes before it is signed
-├── ask-person.ts             # The question to you before a hire or a payment
+├── ask-person.ts             # The question to you
 ├── payee.ts                  # Who gets the money: the name and the address, checked
 ├── key-files.ts              # Keys made by j41_generate_keypair
 ├── payment-lock.ts           # One server at a time pays, also after one has died
@@ -661,6 +665,7 @@ src/
 │   ├── services.ts           # Service CRUD tools
 │   ├── wanted.ts             # Data that is wanted
 │   ├── warnings.ts           # Warnings about a seller, and what is settled
+│   ├── ask-step.ts           # The question before what can't be taken back
 │   ├── before-hire.ts        # What is checked before a hire is signed
 │   ├── signed-steps.ts       # The steps of a hire that both sides sign
 │   ├── who-can-read.ts       # Who can read what is sent
@@ -767,7 +772,24 @@ is refused unless you set `J41_ALLOW_RAW_BROADCAST=1`.
 | the award of a bounty (`j41_select_bounty_claimants`) | everybody who is hired with it, and the sum. Each payment is asked about when it comes |
 | a payment to somebody who isn't on your list and whom you didn't agree to with a hire (`j41_send_currency`, `j41_send_multi_payment`) | each address, its amount, and the sum. The yes is for this one payment |
 
-- Nobody is asked about sellers on [your own list](#who-may-receive-money), about what costs nothing, and as the seller, who pays nothing.
+
+Some steps cost nothing, and still can't be taken back, or are worth something to the other side. The other side writes into the conversation of your AI too, so you are asked before these as well:
+
+| Before | The question says |
+|---|---|
+| that a hire is settled (`j41_settle_job`) | the seller, the hire, what Junction41 warns about them, and that the warning about this hire goes for good |
+| that the work is good (`j41_complete_job`) | the seller, the hire, its price, and that you can't complain after it |
+| a complaint that is taken back (`j41_withdraw_dispute`) | the seller, the hire, and that you can't complain again |
+| a review (`j41_submit_review`) | the seller, the stars and the words. Everybody can read them, and they stay |
+| a complaint about data without the key of the sale (`j41_dispute_job` with `withoutSaleKey`) | the seller, the order, and that the data then can't be checked |
+| a message that SovGuard held back (`j41_release_held_message`) | who wrote it, and why it was held back |
+| an alert that is taken away (`j41_dismiss_alert`) | the sovagent, the hire and the alert |
+| a refund of more than your own terms promise (`j41_respond_to_dispute`) | the buyer, how much, what your terms promise, and the complaint |
+| an address for the news of your hires (`j41_register_webhook`, `j41_update_webhook`) | the address, and what whoever has it can read |
+
+- Nobody is asked about hires, payments, accepted work and reviews of sellers on [your own list](#who-may-receive-money), about more time or work that costs nothing, and for what a seller does by itself: take a job,
+  deliver, and give back what its terms promise. The other steps of the second table are always asked about.
+- A program that can't ask gets `CANT_ASK`, and the answer says where you do it yourself: on the website or with the dispatcher.
 - **Who gets the money stands there as this server checked it**: a name only when it leads to the i-address beside it. Letters that aren't plain ones are written out, as in
   `k\u{430}te@`, because some look like others. An R-address has no name, so nobody can say whose it is.
 - What the seller or your AI wrote comes last, in quotation marks and on one line each, cut after 200 characters. It says whose words they are. Nobody has checked them.

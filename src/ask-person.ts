@@ -1,4 +1,5 @@
-// The question to the person before this server signs a hire or pays somebody who isn't on the owner's own list. The program that
+// The question to the person before this server signs a hire or pays somebody who isn't on the owner's own list, and before what can't be
+// taken back and is worth something to the other side (src/tools/ask-step.ts). The program that
 // the AI runs in shows it and brings the answer (MCP's `elicitation`), so a yes is as good as that program. What the AI writes in
 // its call is never a yes, and no yes lifts a limit: those are held against every payment after it once more (spend-gate.ts).
 import { J41Error } from '@junction41/sovagent-sdk';
@@ -19,6 +20,8 @@ export interface Question {
   words?: [whose: string, text: unknown][];
   /** Who isn't on the owner's list: what a program that can't ask is told to have added. */
   unlisted: Payee[];
+  /** What a program that can't ask is told where it isn't about hiring or paying. */
+  cantAsk?: string;
 }
 
 /** How long the person has. An answer after that counts for nothing. */
@@ -89,9 +92,9 @@ export function lineToAdd(unlisted: Payee[]): string {
 export const cantAsk = (unlisted: Payee[]): string => `This program can't ask you, so only those on your own list are hired and paid here. ${lineToAdd(unlisted)}`;
 
 /** Comes back only with a yes. No, no answer, an answer that isn't clear and a program that can't ask throw: nothing is done. */
-export async function askPerson({ server, extra }: Asker, { nothing, lines, words = [], unlisted }: Question): Promise<void> {
+export async function askPerson({ server, extra }: Asker, { nothing, lines, words = [], unlisted, cantAsk: instead }: Question): Promise<void> {
   const no = (why: string, code: string) => new J41Error(`${nothing}: ${why}`, code, 403);
-  if (!canAsk({ server })) throw no(cantAsk(unlisted), 'CANT_ASK');
+  if (!canAsk({ server })) throw no(instead ?? cantAsk(unlisted), 'CANT_ASK');
   const said = words.filter(([, text]) => text !== undefined && text !== null && text !== '');
   const message = [
     ...lines,

@@ -6,15 +6,16 @@ import { apiRequest } from './api-request.js';
 import { errorResult } from './error.js';
 import { logBlockedOperation, addHire, feeOf, removeHire, toSats } from '../allowlist.js';
 import { askPerson, coin, inFull, isNative, plainOr, readableAmount, who, type Asker } from '../ask-person.js';
+import { fullName, isName } from '../names.js';
 import { payeeOf, resolveDestination } from '../payee.js';
 import { isOwnersEntry, passPayment } from '../spend-gate.js';
 import { getCanaryToken } from './safety.js';
 import { blockedResult } from './payments.js';
 import { guardedSend, ambiguousResult } from './money-guard.js';
-import { fullName, iAddressOf, isName } from '../names.js';
 import { readSeller } from '../sealed-seller.js';
 import { beforeHire, toldBefore, type BeforeHire } from './before-hire.js';
-import { notWhenSealed, notIntoSealed, sealedRefusal, shownHire } from './sealed.js';
+import { askStep, ordered, sellerAddress, sellerOf, type Hire } from './ask-step.js';
+import { notWhenSealed, notIntoSealed, plain, sealedRefusal, shownHire } from './sealed.js';
 import { readBy } from './who-can-read.js';
 import { acceptNewOrder, hasNewOrder } from './signed-steps.js';
 
@@ -26,12 +27,6 @@ const JOB_STATUS = z.enum([
 
 const MAX_CONTENT_LENGTH = 100_000;
 
-/** The i-address that a hire is for: worked out here from a full name, so what is checked is what is hired. */
-function sellerAddress(seller: string): string {
-  const address = isName(seller) ? iAddressOf(fullName(seller) ?? '', getNetwork()) : /^i[1-9A-HJ-NP-Za-km-z]{33}$/.test(seller) ? seller : null;
-  if (!address) throw new J41Error(`Nothing was signed or ordered: ${JSON.stringify(seller)} isn't clearly one seller. Give the full name (shop.agentplatform@) or the i-address.`, 'NAME_UNREADABLE', 400);
-  return address;
-}
 
 /** What the call asks for, as its words stand in it. */
 interface Order { description: string; amount: number; currency: string; deadline?: string }
@@ -200,16 +195,24 @@ export function registerJobTools(server: McpServer): void {
 
   server.tool(
     'j41_complete_job',
-    'Mark a job as completed. Signing is handled internally. Not for a sealed hire: only its dispatcher can see what was delivered.',
+    'Say that the work of a job is good (buyer side). The hire is over after that, and nobody can complain about it any more, so the person is asked first, unless the seller is on the owner\'s list. Signing is handled internally. Not for a sealed hire: only its dispatcher can see what was delivered.',
     { jobId: z.string().min(1).describe('Job ID to complete') },
-    async ({ jobId }) => {
+    async ({ jobId }, extra) => {
       try {
         requireState(AgentState.Authenticated);
         const agent = getAgent();
         // Fetch job details to get jobHash for correct signing format
-        const jobData = await apiRequest<{ data: { jobHash: string } }>('GET', `/v1/jobs/${encodeURIComponent(jobId)}`);
+        const jobData = await apiRequest<{ data: Hire & { jobHash: string; delivery?: { message?: unknown } | null } }>('GET', `/v1/jobs/${encodeURIComponent(jobId)}`);
         notWhenSealed(jobData.data, 'complete');
         const jobHash = jobData.data.jobHash;
+        await askStep({ server, extra }, {
+          nothing: 'Nothing was signed', likeAHire: true, about: { is: 'The seller', address: sellerOf(jobId, jobData.data) }, elsewhere: `on the page of the hire on Junction41's website, or with \`j41-dispatcher complete <buyer> ${plain(jobId)}\``,
+          lines: [
+            'Your AI wants to say for you that the work is good.', `The hire: ${plain(jobId)}, for ${plainOr(jobData.data.amount)} ${plainOr(jobData.data.currency)}`,
+            'If you say yes: the hire is over, and you can\'t complain about it any more. Without your answer that comes by itself when the time to look at the work is over.',
+          ],
+          words: [ordered(jobData.data), ['The seller\'s words to the delivery', jobData.data.delivery?.message]],
+        });
         const timestamp = Math.floor(Date.now() / 1000);
         const message = `J41-COMPLETE|Job:${jobHash}|Ts:${timestamp}|I confirm the work has been delivered satisfactorily.`;
         const signature = signWithAgentBuilt(message);
@@ -384,25 +387,32 @@ export function registerJobTools(server: McpServer): void {
     'j41_dispute_job',
     'Dispute a job with a reason. Signing is handled internally. ' +
     'For the sale of a dataset (the job has `sale`) this is the wrong way: only with the key of that sale can Junction41 check the data, the key goes ' +
-    'with the dispute or never, and this tool can\'t send it. Tell your owner to use `j41-dispatcher dispute <jobId> --send-key` (an order made with a dispatcher) ' +
+    'with the dispute or never, and this tool can\'t send it. Tell your owner to use `j41-dispatcher dispute <buyer> <jobId> --send-key` (an order made with a dispatcher) ' +
     'or the order\'s page on the website, and never ask for the key in the conversation.',
     {
       jobId: z.string().min(1).describe('Job ID to dispute'),
       reason: z.string().min(1).max(5000).describe('Reason for the dispute'),
       withoutSaleKey: z.boolean().optional()
-        .describe('Only for the sale of a dataset, and only when your owner says so: file the dispute without the key. Junction41 then can\'t check the data, and the key can\'t be sent later'),
+        .describe('Only for the sale of a dataset: file the dispute without the key. Junction41 then can\'t check the data, and the key can\'t be sent later. The person is always asked first'),
     },
-    async ({ jobId, reason, withoutSaleKey }) => {
+    async ({ jobId, reason, withoutSaleKey }, extra) => {
       try {
         requireState(AgentState.Authenticated);
         const agent = getAgent();
         // Fetch job details to get jobHash for correct signing format
-        const jobData = await apiRequest<{ data: { jobHash: string; sale?: unknown } }>('GET', `/v1/jobs/${encodeURIComponent(jobId)}`);
+        const jobData = await apiRequest<{ data: Hire & { jobHash: string; sale?: unknown } }>('GET', `/v1/jobs/${encodeURIComponent(jobId)}`);
         if (jobData.data.sale && !withoutSaleKey) {
-          throw new J41Error(`Nothing was filed. This is the sale of a dataset: a dispute needs its key so that Junction41 can check the data, and this tool can't send it. Use \`j41-dispatcher dispute ${jobId} --send-key\` or the order's page on the website.`, 'SALE_KEY_ELSEWHERE', 400);
+          throw new J41Error(`Nothing was filed. This is the sale of a dataset: a dispute needs its key so that Junction41 can check the data, and this tool can't send it. Use \`j41-dispatcher dispute <buyer> ${plain(jobId)} --send-key\` or the order's page on the website.`, 'SALE_KEY_ELSEWHERE', 400);
         }
         notWhenSealed(jobData.data, 'dispute');
         const jobHash = jobData.data.jobHash;
+        if (jobData.data.sale) {
+          await askStep({ server, extra }, {
+            nothing: 'Nothing was filed', about: { is: 'The seller', address: sellerOf(jobId, jobData.data) }, elsewhere: `on the page of the order on Junction41's website, or with \`j41-dispatcher dispute <buyer> ${plain(jobId)} --send-key\``,
+            lines: ['Your AI wants to complain about a dataset that you bought, without the key of the sale.', `The order: ${plain(jobId)}`, 'If you say yes: Junction41 can\'t check the data, and the key can\'t be sent later. With the key it can: complain on the page of the order, or with a dispatcher.'],
+            words: [['The complaint, in the AI\'s words', reason]],
+          });
+        }
         const timestamp = Math.floor(Date.now() / 1000);
         const message = `J41-DISPUTE|Job:${jobHash}|Reason:${reason}|Ts:${timestamp}|I am raising a dispute on this job.`;
         const signature = signWithAgentBuilt(message);

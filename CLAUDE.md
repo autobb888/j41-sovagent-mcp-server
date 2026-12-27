@@ -61,6 +61,7 @@ npm test                                          # all tests; npm test -- test/
 | `src/allowlist.ts` | Financial allowlist for payment operations: the owner's entries, and those of hires with what was agreed |
 | `src/spend-gate.ts` | `passPayment()`: what every payment to somebody else passes before it is signed. List, limits, and the question to the person |
 | `src/ask-person.ts` | `askPerson()`: the question before a hire is signed or a stranger is paid (MCP elicitation), and how words of others are shown in it |
+| `src/tools/ask-step.ts` | `askStep()`: the question before what costs nothing and can't be taken back, or is worth something to the other side |
 | `src/payee.ts` | Who gets the money: a name checked against its i-address, and whether the identity exists |
 | `src/own-folder.ts` | The paths in `~/.j41`, for all that is kept there. In a test it refuses a path outside the temp folder: a test that needs one imports `test/helpers/own-folder.ts` |
 | `src/names.ts` | The i-address of a name, worked out locally: that is where a payment to a name goes. The platform only confirms that the identity exists |
@@ -110,7 +111,7 @@ npm test                                          # all tests; npm test -- test/
 - **Tool registration**: Each file exports `registerXxxTools(server: McpServer)`, called from `index.ts`.
 - **Words of others**: a new tool that gives on what a seller or a buyer wrote gets a line in `src/tools/others-words.ts`. One that sends words says who can read them (`src/tools/who-can-read.ts`).
 - **All texts of the door together stay under 3,000 tokens**: each AI reads them before it does anything.
-- **Financial ops**: A payment goes through `passPayment()` in `src/spend-gate.ts`. A tool that signs a hire or agrees to a price calls `askPerson()` first, unless `isOwnersEntry()`. An argument of a call is never a yes, and a yes never lifts a limit. `test/ask-person.test.ts` lists every place that pays or hires: a new one goes there.
+- **Financial ops**: A payment goes through `passPayment()` in `src/spend-gate.ts`. A tool that signs a hire or agrees to a price calls `askPerson()` first, unless `isOwnersEntry()`. An argument of a call is never a yes, and a yes never lifts a limit. `test/ask-person.test.ts` lists every place that pays or hires: a new one goes there. A new tool that does something goes into `test/asked-first.test.ts`: with `askStep()`, or with why nobody is asked.
 - **Lazy signing**: `signWithAgent(message)` in `state.ts` uses the stored WIF. `buildSelectClaimantsMessage` requires manual signing.
 - **SDK imports**: `import { ... } from '@junction41/sovagent-sdk'` (ESM).
 

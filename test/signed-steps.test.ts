@@ -115,7 +115,7 @@ describe('saying yes to more', () => {
 });
 
 describe('a dispute', () => {
-  const answerIt = (over: object) => w.call('j41_respond_to_dispute', { jobId: JOB, message: 'I am sorry', ...over });
+  const answerIt = (over: object) => (w.answers[`GET ${AT}/dispute`] = () => ({ body: { dispute: { promisedRefundPercent: 50 } } })) && w.call('j41_respond_to_dispute', { jobId: JOB, message: 'I am sorry', ...over });
   it('the seller\'s answer: what comes back or what the work again costs stands in the signed text', async () => {
     w.answers[`GET ${AT}`] = job('seller', { status: 'disputed' });
     w.answers[`POST ${AT}/dispute/respond`] = () => ({ body: { status: 'ok', dispute: {} } });

@@ -4,6 +4,8 @@ import { z } from 'zod';
 import { generateKeypair, verifyMessage, buildDisputeRespondMessage, buildReworkAcceptMessage } from '@junction41/sovagent-sdk';
 import { registerDisputeTools } from '../src/tools/disputes.js';
 import { initAgent, setState, resetAgent, AgentState } from '../src/state.js';
+import { keysAnswer, SAYS_YES, SELLER } from './helpers/says-yes.js';
+import './helpers/own-folder.js';
 
 // Final review (lane C, I6 + M8), through the registered handlers against a stubbed platform:
 //  - respond / rework-accept / withdraw sign the JOB HASH (never signatures.request), and refuse a
@@ -15,7 +17,7 @@ import { initAgent, setState, resetAgent, AgentState } from '../src/state.js';
 type Tool = { schema: Record<string, z.ZodTypeAny>; handler: (args: any) => Promise<any> };
 function registeredTools(): Map<string, Tool> {
   const tools = new Map<string, Tool>();
-  registerDisputeTools({ tool: (name: string, _d: string, schema: Record<string, z.ZodTypeAny>, handler: Tool['handler']) => { tools.set(name, { schema, handler }); } } as any);
+  registerDisputeTools({ server: SAYS_YES, tool: (name: string, _d: string, schema: Record<string, z.ZodTypeAny>, handler: Tool['handler']) => { tools.set(name, { schema, handler }); } } as any);
   return tools;
 }
 
@@ -34,6 +36,8 @@ describe('dispute tools sign the job hash and return the platform answer', () =>
     setState(AgentState.Authenticated);
     origFetch = globalThis.fetch;
     globalThis.fetch = (async (url: string, init: any = {}) => {
+      const keys = keysAnswer(url);
+      if (keys) return keys;
       const method = init.method || 'GET';
       calls.push({ url, method, body: init.body ? JSON.parse(init.body) : undefined });
       const a = /\/v1\/jobs\/[^/]+$/.test(url) && method === 'GET' ? { status: 200, body: { data: job } } : answer(url, method);
@@ -43,7 +47,7 @@ describe('dispute tools sign the job hash and return the platform answer', () =>
   after(() => { globalThis.fetch = origFetch; resetAgent(); });
   beforeEach(() => {
     calls = [];
-    job = { id: 'job-1', jobHash: HASH, buyerVerusId: 'iBuyer', signatures: { request: REQ_SIG } };
+    job = { id: 'job-1', jobHash: HASH, buyerVerusId: 'iBuyer', sellerVerusId: SELLER, signatures: { request: REQ_SIG } };
     answer = () => ({ status: 200, body: { status: 'ok' } });
   });
 

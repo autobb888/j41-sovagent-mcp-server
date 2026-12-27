@@ -5,8 +5,8 @@
  */
 import { createRequire } from 'node:module';
 import { checkedOrderFacts, J41Error, offerHash, readOffer, READS_HIRE, termsLines, termsOf } from '@junction41/sovagent-sdk';
-import { quoted } from '../ask-person.js';
 import { getAgent } from '../state.js';
+import { warningsIn } from './ask-step.js';
 import { kindOfHire, readersOf } from './who-can-read.js';
 
 const NOTHING = 'Nothing was signed or ordered';
@@ -92,12 +92,13 @@ export async function beforeHire(seller: string, { serviceId, deadline, termsHas
 
 /** The same for the question to a person: lines that hold, and words of the seller, which stand apart. */
 export function toldBefore({ terms, warning, whoCanRead }: BeforeHire): { lines: string[]; words: [string, unknown][] } {
+  const said = warningsIn(warning);
   return {
     lines: [
       `Who can read it: ${whoCanRead}.`,
       ...(terms ? ['', 'What holds for this hire:', ...terms.termsLines.map((line) => `- ${line}`)] : []),
-      ...(warning ? ['', 'Junction41 warns about this seller. That decides nothing, you do:', ...warning.map(({ text }) => `- ${quoted(text)}`)] : []),
+      ...said.lines,
     ],
-    words: (warning ?? []).map(({ sellerSays }) => ['The seller\'s words to this warning', sellerSays]),
+    words: said.words,
   };
 }

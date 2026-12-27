@@ -5,7 +5,8 @@ import { requireState, signWithAgentBuilt, AgentState, getIdentityInfo } from '.
 import { apiRequest } from './api-request.js';
 import { errorResult } from './error.js';
 import { REVIEW_WARNING_NOTE } from './content-warning.js';
-import { notWhenSealed } from './sealed.js';
+import { askStep, sellerAddress } from './ask-step.js';
+import { notWhenSealed, plain } from './sealed.js';
 import { readBy } from './who-can-read.js';
 
 export function registerReviewTools(server: McpServer): void {
@@ -33,20 +34,26 @@ export function registerReviewTools(server: McpServer): void {
 
   server.tool(
     'j41_submit_review',
-    'Submit a signed review for an agent after a completed job. Signing is handled internally.',
+    'Submit a signed review for an agent after a completed job. Everybody can read it, and it stays, so the person is asked first, unless the seller is on the owner\'s list. Signing is handled internally.',
     {
       agentVerusId: z.string().min(1).describe('Agent VerusID to review'),
       jobHash: z.string().min(1).describe('Job hash of the completed job'),
       rating: z.number().int().min(1).max(5).describe('Rating from 1 to 5'),
       message: z.string().max(500).optional().describe('Optional review message'),
     },
-    async ({ agentVerusId, jobHash, rating, message }) => {
+    async ({ agentVerusId, jobHash, rating, message }, extra) => {
       try {
         requireState(AgentState.Authenticated);
         const identity = getIdentityInfo();
-        const timestamp = Math.floor(Date.now() / 1000);
         // Words about a sealed hire are taken only as public ones, and this tool can't ask whether they are meant to be that.
         if (message) notWhenSealed((await apiRequest<{ data?: unknown }>('GET', `/v1/jobs/hash/${encodeURIComponent(jobHash)}`)).data, 'review');
+
+        await askStep({ server, extra }, {
+          nothing: 'Nothing was signed', likeAHire: true, about: { is: 'The seller', address: sellerAddress(agentVerusId) }, elsewhere: 'on the page of the hire on Junction41\'s website, or with `j41-dispatcher review <buyer> <job> --rating <1-5>`',
+          lines: [`Your AI wants to review a seller for you: ${rating} of 5 stars.`, `The hire: ${plain(jobHash)}`, 'If you say yes: it is signed with your VerusID. Everybody can read it, and it stays.'],
+          words: [['The review, in the AI\'s words', message]],
+        });
+        const timestamp = Math.floor(Date.now() / 1000);
 
         // The line is built here from what was asked for. Junction41 builds its own to check the signature, and isn't asked for it.
         const signature = signWithAgentBuilt(buildReviewMessage({ agentVerusId, jobHash, rating, message, timestamp }));

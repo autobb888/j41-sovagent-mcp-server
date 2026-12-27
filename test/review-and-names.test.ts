@@ -7,6 +7,8 @@ import { registerInboxTools } from '../src/tools/inbox.js';
 import { registerResources } from '../src/resources/index.js';
 import { apiRequest } from '../src/tools/api-request.js';
 import { initAgent, setState, resetAgent, AgentState } from '../src/state.js';
+import { keysAnswer, SAYS_YES } from './helpers/says-yes.js';
+import './helpers/own-folder.js';
 
 const kp = generateKeypair('verustest');
 const SELLER = 'iJhCezBExJHvtyH3fGhNnt2NhU4Ztkf2yq';
@@ -16,7 +18,7 @@ const review = { agentVerusId: SELLER, jobHash: HASH, rating: 5, message: 'Good 
 type Handler = (args: any) => Promise<any>;
 function toolsOf(...registers: Array<(server: any) => void>): Map<string, Handler> {
   const tools = new Map<string, Handler>();
-  for (const register of registers) register({ tool: (name: string, _d: string, _s: unknown, handler: Handler) => { tools.set(name, handler); } });
+  for (const register of registers) register({ server: SAYS_YES, tool: (name: string, _d: string, _s: unknown, handler: Handler) => { tools.set(name, handler); } });
   return tools;
 }
 
@@ -30,6 +32,8 @@ describe('what this server signs and says for a review, and which key names it k
     setState(AgentState.Authenticated);
     origFetch = globalThis.fetch;
     globalThis.fetch = (async (url: string, init: any = {}) => {
+      const keys = keysAnswer(url);
+      if (keys) return keys;
       calls.push({ url: String(url), method: init.method || 'GET', body: init.body ? JSON.parse(init.body) : undefined, headers: init.headers });
       const data = String(url).includes('/v1/reviews/message') ? { message: served, timestamp: 1 } : String(url).includes('/v1/jobs/hash/') ? { id: 'job-1', jobHash: HASH, buyerVerusId: 'iMe' } : { inboxId: 'in-1', status: 'pending' };
       return new Response(JSON.stringify({ data }), { status: 200, headers: { 'content-type': 'application/json' } });

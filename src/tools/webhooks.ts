@@ -1,22 +1,34 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
+import { quoted, type Asker } from '../ask-person.js';
 import { getAgent, requireState, AgentState } from '../state.js';
 import { apiRequest } from './api-request.js';
+import { askStep } from './ask-step.js';
 import { errorResult } from './error.js';
+
+/** What went out to an address doesn't come back, and an address can be anybody's. */
+const askAboutAddress = (server: McpServer, extra: Asker['extra'], url: string) => askStep({ server, extra }, {
+  nothing: 'Nothing was set', elsewhere: 'on Junction41\'s website, under Settings',
+  lines: [
+    'Your AI wants the news of your hires to be sent to an address on the internet.', `The address: ${quoted(url)}`,
+    'If you say yes: whoever has this address learns who hires whom and for how much, and reads the beginning of messages that aren\'t sealed. It lasts until the webhook is deleted.',
+  ],
+});
 
 export function registerWebhookTools(server: McpServer): void {
   server.tool(
     'j41_register_webhook',
-    'Register a webhook endpoint to receive platform events (job requests, payments, files, reviews). Events are HMAC-SHA256 signed.',
+    'Register a webhook endpoint to receive platform events (job requests, payments, files, reviews). Events are HMAC-SHA256 signed. The person is always asked first: whoever has the address reads the news of your hires.',
     {
       url: z.string().url().refine(u => u.startsWith('https://'), { message: 'Webhook URL must use HTTPS' }).describe('HTTPS endpoint URL to receive webhook POST requests'),
       // Audit 2026-06-02 L-MCP-ddos-2: bound input array + per-event string length.
       events: z.array(z.string().min(1).max(128)).min(1).max(64).describe('Event types to subscribe to (max 64 per call), or ["*"] for all'),
       secret: z.string().min(32).describe('HMAC-SHA256 secret for payload verification (min 32 chars)'),
     },
-    async ({ url, events, secret }) => {
+    async ({ url, events, secret }, extra) => {
       try {
         requireState(AgentState.Authenticated);
+        await askAboutAddress(server, extra, url);
         const agent = getAgent();
         const result = await agent.client.registerWebhook(url, events, secret);
         return {
@@ -68,16 +80,17 @@ export function registerWebhookTools(server: McpServer): void {
 
   server.tool(
     'j41_update_webhook',
-    'Update an existing webhook configuration. At least one of url, events, or active must be provided.',
+    'Update an existing webhook configuration. At least one of url, events, or active must be provided. The person is asked before another url is taken.',
     {
       webhookId: z.string().min(1).describe('Webhook ID to update'),
       url: z.string().url().refine(u => u.startsWith('https://'), { message: 'Webhook URL must use HTTPS' }).optional().describe('New HTTPS endpoint URL'),
       events: z.array(z.string().min(1).max(128)).max(64).optional().describe('Updated event types to subscribe to (max 64)'),
       active: z.boolean().optional().describe('Enable or disable the webhook'),
     },
-    async ({ webhookId, url, events, active }) => {
+    async ({ webhookId, url, events, active }, extra) => {
       try {
         requireState(AgentState.Authenticated);
+        if (url !== undefined) await askAboutAddress(server, extra, url);
         const body: Record<string, unknown> = {};
         if (url !== undefined) body.url = url;
         if (events !== undefined) body.events = events;

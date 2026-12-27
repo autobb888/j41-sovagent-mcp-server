@@ -30,7 +30,7 @@ export function whoCanRead(job: unknown): string {
 }
 
 /** An id as it may stand in a command that somebody copies into a terminal. */
-const plain = (id: unknown) => (typeof id === 'string' && /^[0-9A-Za-z-]{1,64}$/.test(id) ? id : '<job>');
+export const plain = (id: unknown) => (typeof id === 'string' && /^[0-9A-Za-z-]{1,64}$/.test(id) ? id : '<job>');
 const readIt = (id: unknown) => `j41-dispatcher sealed show ${plain(id)}`;
 
 /** That a side asked for the end of the session, if the chat was connected then. The reason of a sealed hire isn't given on. */

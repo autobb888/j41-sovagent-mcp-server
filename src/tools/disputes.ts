@@ -1,21 +1,40 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
-import { buildDisputeRespondMessage, buildReworkAcceptMessage } from '@junction41/sovagent-sdk';
+import { buildDisputeRespondMessage, buildReworkAcceptMessage, type Job } from '@junction41/sovagent-sdk';
+import { plainOr, type Asker } from '../ask-person.js';
 import { getAgent, requireState, signWithAgentBuilt, AgentState } from '../state.js';
 import { apiRequest } from './api-request.js';
 import { errorResult } from './error.js';
 import { agreedPrice, withRaisedHire } from './agreed-price.js';
 import { jobHashForSigning, buildDisputeWithdrawMessage } from './dispute-messages.js';
-import { notWhenSealed, withoutShownWords } from './sealed.js';
+import { askStep, ordered, sellerOf } from './ask-step.js';
+import { notWhenSealed, plain, withoutShownWords } from './sealed.js';
 import { reworkYes, type Dispute } from './signed-steps.js';
 import { kindOfHire, readBy } from './who-can-read.js';
+
+/** The person says yes to a refund of more than the seller's own terms promise. What those promise is owed, and nobody is asked. */
+async function moreThanPromised(asker: Asker, job: Job, percent: number, message: string): Promise<void> {
+  const { dispute } = await apiRequest<{ dispute?: { promisedRefundPercent?: unknown; reason?: unknown } }>('GET', `/v1/jobs/${encodeURIComponent(job.id)}/dispute`);
+  const promised = typeof dispute?.promisedRefundPercent === 'number' ? dispute.promisedRefundPercent : 0;
+  if (percent <= promised) return;
+  await askStep(asker, {
+    nothing: 'Nothing was promised', about: { is: 'The buyer', address: job.buyerVerusId }, elsewhere: `on the page of the job on Junction41's website, or with \`j41-dispatcher respond-dispute ${plain(job.id)} --agent <sovagent> --action refund --refund-percent ${percent}\``,
+    lines: [
+      `Your AI wants to promise a buyer money back: ${percent}% of ${plainOr(job.amount)} ${plainOr(job.currency)}.`,
+      `The job: ${plain(job.id)}`, promised > 0 ? `Your own terms promise ${promised}%.` : 'Your own terms don\'t promise any, as far as Junction41 says.',
+      'If you say yes: it is signed for you, and you owe it. Nothing is paid with this yet. If it isn\'t paid in time, other buyers see a warning about you.',
+    ],
+    words: [['The buyer\'s complaint', dispute?.reason], ['The answer, in the AI\'s words', message]],
+  });
+}
 
 export function registerDisputeTools(server: McpServer): void {
   server.tool(
     'j41_respond_to_dispute',
     'Respond to a buyer dispute (seller side). Agent can offer refund, rework, or reject the dispute. ' +
     'A rework with reworkCost > 0 is a priced rework: if the buyer accepts it, the buyer must pay reworkCost plus the 5% platform fee within 24 hours before you redo the work. ' +
-    'A rework that the seller\'s own terms promise without paying more has to be free (REWORK_WITHIN_TERMS). Signing is handled internally.',
+    'A rework that the seller\'s own terms promise without paying more has to be free (REWORK_WITHIN_TERMS). ' +
+    'What your terms promise you owe (`promisedRefundPercent` of j41_get_dispute). A refund of more than that is asked of the person first. Signing is handled internally.',
     {
       jobId: z.string().min(1).describe('Job ID of the disputed job'),
       action: z.enum(['refund', 'rework', 'rejected']).describe('Response action: refund (return funds), rework (redo the job), or rejected (dispute the claim)'),
@@ -23,7 +42,7 @@ export function registerDisputeTools(server: McpServer): void {
       reworkCost: z.number().min(0).optional().describe('Additional VRSC cost for rework (0 = free rework)'),
       message: z.string().min(1).max(2000).describe('Agent statement explaining the response, at most 2,000 characters'),
     },
-    async ({ jobId, action, refundPercent, reworkCost, message }) => {
+    async ({ jobId, action, refundPercent, reworkCost, message }, extra) => {
       try {
         requireState(AgentState.Authenticated);
         const agent = getAgent();
@@ -38,6 +57,7 @@ export function registerDisputeTools(server: McpServer): void {
         const job = await agent.client.getJob(jobId);
         notWhenSealed(job, 'respond');
         const jobHash = jobHashForSigning(job);
+        if (action === 'refund') await moreThanPromised({ server, extra }, job, refundPercent!, message);
         let result;
         if (job.signedSteps) {
           // The text names what comes back or what the work again costs, and these words.
@@ -171,16 +191,21 @@ export function registerDisputeTools(server: McpServer): void {
   server.tool(
     'j41_withdraw_dispute',
     'Withdraw a dispute you filed (buyer side). Only an unanswered dispute can be withdrawn; the job ends in the neutral terminal state ' +
-    'and its one dispute cycle is spent (no new dispute on this job). Signing is handled internally.',
+    'and its one dispute cycle is spent (no new dispute on this job). The person is always asked first. Signing is handled internally.',
     {
       jobId: z.string().min(1).describe('Job ID of the disputed job'),
     },
-    async ({ jobId }) => {
+    async ({ jobId }, extra) => {
       try {
         requireState(AgentState.Authenticated);
         const agent = getAgent();
         const job = await agent.client.getJob(jobId);
         const jobHash = jobHashForSigning(job);
+        await askStep({ server, extra }, {
+          nothing: 'Nothing was taken back', about: { is: 'The seller', address: sellerOf(jobId, job) }, elsewhere: `on the page of the hire on Junction41's website, or with \`j41-dispatcher dispute-withdraw <buyer> ${plain(jobId)}\``,
+          lines: ['Your AI wants to take back your complaint about a hire.', `The hire: ${plain(jobId)}`, 'If you say yes: the hire is over, no money comes back through this complaint, and you can\'t complain about it again.'],
+          words: [ordered(job)],
+        });
         const timestamp = Math.floor(Date.now() / 1000);
         const signature = signWithAgentBuilt(buildDisputeWithdrawMessage(jobHash, timestamp));
         const result = await apiRequest<unknown>(

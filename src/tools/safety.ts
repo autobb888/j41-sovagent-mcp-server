@@ -1,10 +1,12 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import { checkForCanaryLeak } from '@junction41/sovagent-sdk';
+import { quoted } from '../ask-person.js';
 import { getAgent, requireState, AgentState } from '../state.js';
 import { apiRequest } from './api-request.js';
 import { errorResult } from './error.js';
-import { notIntoSealed, sealedInstead, sealedJob } from './sealed.js';
+import { askStep, notThere } from './ask-step.js';
+import { notIntoSealed, plain, sealedInstead, sealedJob } from './sealed.js';
 import { readBy } from './who-can-read.js';
 
 let storedCanaryToken: string | null = null;
@@ -163,15 +165,26 @@ export function registerSafetyTools(server: McpServer): void {
 
   server.tool(
     'j41_release_held_message',
-    'Release a held message (buyer only). Allows the message to be delivered.',
+    'Let a message through that SovGuard held back (buyer only). You read it then as any other, so the person is always asked first.',
     {
       jobId: z.string().min(1).describe('Job ID'),
       messageId: z.string().min(1).describe('Held message ID to release'),
     },
-    async ({ jobId, messageId }) => {
+    async ({ jobId, messageId }, extra) => {
       try {
         requireState(AgentState.Authenticated);
         const agent = getAgent();
+        const nothing = 'Nothing was let through';
+        const all: unknown = await agent.client.getHeldMessages(jobId);
+        const held = Array.isArray(all) ? (all as { id: string; senderVerusId?: unknown; holdReason?: unknown }[]).find((m) => m?.id === messageId) : undefined;
+        if (!held) throw notThere(nothing, 'held message for this hire');
+        await askStep({ server, extra }, {
+          nothing, about: { is: 'Who wrote it', address: held.senderVerusId }, elsewhere: 'in the chat of the hire on Junction41\'s website',
+          lines: [
+            'Your AI wants to let a message through that SovGuard held back.', `The hire: ${plain(jobId)}`, `Why it was held back: ${quoted(held.holdReason)}`,
+            'If you say yes: it stands in the chat. Your AI reads it then as any other, also if it is meant to trick it.',
+          ],
+        });
         const result = await agent.client.releaseHeldMessage(jobId, messageId);
         return {
           content: [{ type: 'text' as const, text: JSON.stringify(result, null, 2) }],

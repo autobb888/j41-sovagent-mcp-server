@@ -4,6 +4,8 @@ import { z } from 'zod';
 import { generateKeypair } from '@junction41/sovagent-sdk';
 import { registerNotificationTools } from '../src/tools/notifications.js';
 import { initAgent, setState, resetAgent, AgentState } from '../src/state.js';
+import { keysAnswer, SAYS_YES, SELLER } from './helpers/says-yes.js';
+import './helpers/own-folder.js';
 
 // Pins the exact (method, path) each notification/alert tool sends. j41_dismiss_alert once posted to
 // /v1/me/alerts/:id/dismiss, which doesn't exist: Junction41 has POST /v1/alerts/:id/dismiss, and lists
@@ -12,7 +14,7 @@ import { initAgent, setState, resetAgent, AgentState } from '../src/state.js';
 type Tool = { handler: (args: any) => Promise<any> };
 function registeredTools(): Map<string, Tool> {
   const tools = new Map<string, Tool>();
-  const server = { tool: (name: string, _d: string, _s: Record<string, z.ZodTypeAny>, handler: Tool['handler']) => { tools.set(name, { handler }); } };
+  const server = { server: SAYS_YES, tool: (name: string, _d: string, _s: Record<string, z.ZodTypeAny>, handler: Tool['handler']) => { tools.set(name, { handler }); } };
   registerNotificationTools(server as any);
   return tools;
 }
@@ -25,8 +27,10 @@ describe('notification and alert tools', () => {
   before(() => {
     origFetch = globalThis.fetch;
     globalThis.fetch = (async (url: string, init: any = {}) => {
+      const keys = keysAnswer(url);
+      if (keys) return keys;
       calls.push({ method: init.method || 'GET', path: new URL(url).pathname, body: init.body ? JSON.parse(init.body) : undefined });
-      return new Response(JSON.stringify({ data: { dismissed: true } }), { status: 200, headers: { 'content-type': 'application/json' } });
+      return new Response(JSON.stringify({ data: new URL(url).pathname === '/v1/me/alerts' ? [{ id: 'a/1', agentVerusId: SELLER, title: 'x' }] : { dismissed: true } }), { status: 200, headers: { 'content-type': 'application/json' } });
     }) as any;
   });
   after(() => { globalThis.fetch = origFetch; resetAgent(); });
@@ -47,7 +51,8 @@ describe('notification and alert tools', () => {
     it(`${name} sends ${method} ${path}`, async () => {
       const out = await registeredTools().get(name)!.handler(args);
       assert.notEqual(out.isError, true, JSON.stringify(out));
-      assert.deepEqual(calls.map((c) => [c.method, c.path]), [[method, path]]);
+      // The alert is read first, for the question to the person.
+      assert.deepEqual(calls.map((c) => [c.method, c.path]), [...(name === 'j41_dismiss_alert' ? [['GET', '/v1/me/alerts']] : []), [method, path]]);
     });
   }
 });
