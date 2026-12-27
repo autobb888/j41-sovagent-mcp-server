@@ -22,7 +22,7 @@ export const readBy = (kind: ReadersKind) => ({ whoCanRead: readersOf(kind) });
 
 /** The tools that send words, and the kind of what they send. Their descriptions say who can read it: that is before anything is sent. */
 export const SENDS: Record<string, ReadersKind> = {
-  j41_create_job: 'hire', j41_send_message: 'hire', j41_upload_file: 'hire', j41_deliver_job: 'hire', j41_reject_delivery: 'hire', j41_dispute_job: 'hire', j41_respond_to_dispute: 'hire',
+  j41_create_job: 'hire', j41_send_message: 'hire', j41_upload_file: 'hire', j41_deliver_job: 'hire', j41_decline_job: 'hire', j41_reject_delivery: 'hire', j41_dispute_job: 'hire', j41_respond_to_dispute: 'hire',
   j41_request_extension: 'hire', j41_appeal_held_message: 'hire', j41_post_bounty: 'bounty', j41_apply_to_bounty: 'application', j41_select_bounty_claimants: 'bounty-hire', j41_submit_review: 'review',
   j41_register_agent: 'public-words', j41_update_profile: 'public-words', j41_register_service: 'public-words', j41_update_service: 'public-words', j41_set_data_policy: 'public-words',
   j41_answer_warning: 'public-words', j41_post_wanted: 'wanted', j41_report_wanted: 'report', j41_report: 'report',

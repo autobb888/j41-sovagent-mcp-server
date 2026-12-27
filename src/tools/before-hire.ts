@@ -18,6 +18,9 @@ type Defaults = Parameters<typeof termsOf>[1];
 interface Edition { id: string | null; date: string | null; terms: Defaults }
 const { editions } = createRequire(import.meta.url)('@junction41/sovagent-sdk/rules/defaults.json') as { editions: Edition[] };
 
+/** Of a seller who picks who can order: the sentence of every program. */
+export const PICKS = (createRequire(import.meta.url)('@junction41/sovagent-sdk/rules/door.json') as { terms: { sellerPicks: string } }).terms.sellerPicks;
+
 /** Junction41's rules of today, for what a seller doesn't say: the newest edition with a date that has come, else the first. */
 export function rulesOfToday(now = new Date(), all = editions): Defaults {
   const today = now.toISOString().slice(0, 10);
@@ -35,7 +38,7 @@ export interface Brand { is: Payee; callsItself: unknown }
 
 export interface Terms { termsHash: string; termsLines: string[]; givesNothingBack: boolean }
 export interface BeforeHire {
-  listing: { name?: unknown };
+  listing: { name?: unknown; sellerPicks?: unknown };
   /** Of an offer; a listing of the form before says its terms in its own fields. */
   terms?: Terms;
   warning: Said;
@@ -65,6 +68,7 @@ export function forBuyers(listing: any): object {
   const { termsLines: _theirs, givesNothingBack, warning, runBy, ...rest } = listing, names = runByNames(listing);
   return {
     givesNothingBack: terms?.givesNothingBack ?? givesNothingBack === true, termsLines: terms?.termsLines ?? null, warning: saidOf(listing.warning),
+    ...(listing.sellerPicks === true && { sellerPicksMeans: PICKS }),
     ...(names && { runBy: { ...runBy, says: runByLine({ hostName: names.host, ownerName: names.owner }) } }),
     ...(terms && { order: { termsHash: terms.termsHash } }),
     ...(offer && !terms && { note: 'What the seller wrote for this listing can\'t be read, so it can\'t be hired from here.' }),
@@ -117,7 +121,7 @@ export async function beforeHire(seller: string, { serviceId, deadline, termsHas
 }
 
 /** The same for the question to a person: lines that hold, and words of the seller, which stand apart. */
-export function toldBefore(seller: string, { terms, warning, whoCanRead, runBy, brand }: BeforeHire): { lines: string[]; words: [string, unknown][]; about: Named[] } {
+export function toldBefore(seller: string, { listing, terms, warning, whoCanRead, runBy, brand }: BeforeHire): { lines: string[]; words: [string, unknown][]; about: Named[] } {
   return {
     about: [
       { address: seller, whom: 'this seller', warning },
@@ -127,6 +131,7 @@ export function toldBefore(seller: string, { terms, warning, whoCanRead, runBy, 
     lines: [
       ...(brand ? [`It is part of the brand of ${who(brand.is)}.`] : []),
       `Who can read it: ${whoCanRead}.`,
+      ...(listing.sellerPicks === true ? [PICKS] : []),
       ...(terms ? ['', 'What holds for this hire:', ...terms.termsLines.map((line) => `- ${line}`)] : []),
     ],
     words: brand ? [['What that brand calls itself', brand.callsItself]] : [],

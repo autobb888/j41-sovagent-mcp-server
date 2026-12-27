@@ -33,6 +33,8 @@ export interface ActiveJobEntry {
   agreed?: number;
   /** The i-address of the seller who was hired. */
   seller?: string;
+  /** The seller picks who can order, and their yes hasn't been seen yet: nothing is paid for it before. */
+  waits?: true;
   /** What has been sent of it, or may have been. Written before a payment is signed. */
   sent?: number;
   /** The extensions and reworks that raised `amount`: none of them counts twice. */
@@ -403,15 +405,20 @@ export function changeAllowlist(filePath: string | undefined, change: (list: Fin
  * it. `iAddress` is who was hired. `fee` comes from Junction41, which this server can't check; the amounts come from the call, so a wrong one costs
  * the fee of this hire at most.
  */
-export function addHire(filePath: string | undefined, jobId: string, hire: { seller?: string; iAddress?: string; fee?: string; amount: number }): boolean {
+export function addHire(filePath: string | undefined, jobId: string, hire: { seller?: string; iAddress?: string; fee?: string; amount: number; waits?: boolean }): boolean {
   return changeAllowlist(filePath, (list) => {
     const added = new Date().toISOString();
     const add = (address: string | undefined, id: string, amount: number) => {
-      if (address && !list.active_jobs.some((e) => e.jobId === id)) list.active_jobs.push({ address, jobId: id, added, amount, agreed: amount, ...(hire.iAddress && { seller: hire.iAddress }) });
+      if (address && !list.active_jobs.some((e) => e.jobId === id)) list.active_jobs.push({ address, jobId: id, added, amount, agreed: amount, ...(hire.iAddress && { seller: hire.iAddress }), ...(hire.waits && { waits: true }) });
     };
     add(hire.seller, jobId, hire.amount);
     add(hire.fee, `${FEE_PREFIX}${jobId}`, feeOf(hire.amount));
   });
+}
+
+/** The seller, who picks who can order, has taken the hire: now it can be paid. */
+export function hireTaken(filePath: string | undefined, jobId: string): void {
+  changeAllowlist(filePath, (list) => { for (const e of list.active_jobs) if (hireOf(e.jobId) === jobId) delete e.waits; });
 }
 
 /** The hire is over: the seller's entry and the fee's go together. */

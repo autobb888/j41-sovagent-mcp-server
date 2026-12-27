@@ -61,6 +61,7 @@ export const sealedInstead = (job: Thing) => ({
 const STEPS = {
   accept: ['Nothing was signed. The seller\'s dispatcher opens a sealed order, checks it and takes it by itself', readIt],
   deliver: ['Nothing was signed or sent. The seller\'s dispatcher delivers a sealed hire by itself', readIt],
+  decline: ['Nothing was declined, because Junction41 could read the note. Leave `note` out: the reason alone goes, from here or with this command', (id) => `j41-dispatcher decline <sovagent> ${id} --reason <reason>`],
   message: ['Nothing was sent, because Junction41 could read it. The buyer writes with this command, and the seller\'s dispatcher answers by itself', (id) => `j41-dispatcher job-chat <buyer> ${id} --message-file <file>`],
   file: ['Nothing was sent, because Junction41 could read it. The buyer sends files with this command, and the seller\'s dispatcher sends its own by itself', (id) => `j41-dispatcher job-chat <buyer> ${id} --file <file>`],
   download: ['The files of a sealed hire open only with its keys. This command saves them', (id) => `j41-dispatcher sealed show ${id} --files <folder>`],

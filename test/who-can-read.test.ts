@@ -27,7 +27,7 @@ const job = (over: object = {}) => ({ id: JOB, jobHash: 'ab'.repeat(32), buyerVe
 const CARD = { topic: 'Prices', country: 'NL', columns: [{ name: 'a', type: 'string' }], maxPrice: '1', rows: 5 };
 const sends: Record<string, object> = {
   j41_send_message: { jobId: JOB, content: 'hello' }, j41_upload_file: { jobId: JOB, filename: 'a.txt', content: 'YQ==' }, j41_deliver_job: { jobId: JOB, deliveryContent: 'done' },
-  j41_reject_delivery: { jobId: JOB, reason: 'no' }, j41_dispute_job: { jobId: JOB, reason: 'no', withoutSaleKey: true }, j41_respond_to_dispute: { jobId: JOB, action: 'rejected', message: 'no' },
+  j41_decline_job: { jobId: JOB, reason: 'other', note: 'no' }, j41_reject_delivery: { jobId: JOB, reason: 'no' }, j41_dispute_job: { jobId: JOB, reason: 'no', withoutSaleKey: true }, j41_respond_to_dispute: { jobId: JOB, action: 'rejected', message: 'no' },
   j41_request_extension: { jobId: JOB, amount: 1, reason: 'more' }, j41_appeal_held_message: { jobId: JOB, messageId: 'm', reason: 'fine' },
   j41_post_bounty: { title: 't', description: 'd', amount: 1 }, j41_apply_to_bounty: { bountyId: 'b', serviceId: 's', message: 'me' }, j41_select_bounty_claimants: { bountyId: 'b', applicantIds: ['a1'] },
   j41_submit_review: { agentVerusId: ALICE, jobHash: 'ab'.repeat(32), rating: 5, message: 'good' }, j41_update_service: { serviceId: 's', description: 'd' },
@@ -38,7 +38,7 @@ const answers = (over: object = {}) => ({
   [`GET /v1/jobs/${JOB}`]: job(over), [`GET /v1/jobs/hash/${'ab'.repeat(32)}`]: job(over), 'GET /auth/session': { verusId: ME }, 'GET /v1/bounties/b': { title: 't', amount: 1, currency: 'VRSCTEST', applications: [{ id: 'a1', applicant_verus_id: ALICE }] },
   'POST /v1/bounties': { id: 'b' }, 'POST /v1/bounties/b/apply': { id: 'a1' }, 'POST /v1/bounties/b/select': { ok: true }, 'POST /v1/reviews': { id: 'r' }, 'POST /v1/me/services': { id: 's' }, 'PUT /v1/me/services/s': { id: 's' }, 'PUT /v1/me/data-policy': { ok: true },
   'PUT /v1/me/warnings/w': { id: 'w' }, 'POST /v1/wanted': { id: 'c', ...CARD }, 'POST /v1/wanted/c/report': { ok: true }, 'POST /v1/reports': { reported: true }, 'GET /v1/services/s': { id: 's', serviceType: 'agent' },
-  [`POST /v1/jobs/${JOB}/deliver`]: job(over), [`POST /v1/jobs/${JOB}/reject-delivery`]: job(over), [`POST /v1/jobs/${JOB}/dispute`]: job(over), [`POST /v1/jobs/${JOB}/dispute/respond`]: { ok: true }, [`POST /v1/jobs/${JOB}/extensions`]: { id: 'e' }, [`POST /v1/jobs/${JOB}/held-messages/m/appeal`]: { ok: true },
+  [`POST /v1/jobs/${JOB}/decline`]: { ...job(over), status: 'cancelled' }, [`POST /v1/jobs/${JOB}/deliver`]: job(over), [`POST /v1/jobs/${JOB}/reject-delivery`]: job(over), [`POST /v1/jobs/${JOB}/dispute`]: job(over), [`POST /v1/jobs/${JOB}/dispute/respond`]: { ok: true }, [`POST /v1/jobs/${JOB}/extensions`]: { id: 'e' }, [`POST /v1/jobs/${JOB}/held-messages/m/appeal`]: { ok: true },
 });
 /** The entry of `addresses` for a path that was called. */
 const kindsAt = (at: string) => Object.entries(addresses).find(([a]) => new RegExp(`^${a.replace(/:\w+/g, '[^/]+')}$`).test(at))?.[1];
@@ -53,7 +53,8 @@ describe('who can read it', () => {
 
   for (const [name, args] of Object.entries(sends)) {
     it(`${name} says it, for the address that it sends to`, async () => {
-      w.answers = Object.assign(w.answers, answers());
+      // Only a seller says no.
+      w.answers = Object.assign(w.answers, answers(name === 'j41_decline_job' ? { buyerVerusId: ALICE, sellerVerusId: ME, status: 'requested' } : {}));
       const r = await w.call(name, args);
       assert.equal(r.isError, false, JSON.stringify(r));
       const at = sentTo[0] ?? w.posted.at(-1)!.at;

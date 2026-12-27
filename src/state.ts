@@ -39,7 +39,7 @@ const rateLimiter = new RateLimiter({}, sendsPath);
 
 // ── Active job context ──
 // Set when this agent accepts a job (as seller); cleared on
-// complete/cancel/dispute/end_session. Payment tools fall back to this
+// complete/cancel/decline/dispute/end_session. Payment tools fall back to this
 // when the caller doesn't pass an explicit jobId — useful for multi-step
 // LLM tool use where the model already accepted a job and now wants to
 // record/send/refund without re-stating the jobId.

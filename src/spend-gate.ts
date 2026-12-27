@@ -4,13 +4,14 @@
 // asked, and then all limits are looked at once more.
 import path from 'node:path';
 import {
-  addressMatches, changeAllowlist, getAllowlistPath, hireOf, isAddressAllowed, loadAllowlist, toSats, STANDALONE,
+  addressMatches, changeAllowlist, getAllowlistPath, hireOf, hireTaken, isAddressAllowed, loadAllowlist, toSats, STANDALONE,
   type ActiveJobEntry, type FinancialAllowlist, type RateLimiter,
 } from './allowlist.js';
 import { askPerson, canAsk, cantAsk, coin, inFull, plainOr, readableAmount, who, type Asker, type Named } from './ask-person.js';
 import { payeeOf, type Payee } from './payee.js';
 import { locked } from './payment-lock.js';
 import { getNetwork } from './state.js';
+import { apiRequest } from './tools/api-request.js';
 
 export interface PaymentOutput {
   /** Where the money goes. */
@@ -34,6 +35,17 @@ interface Seen { output: PaymentOutput; own?: true; hire?: string; needsYes: boo
 const left = (e: ActiveJobEntry): number => toSats(e.amount ?? 0) - toSats(e.sent ?? 0);
 const sameEntry = (a: ActiveJobEntry, b: ActiveJobEntry): boolean => a.jobId === b.jobId && a.address === b.address;
 
+const notTaken = (e: ActiveJobEntry): string => `BLOCKED: the seller of the hire ${hireOf(e.jobId)} picks who can order, and Junction41 doesn't show that they have taken it. Nothing is paid before that. Look at it with j41_get_job, and pay once it is accepted.`;
+
+/** Asks Junction41 about each hire that this payment could be for and that still waits for its seller's yes. No answer is no yes. */
+async function lookForTheYes(outputs: PaymentOutput[]): Promise<void> {
+  const network = getNetwork(), waiting = loadAllowlist().active_jobs.filter((e) => e.waits && outputs.some((o) => addressMatches(e.address, o.address, network)));
+  for (const jobId of new Set(waiting.map((e) => hireOf(e.jobId)))) {
+    const status = await apiRequest<{ data?: { status?: unknown } }>('GET', `/v1/jobs/${encodeURIComponent(jobId)}`).then(({ data }) => data?.status, () => undefined);
+    if (typeof status === 'string' && !['requested', 'cancelled'].includes(status)) hireTaken(undefined, jobId);
+  }
+}
+
 /**
  * What each output is held against. Your own entries (`permanent`, `operator`) have no amount. An entry of a hire has one:
  * the output counts on the hire of which exactly that much is left, else on the oldest with enough left, and first on one that
@@ -46,8 +58,9 @@ function charge(list: FinancialAllowlist, outputs: PaymentOutput[]): { charges: 
   const seen: Seen[] = [];
   let hiresOnly = true;
   for (const o of outputs) {
+    const all = list.active_jobs.filter((e) => addressMatches(e.address, o.address, network)), entries = all.filter((e) => !e.waits);
+    if (all.length > 0 && entries.length === 0) return { reason: notTaken(all[0]) };
     if (isAddressAllowed(own, o.address, network)) { hiresOnly = false; seen.push({ output: o, own: true, needsYes: false }); continue; }
-    const entries = list.active_jobs.filter((e) => addressMatches(e.address, o.address, network));
     if (entries.length === 0) {
       const theirs = list.active_jobs.find((e) => e.seller === o.address && e.jobId === hireOf(e.jobId));
       if (theirs) {
@@ -70,6 +83,8 @@ function charge(list: FinancialAllowlist, outputs: PaymentOutput[]): { charges: 
       hiresOnly = false;
       seen.push({ output: o, hire: hireOf(entries.find((e) => e.amount === undefined)!.jobId), needsYes: true });
     } else {
+      const waiting = all.find((e) => e.waits);
+      if (waiting) return { reason: notTaken(waiting) };
       const agreed = limited.map((e) => `${hireOf(e.jobId)}: agreed ${e.amount}, sent ${e.sent ?? 0}`).join('; ');
       return {
         reason: `BLOCKED: ${o.amount} to ${o.address} is more than what is left of what was agreed for the hire (${agreed}). ` +
@@ -146,6 +161,7 @@ function reserve(outputs: PaymentOutput[], total: number, job: { jobId: string; 
  * everything is looked at again: a limit that was reached while the question was open holds.
  */
 export async function passPayment(asker: Asker, outputs: PaymentOutput[], job: { jobId: string; amount: number } | null, limiter: RateLimiter): Promise<Reservation> {
+  await lookForTheYes(outputs);
   const held = reservePayment(outputs, job, limiter);
   if (held.allowed || !held.unasked) return held;
 

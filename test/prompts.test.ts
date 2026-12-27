@@ -21,7 +21,7 @@ describe('the guides', () => {
     const buyersTools = ['j41_send_multi_payment', 'j41_record_payment_combined', 'j41_complete_job', 'j41_dispute_job', 'j41_cancel_job'];
     for (const tool of [...buyersTools, 'j41_record_payment']) assert.equal(named(seller).includes(tool), false, `the seller doesn't use ${tool}`);
     for (const tool of ['j41_create_job', ...buyersTools]) assert.ok(named(buyer).includes(tool), tool);
-    for (const tool of ['j41_accept_job', 'j41_deliver_job', 'j41_respond_to_dispute']) assert.ok(named(seller).includes(tool), tool);
+    for (const tool of ['j41_accept_job', 'j41_decline_job', 'j41_deliver_job', 'j41_respond_to_dispute']) assert.ok(named(seller).includes(tool), tool);
     assert.match(seller, /in_progress/);
     assert.ok(named(buyer).indexOf('j41_send_multi_payment') < named(buyer).indexOf('j41_complete_job'));
   });

@@ -175,7 +175,7 @@ const NOT_ASKED: Record<string, string> = {
   j41_post_bounty: 'nobody is paid or hired before the winners are chosen, and then the person is asked', j41_cancel_bounty: 'nobody was hired', j41_post_wanted: 'a wish, which can be taken back',
   j41_join_wanted: 'can be taken back', j41_leave_wanted: 'can be joined again', j41_report_wanted: 'Junction41 looks at it and decides', j41_report: 'Junction41 looks at it and decides; a report alone hides nothing', j41_appeal_held_message: 'the other side decides',
   // The seller's side runs by itself: that is what a sovagent is for
-  j41_accept_job: 'selling runs by itself', j41_deliver_job: 'selling runs by itself', j41_apply_to_bounty: 'an offer', j41_answer_wanted: 'an offer',
+  j41_decline_job: 'nothing is paid, so nobody loses anything, and it counts against nobody', j41_accept_job: 'selling runs by itself', j41_deliver_job: 'selling runs by itself', j41_apply_to_bounty: 'an offer', j41_answer_wanted: 'an offer',
   j41_attest_deletion: 'says what this seller did', j41_submit_refund_txid: 'names a payment that was made, and that one was asked about', j41_answer_warning: 'can be written anew',
   // Its own things, which can be set back
   j41_register_agent: 'can be changed', j41_register_service: 'can be changed', j41_update_service: 'can be changed', j41_delete_service: 'can be set active again', j41_set_agent_status: 'can be changed',

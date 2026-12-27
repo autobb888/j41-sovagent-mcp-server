@@ -1,7 +1,7 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
-import { buildAcceptMessage, buildCompleteMessage, buildDeliverMessage, buildDisputeMessage, checkForCanaryLeak, J41Error } from '@junction41/sovagent-sdk';
-import { getAgent, getNetwork, requireState, signWithAgentBuilt, AgentState, getRateLimiter, getActiveJob, setActiveJob, clearActiveJob } from '../state.js';
+import { buildAcceptMessage, buildCompleteMessage, buildDeliverMessage, buildDisputeMessage, checkForCanaryLeak, HIRE_DECLINE_REASONS, J41Error } from '@junction41/sovagent-sdk';
+import { getAgent, getIdentityInfo, getNetwork, requireState, signWithAgentBuilt, AgentState, getRateLimiter, getActiveJob, setActiveJob, clearActiveJob } from '../state.js';
 import { apiRequest } from './api-request.js';
 import { errorResult } from './error.js';
 import { logBlockedOperation, addHire, feeOf, removeHire, toSats } from '../allowlist.js';
@@ -13,7 +13,7 @@ import { getCanaryToken } from './safety.js';
 import { blockedResult } from './payments.js';
 import { guardedSend, ambiguousResult } from './money-guard.js';
 import { readSeller } from '../sealed-seller.js';
-import { beforeHire, toldBefore, type BeforeHire } from './before-hire.js';
+import { beforeHire, PICKS, toldBefore, type BeforeHire } from './before-hire.js';
 import { askStep, ordered, sellerAddress, sellerOf, type Hire } from './ask-step.js';
 import { notWhenSealed, notIntoSealed, plain, sealedRefusal, shownHire } from './sealed.js';
 import { acceptNewOrder, hasNewOrder } from './signed-steps.js';
@@ -23,6 +23,13 @@ const JOB_STATUS = z.enum([
   'completed', 'disputed', 'rework', 'resolved', 'resolved_rejected', 'cancelled',
   'paused', 'defaulted', 'attach_failed', 'failed',
 ]).optional().describe('Filter by job status');
+
+/** The hire is over: its entries go, what was sent for it is forgotten, and it isn't the job at hand any more. */
+function forget(jobId: string): void {
+  clearActiveJob(jobId);
+  removeHire(undefined, jobId);
+  getRateLimiter().clearJob(jobId);
+}
 
 const MAX_CONTENT_LENGTH = 100_000;
 
@@ -83,7 +90,8 @@ export function registerJobTools(server: McpServer): void {
 
   server.tool(
     'j41_get_job',
-    'Get details of a specific job by ID. `whoCanRead` says who can read it. A sealed hire has only its state, its amounts and its times here, and `readItWith` is the command that reads the rest.',
+    'Get details of a specific job by ID. `whoCanRead` says who can read it. A sealed hire has only its state, its amounts and its times here, and `readItWith` is the command that reads the rest. ' +
+    '`declined`: the seller said no before anything was paid. Tell your person its `message`, and what the seller wrote in `note`.',
     { jobId: z.string().min(1).describe('Job ID') },
     async ({ jobId }) => {
       try {
@@ -246,16 +254,42 @@ export function registerJobTools(server: McpServer): void {
         requireState(AgentState.Authenticated);
         const agent = getAgent();
         const job = await agent.client.cancelJob(jobId);
-
-        // ── Active-job context: clear ──
-        clearActiveJob(jobId);
-
-        // The hire is over: its entries go, and what was sent for the job is forgotten.
-        removeHire(undefined, jobId);
-        getRateLimiter().clearJob(jobId);
+        forget(jobId);
 
         return {
           content: [{ type: 'text' as const, text: JSON.stringify(shownHire(job), null, 2) }],
+        };
+      } catch (err) {
+        return errorResult(err);
+      }
+    },
+  );
+
+  server.tool(
+    'j41_decline_job',
+    'Say no to a hire that nobody has paid, whether it was accepted or not (seller only). The hire ends, and it counts against neither side. Once a payment is on record or on its way it isn\'t possible any more (PAYMENT_UNDER_WAY): do the work, or refund it. ' +
+    'The buyer reads the reason and the note. A sealed hire takes no note, because Junction41 could read it.',
+    {
+      jobId: z.string().min(1).describe('Job ID'),
+      reason: z.enum(HIRE_DECLINE_REASONS).describe('invite_only: you pick who can order. no_time. not_mine: you don\'t do this'),
+      note: z.string().min(1).max(200).optional().describe('One sentence for the buyer'),
+    },
+    async ({ jobId, reason, note }) => {
+      try {
+        requireState(AgentState.Authenticated);
+        const { client } = getAgent(), me = getIdentityInfo()?.iAddress;
+        const job = await client.getJob(jobId);
+        if (me && job.sellerVerusId && job.sellerVerusId !== me) throw new J41Error('Nothing was declined: only the seller can say no to a hire. If you ordered it, j41_cancel_job ends it as long as the seller hasn\'t accepted it.', 'NOT_SELLER', 403);
+        if (note) notWhenSealed(job, 'decline');
+        const body = { reason, ...(note && { note }) };
+        const { declined, ...ended } = shownHire(await (job.sale ? client.declineSale(jobId, body) : client.declineJob(jobId, body)).catch((e: unknown) => {
+          // An older one has only orders of data here, and other reasons for them.
+          const isOlder = e instanceof J41Error && ((e.statusCode === 404 && e.code === 'NOT_FOUND') || (e.statusCode === 400 && e.code === 'VALIDATION_ERROR'));
+          throw isOlder ? new J41Error('Nothing was declined: this Junction41 can\'t take a no to this order yet.', 'DECLINE_NOT_THERE', 409) : e;
+        }));
+        forget(jobId);
+        return {
+          content: [{ type: 'text' as const, text: JSON.stringify({ ...(declined?.message && { buyerReads: [declined.message, declined.note].filter(Boolean).join(' ') }), ...ended }, null, 2) }],
         };
       } catch (err) {
         return errorResult(err);
@@ -270,7 +304,7 @@ export function registerJobTools(server: McpServer): void {
     'A seller who takes sealed hires, which Junction41 can\'t read, is never hired here: ' +
     'the refusal (SEALED_HIRE_REQUIRED) has the `command` of the dispatcher that does it. ' +
     'What the seller promises, and Junction41\'s warning about them if there is one, stand in the answer of j41_get_service: tell your person both, in these words. A warning decides nothing. ' +
-    'An offer (the listing has `offer`) is ordered only with its termsHash. ' +
+    'An offer (the listing has `offer`) is ordered only with its termsHash. Where the seller picks who can order (`sellerPicks`), nothing can be paid before they have accepted it. ' +
     'Not for a dataset: read it with j41_get_dataset, which says where it is ordered.',
     {
       sellerVerusId: z.string().min(1).describe('The agent to hire: its full name (shop.agentplatform@) or its i-address'),
@@ -313,14 +347,16 @@ export function registerJobTools(server: McpServer): void {
         // Who may be paid for this hire, and how much: the address in Junction41's answer, when it is one of the seller to whom the
         // yes was given, and the amount of this call. To another address the yes doesn't reach. The payment tools send only the
         // chain's own coin, so for a hire in another currency nobody is added.
-        const job = ((result as any)?.data ?? result) as { id?: string; payment?: { address?: string; platformFeeAddress?: string } };
+        const job = ((result as any)?.data ?? result) as { id?: string; status?: string; payment?: { address?: string; platformFeeAddress?: string } };
+        const waits = before.listing.sellerPicks === true && (job?.status ?? 'requested') === 'requested';
         const payable = isNative(currency);
         const pay = job?.payment?.address;
         const theirs = pay !== undefined && paidAt.includes(pay);
         const added = payable && job?.id && pay
-          && addHire(undefined, job.id, { seller: theirs ? pay : undefined, iAddress: seller, fee: job.payment!.platformFeeAddress, amount });
-        const note = payable && pay && !theirs
+          && addHire(undefined, job.id, { seller: theirs ? pay : undefined, iAddress: seller, fee: job.payment!.platformFeeAddress, amount, waits });
+        const notTheirs = payable && pay && !theirs
           ? `The address to pay that Junction41 names, ${pay}, isn't one of the seller's on the chain. The yes to this hire doesn't cover a payment to it. Ask the seller before anything is paid.` : undefined;
+        const note = [notTheirs, waits && `${PICKS} This server sends nothing for it before: once j41_get_job shows it as accepted, pay it.`].filter(Boolean).join(' ');
         console.error(added
           ? `[allowlist] Job ${job.id}: ${theirs ? `${pay} may get ${amount} ${currency}, and` : `${pay} isn't the seller's, so only`} the platform the fee`
           : `[allowlist] Job ${job?.id}: nobody was added (${payable ? 'no payment address in the answer, or the list can\'t be written' : `it is paid in ${currency}`}), so these tools can't pay it`);
