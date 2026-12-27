@@ -2,7 +2,7 @@
 import { describe, it, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { rulesOfToday } from '../src/tools/before-hire.js';
-import { ALICE, JOB, offered, program, type World } from './helpers/program.js';
+import { ALICE, JOB, ME, offered, program, type World } from './helpers/program.js';
 
 let w: World;
 beforeEach(async () => { w = await program(); });
@@ -51,14 +51,14 @@ it('Junction41\'s rules of today: the newest edition whose day has come', () => 
 
 describe('about a warning', () => {
   it('the buyer says that a hire is settled', async () => {
-    w.answers[`GET /v1/jobs/${JOB}`] = { id: JOB, sellerVerusId: ALICE };
+    w.answers[`GET /v1/jobs/${JOB}`] = { id: JOB, buyerVerusId: ME, sellerVerusId: ALICE };
     w.answers[`POST /v1/jobs/${JOB}/settled`] = { jobId: JOB, settledAt: '2026-12-26T10:00:00.000Z' };
     const r = await w.call('j41_settle_job', { jobId: JOB });
     assert.deepEqual([r.isError, r.settledAt], [false, '2026-12-26T10:00:00.000Z']);
   });
 
   it('too early: Junction41\'s refusal, and in one plain sentence what to do', async () => {
-    w.answers[`GET /v1/jobs/${JOB}`] = { id: JOB, sellerVerusId: ALICE };
+    w.answers[`GET /v1/jobs/${JOB}`] = { id: JOB, buyerVerusId: ME, sellerVerusId: ALICE };
     w.answers[`POST /v1/jobs/${JOB}/settled`] = () => ({ status: 409, body: { error: { code: 'HIRE_NOT_OVER', message: 'This hire is still running.' } } });
     const r = await w.call('j41_settle_job', { jobId: JOB });
     assert.deepEqual([r.isError, r.code, r.whatToDo], [true, 'HIRE_NOT_OVER', 'This hire is still running. You can say that it is settled when it is over or in dispute.']);

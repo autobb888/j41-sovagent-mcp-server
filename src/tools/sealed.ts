@@ -6,9 +6,8 @@
  * read it, and no tool sends words or files into a sealed one, or agrees to something in it that only its keys show.
  */
 import { J41Error } from '@junction41/sovagent-sdk';
-import type { ReadersKind } from '@junction41/sovagent-sdk';
 import { endAsked, getAgent } from '../state.js';
-import { kindOfHire, readersOf } from './who-can-read.js';
+import { kindOfHire, readersOf, runByNames } from './who-can-read.js';
 
 const CANT_SAY = 'This server can\'t say who can read this hire';
 
@@ -23,10 +22,10 @@ const isReadable = (job: unknown): job is Thing => isThing(job) && !isSealed(job
 
 /** Which line of rules/readers.json holds. Without the data for it, it says that, and never guesses. */
 export function whoCanRead(job: unknown): string {
-  if (!isSealed(job)) return isReadable(job) ? readersOf(kindOfHire(job)) : CANT_SAY;
+  if (!isSealed(job)) return isReadable(job) ? readersOf(kindOfHire(job), { runBy: runByNames(job) }) : CANT_SAY;
   const { toBuyer, toSeller } = (job.sealed?.v === 2 && job.sealed.sovguard) || {};
   if (![toBuyer, toSeller].every((side) => side === null || side === 'j41')) return CANT_SAY;
-  return readersOf('sealed-hire', toBuyer && toSeller ? 'both' : toBuyer ? 'buyer' : toSeller ? 'seller' : 'none');
+  return readersOf('sealed-hire', { sovguard: toBuyer && toSeller ? 'both' : toBuyer ? 'buyer' : toSeller ? 'seller' : 'none', runBy: runByNames(job) });
 }
 
 /** An id as it may stand in a command that somebody copies into a terminal. */
@@ -97,14 +96,14 @@ export function notWhenSealed(job: unknown, step: keyof typeof STEPS): void {
   }
 }
 
-/** Jobs that aren't sealed. No job ever becomes a sealed one later, so each is asked about once. */
-const readable = new Map<string, ReadersKind>();
+/** Jobs that aren't sealed, with the line about who can read them. No job ever becomes a sealed one later, so each is asked about once. */
+const readable = new Map<string, string>();
 const MOST = 10_000;
 async function ask(jobId: string): Promise<unknown> {
   const job = await getAgent().client.getJob(jobId) as unknown;
   if (isReadable(job)) {
     if (readable.size >= MOST) readable.clear();
-    readable.set(jobId, kindOfHire(job));
+    readable.set(jobId, whoCanRead(job));
   }
   return job;
 }
@@ -116,10 +115,10 @@ export async function sealedJob(jobId: string): Promise<Thing | null> {
   return isSealed(job) ? job : null;
 }
 
-/** Before something readable is sent into a hire. Gives what the hire is, for the line about who can read it. */
-export async function notIntoSealed(jobId: string, step: keyof typeof STEPS): Promise<ReadersKind> {
+/** Before something readable is sent into a hire. Gives the line about who can read it, for the answer. */
+export async function notIntoSealed(jobId: string, step: keyof typeof STEPS): Promise<{ whoCanRead: string }> {
   if (!readable.has(jobId)) notWhenSealed(await ask(jobId), step);
-  return readable.get(jobId)!;
+  return { whoCanRead: readable.get(jobId)! };
 }
 
 const I_ADDRESS = /^i[1-9A-HJ-NP-Za-km-z]{20,60}$/;

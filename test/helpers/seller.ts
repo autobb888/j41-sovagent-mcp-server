@@ -13,7 +13,7 @@ export interface SellerSays {
   /** Whom the text of the binding names; the seller's own signature is right for it. */
   bindingOf?: string;
   /** Other fields of the identity, as each of the two shows them. */
-  node?: object; j41?: object;
+  node?: object | ((iAddress: string) => object); j41?: object;
   /** Who doesn't answer. */
   down?: ('node' | 'history' | 'binding')[];
   info?: object;
@@ -33,7 +33,7 @@ export function sellerAnswer(url: string, init: any, says: SellerSays = {}): Res
     const { method, params } = JSON.parse(init.body);
     if (down('node')) return json({ error: { code: -1 } }, 500);
     if (method === 'getinfo') return json({ result: { name: 'VRSCTEST', testnet: true, chainid: 'iJhCezBExJHvtyH3fGhNnt2NhU4Ztkf2yq', ...says.info } });
-    return json({ result: { identity: identity(params[0], says.nodeMark, says.node), status: says.status ?? 'active' } });
+    return json({ result: { identity: identity(params[0], says.nodeMark, typeof says.node === 'function' ? says.node(params[0]) : says.node), status: says.status ?? 'active' } });
   }
   const history = /^\/v1\/identity\/([^/]+)\/history$/.exec(pathname);
   if (history) return down('history') || json({ data: { history: [{ height: 5, identity: identity(history[1], says.j41Mark, says.j41) }, { height: 4, identity: identity(history[1], false) }] } });

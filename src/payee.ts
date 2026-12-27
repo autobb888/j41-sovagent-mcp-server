@@ -39,6 +39,11 @@ async function registered(idOrName: string, address: string, nothing: string): P
   return there;
 }
 
+/** Whom an address belongs to, with the name that somebody gives for it: that one counts only when it leads there. */
+export function payeeNamed(address: string, name: unknown): Payee {
+  return typeof name === 'string' && isName(name) && iAddressOf(name, getNetwork()) === address ? { address, name: fullName(name)! } : { address };
+}
+
 /** Where the money of a payment goes. An address that is written out: there. A name: to its i-address. */
 export async function resolveDestination(to: string): Promise<Payee> {
   if (!isName(to)) return { address: to };

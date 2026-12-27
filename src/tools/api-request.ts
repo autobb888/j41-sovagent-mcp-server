@@ -128,3 +128,10 @@ export async function apiRequest<T>(
 
   return data as T;
 }
+
+/** The answer, or in plain words that this Junction41 is older than what was asked: a 404 that isn't one of `known`. */
+export async function orOlder<T>(answer: Promise<T>, known: string[], code: string, says: string): Promise<T> {
+  return answer.catch((e: unknown) => {
+    throw e instanceof J41Error && e.statusCode === 404 && !known.includes(e.code) ? new J41Error(says, code, 404) : e;
+  });
+}

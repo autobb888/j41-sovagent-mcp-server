@@ -4,10 +4,14 @@
  * about them beside that isn't used.
  */
 import { createRequire } from 'node:module';
-import { checkedOrderFacts, J41Error, offerHash, readOffer, READS_HIRE, termsLines, termsOf } from '@junction41/sovagent-sdk';
+import { checkedOrderFacts, J41Error, offerHash, readOffer, READS_HIRE, runByLine, termsLines, termsOf } from '@junction41/sovagent-sdk';
+import { who } from '../ask-person.js';
+import { isAddress } from '../names.js';
+import { payeeNamed, type Payee } from '../payee.js';
+import type { Seller } from '../sealed-seller.js';
 import { getAgent } from '../state.js';
 import { warningsIn } from './ask-step.js';
-import { kindOfHire, readersOf } from './who-can-read.js';
+import { kindOfHire, readersOf, runByNames } from './who-can-read.js';
 
 const NOTHING = 'Nothing was signed or ordered';
 type Defaults = Parameters<typeof termsOf>[1];
@@ -24,6 +28,12 @@ export function rulesOfToday(now = new Date(), all = editions): Defaults {
 /** A warning about a seller, as Junction41 words it. It decides nothing. `sellerSays`: the seller's own words to it. */
 export interface Warning { kind: string; times: number; last: string; text: string; sellerSays?: string }
 
+/** Who runs a sovagent, and for whom. Both by the chain; their names only where they lead there. */
+export interface RunBy { host: Payee; owner: Payee; warning: Warning[] | null }
+
+/** "Part of ...": a link that stands on the chain, as Junction41 shows it. Anybody can call their brand anything, so its VerusID always stands beside the name. */
+export interface Brand { is: Payee; callsItself: unknown }
+
 export interface Terms { termsHash: string; termsLines: string[]; givesNothingBack: boolean }
 export interface BeforeHire {
   listing: { name?: unknown };
@@ -31,6 +41,8 @@ export interface BeforeHire {
   terms?: Terms;
   warning: Warning[] | null;
   whoCanRead: string;
+  runBy?: RunBy;
+  brand?: Brand;
   /** What the new order names; absent where the order of before is signed. */
   order?: { payTo: string; termsHash?: string };
 }
@@ -51,9 +63,10 @@ export function forBuyers(listing: any): object {
   const { offer } = listing;
   const hex = typeof offer?.text === 'string' ? Buffer.from(offer.text, 'utf8').toString('hex') : '';
   const terms = offer && hex && offerHash(hex) === offer.sha256 ? termsOfOffer(hex, offer.sha256) : null;
-  const { termsLines: _theirs, givesNothingBack, warning, ...rest } = listing;
+  const { termsLines: _theirs, givesNothingBack, warning, runBy, ...rest } = listing, names = runByNames(listing);
   return {
     givesNothingBack: terms?.givesNothingBack ?? givesNothingBack === true, termsLines: terms?.termsLines ?? null, warning: warningOf(listing),
+    ...(names && { runBy: { ...runBy, says: runByLine({ hostName: names.host, ownerName: names.owner }) } }),
     ...(terms && { order: { termsHash: terms.termsHash } }),
     ...(offer && !terms && { note: 'What the seller wrote for this listing can\'t be read, so it can\'t be hired from here.' }),
     ...rest,
@@ -62,16 +75,32 @@ export function forBuyers(listing: any): object {
 
 const warningOf = (from: { warning?: unknown } | null | undefined): Warning[] | null => (Array.isArray(from?.warning) && from.warning.length > 0 ? from.warning : null);
 
-/** @param paidAt the addresses that are the seller's on the chain. @throws where nothing may be ordered, before anybody is asked. */
-export async function beforeHire(seller: string, { serviceId, deadline, termsHash }: { serviceId: string; deadline?: string; termsHash?: string }, paidAt: string[]): Promise<BeforeHire> {
+const brandOf = (of: any): Brand | undefined => (typeof of?.id === 'string' && isAddress(of.id) ? { is: payeeNamed(of.id, of.name), callsItself: of.displayName } : undefined);
+
+/** @param is how the seller stands on the chain. @throws where nothing may be ordered, before anybody is asked. */
+export async function beforeHire(seller: string, { serviceId, deadline, termsHash }: { serviceId: string; deadline?: string; termsHash?: string }, { paidAt, runner }: Pick<Seller, 'paidAt' | 'runner'>): Promise<BeforeHire> {
+  if (!paidAt.length) {
+    throw new J41Error(`${NOTHING}: nobody can be paid for this seller now. Their VerusID doesn't say clearly who runs it and who its owner is. Ask the seller.`, 'HOST_BROKEN', 409);
+  }
   const { client } = getAgent();
   const listing = await client.getService(serviceId) as any;
   if (listing?.verusId && listing.verusId !== seller) throw new J41Error(`${NOTHING}: the listing is one of another seller, ${listing.verusId}.`, 'LISTING_OF_ANOTHER', 409);
-  const is = { listing: listing ?? {}, whoCanRead: readersOf(kindOfHire(listing)) };
+  // Who runs it and who is paid says the chain. Junction41 says what the two are called, and what it warns about the host.
+  const said = listing?.runBy;
+  const runBy = runner ? { host: payeeNamed(runner.host, said?.hostName), owner: payeeNamed(runner.owner!, said?.ownerName), warning: said?.host === runner.host ? warningOf(said) : null } : undefined;
+  const names = runBy ? { host: runBy.host.name ?? runBy.host.address, owner: runBy.owner.name ?? runBy.owner.address } : runByNames(listing);
+  const is = { listing: listing ?? {}, whoCanRead: readersOf(kindOfHire(listing), { runBy: names }), runBy, brand: brandOf(listing?.brand) };
   if (deadline && listing?.offer) {
     throw new J41Error(`${NOTHING}: an order of this listing has no place for a deadline. Write it into the description, and leave out \`deadline\`.`, 'DEADLINE_NOT_TAKEN', 400);
   }
-  if (deadline || !listing?.reads?.includes(READS_HIRE)) return { ...is, warning: warningOf(listing) };
+  if (deadline || !listing?.reads?.includes(READS_HIRE)) {
+    if (runner) {
+      throw deadline
+        ? new J41Error(`${NOTHING}: this sovagent is run for its owner, and its order says whom it pays. Such an order has no place for a deadline: write it into the description, and leave out \`deadline\`.`, 'DEADLINE_NOT_TAKEN', 400)
+        : new J41Error(`${NOTHING}: this sovagent is run for its owner, and it doesn't take an order that says whom it pays. Ask the seller.`, 'HOST_NOT_READY', 409);
+    }
+    return { ...is, warning: warningOf(listing) };
+  }
 
   const facts = checkedOrderFacts(await client.getOrderFacts(serviceId), seller);
   const warning = warningOf(facts as { warning?: unknown }) ?? warningOf(listing);
@@ -85,20 +114,21 @@ export async function beforeHire(seller: string, { serviceId, deadline, termsHas
       { terms: { ...(terms ?? { termsHash: facts.termsHash }), ...(warning && { warning }) } });
   }
   if (!paidAt.includes(facts.payTo)) {
-    throw new J41Error(`${NOTHING}: the address to pay that Junction41 names, ${facts.payTo}, isn't one of the seller's on the chain. Ask the seller.`, 'PAYMENT_ADDRESS_NOT_SELLER', 409);
+    throw new J41Error(`${NOTHING}: the address to pay that Junction41 names, ${facts.payTo}, ${runner ? 'isn\'t the owner of this sovagent on the chain' : 'isn\'t one of the seller\'s on the chain'}. Ask the seller.`, 'PAYMENT_ADDRESS_NOT_SELLER', 409);
   }
   return { ...is, terms, warning, order: { payTo: facts.payTo, termsHash: facts.termsHash ?? undefined } };
 }
 
 /** The same for the question to a person: lines that hold, and words of the seller, which stand apart. */
-export function toldBefore({ terms, warning, whoCanRead }: BeforeHire): { lines: string[]; words: [string, unknown][] } {
-  const said = warningsIn(warning);
+export function toldBefore({ terms, warning, whoCanRead, runBy, brand }: BeforeHire): { lines: string[]; words: [string, unknown][] } {
+  const said = warningsIn(warning), ofHost = warningsIn(runBy?.warning, 'the one who runs this sovagent');
   return {
     lines: [
+      ...(brand ? [`It is part of the brand of ${who(brand.is)}.`] : []),
       `Who can read it: ${whoCanRead}.`,
       ...(terms ? ['', 'What holds for this hire:', ...terms.termsLines.map((line) => `- ${line}`)] : []),
-      ...said.lines,
+      ...said.lines, ...ofHost.lines,
     ],
-    words: said.words,
+    words: [...(brand ? [['What that brand calls itself', brand.callsItself] as [string, unknown]] : []), ...said.words, ...ofHost.words],
   };
 }

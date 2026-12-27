@@ -16,7 +16,6 @@ import { readSeller } from '../sealed-seller.js';
 import { beforeHire, toldBefore, type BeforeHire } from './before-hire.js';
 import { askStep, ordered, sellerAddress, sellerOf, type Hire } from './ask-step.js';
 import { notWhenSealed, notIntoSealed, plain, sealedRefusal, shownHire } from './sealed.js';
-import { readBy } from './who-can-read.js';
 import { acceptNewOrder, hasNewOrder } from './signed-steps.js';
 
 const JOB_STATUS = z.enum([
@@ -35,16 +34,18 @@ interface Order { description: string; amount: number; currency: string; deadlin
 async function askAboutHire(asker: Asker, seller: string, named: string, order: Order, before: BeforeHire): Promise<void> {
   const nothing = 'Nothing was signed or ordered';
   const sats = readableAmount(order.amount, nothing);
-  if (isOwnersEntry(seller)) return;
+  // Of a sovagent that is run for its owner, the owner gets the money: the list has to know them too.
+  const owner = before.runBy?.owner;
+  if (isOwnersEntry(seller) && (!owner || isOwnersEntry(owner.address))) return;
   const payee = isName(named) ? { address: seller, name: fullName(named)! } : await payeeOf(seller, nothing);
   const told = toldBefore(before);
   const native = isNative(order.currency), money = native ? coin() : plainOr(order.currency);
   const fee = toSats(feeOf(order.amount));
   await askPerson(asker, {
-    nothing, unlisted: [payee],
+    nothing, unlisted: owner ? [payee, owner] : [payee],
     lines: [
       'Your AI wants to hire somebody and pay with your coins.', '',
-      `Who gets it: ${who(payee)}`,
+      ...(owner ? [`Whom it hires: ${who(payee)}`, `Who runs it: ${who(before.runBy!.host)}`, `Who gets the money: ${who(owner)}, its owner`] : [`Who gets it: ${who(payee)}`]),
       `Price: ${inFull(sats)} ${money}, and Junction41's fee of ${inFull(fee)} ${money}`,
       `In all: ${inFull(sats + fee)} ${money}. ${native ? 'Your yes covers the order and its payment, and nothing above it.' : 'Your yes is for the order. This server can\'t pay in this currency.'}`,
       ...told.lines,
@@ -288,12 +289,12 @@ export function registerJobTools(server: McpServer): void {
         const agent = getAgent();
         // Before anything is signed: this server makes only hires that Junction41 can read, and never one with a seller who takes the others.
         const seller = sellerAddress(sellerVerusId);
-        const { sealed, paidAt } = await readSeller(seller, getNetwork());
+        const { sealed, paidAt, runner } = await readSeller(seller, getNetwork());
         if (sealed) {
           throw sealedRefusal('Nothing was signed or ordered. This seller takes sealed hires, which Junction41 can\'t read, and one made here could be read by it. Your dispatcher makes a sealed one by itself; <buyer> is one of `j41-dispatcher buyers`',
             `j41-dispatcher hire <buyer> ${seller} --service ${/^[\w-]{1,64}$/.test(serviceId) ? serviceId : '<service>'} --amount ${amount} --currency ${/^[\w.@-]{1,10}$/.test(currency) ? currency : '<currency>'} --description-file <file> --pay`);
         }
-        const before = await beforeHire(seller, { serviceId, deadline, termsHash }, paidAt);
+        const before = await beforeHire(seller, { serviceId, deadline, termsHash }, { paidAt, runner });
         await askAboutHire({ server, extra }, seller, sellerVerusId, { description, amount, currency, deadline }, before);
         const result = await agent.createJob({
           sellerVerusId: seller,
@@ -368,14 +369,14 @@ export function registerJobTools(server: McpServer): void {
     async ({ jobId, reason }) => {
       try {
         requireState(AgentState.Authenticated);
-        const kind = await notIntoSealed(jobId, 'sendBack');
+        const read = await notIntoSealed(jobId, 'sendBack');
         const result = await apiRequest<{ data: unknown }>(
           'POST',
           `/v1/jobs/${encodeURIComponent(jobId)}/reject-delivery`,
           { reason },
         );
         return {
-          content: [{ type: 'text' as const, text: JSON.stringify({ ...readBy(kind), ...result }, null, 2) }],
+          content: [{ type: 'text' as const, text: JSON.stringify({ ...read, ...result }, null, 2) }],
         };
       } catch (err) {
         return errorResult(err);

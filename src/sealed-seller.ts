@@ -7,7 +7,7 @@
  * so. The dispatcher decides in the same way (src/sealed-hires/seller-says.js there).
  */
 import { createHash } from 'node:crypto';
-import { J41Error, keyAddress, verifySigndataOffline } from '@junction41/sovagent-sdk';
+import { J41Error, keyAddress, payAddressesOf, readRunner, verifySigndataOffline, type Runner } from '@junction41/sovagent-sdk';
 import { identityByNode, REVOKED, type ChainIdentity } from './chain-node.js';
 import { getAgent } from './state.js';
 import type { Network } from './names.js';
@@ -43,15 +43,26 @@ function isMarked(identity: ChainIdentity | undefined, network: Network): boolea
 const saysHires = (served: Served | null | undefined) => typeof served?.binding === 'string' && served.binding.split(/[|,]/).includes(HIRES);
 const keysOf = ({ primaryaddresses = [], minimumsignatures }: ChainIdentity) => JSON.stringify([[...primaryaddresses].sort(), minimumsignatures]);
 
-/**
- * `sealed`: they take them, or every source says that they don't. `paidAt`: the addresses that are this seller's on the chain, their
- * i-address and the key that signs for it alone; Junction41 names one of them as the address to pay (its `payablePrimaryAddresses`).
- * Throws where that can't be said; then nobody is hired.
- */
-export async function readSeller(iAddress: string, network: Network): Promise<{ sealed: boolean; paidAt: string[] }> {
+export interface Seller {
+  /** They take them. False only when every source says that they don't. */
+  sealed: boolean;
+  /** Where a hire of theirs is paid, by the chain: at their i-address or the key that signs for it alone, or at their owner's VerusID. Empty: nobody can be paid. */
+  paidAt: string[];
+  /** Who runs this sovagent for its owner, by the chain. Null: nobody, or it can't be read, and then `paidAt` is empty. */
+  runner: Runner | null;
+}
+
+/** Without a node of one's own, no address counts that Junction41 alone names: neither a key's nor an owner's. */
+function paidFor(byNode: ChainIdentity | undefined, byJunction41: ChainIdentity, network: Network): Pick<Seller, 'paidAt' | 'runner'> {
+  const identity = byNode ?? byJunction41, all = payAddressesOf({ identity }, network);
+  return { paidAt: byNode ? all : all.filter((a) => a === identity.identityaddress), runner: all.length ? readRunner({ identity }, network) : null };
+}
+
+/** How this seller is hired and paid. Throws where that can't be said; then nobody is hired. */
+export async function readSeller(iAddress: string, network: Network): Promise<Seller> {
   const asked = await Promise.allSettled([identityByNode(iAddress, network), identityByJunction41(iAddress), bindingOf(iAddress)] as const);
   const [byNode, byJunction41, served] = asked.map((a) => (a.status === 'fulfilled' ? a.value : undefined)) as [ChainIdentity | undefined, ChainIdentity | undefined, Served | null | undefined];
-  if (isMarked(byNode, network) || isMarked(byJunction41, network) || saysHires(served)) return { sealed: true, paidAt: [] };
+  if (isMarked(byNode, network) || isMarked(byJunction41, network) || saysHires(served)) return { sealed: true, paidAt: [], runner: null };
 
   const silent = asked.find((a) => a.status === 'rejected');
   if (silent) {
@@ -59,8 +70,7 @@ export async function readSeller(iAddress: string, network: Network): Promise<{ 
   }
   const here = [byNode, byJunction41].filter((i): i is ChainIdentity => Boolean(i));
   if (here.some((i) => (Number(i.flags) & REVOKED) !== 0)) throw no('This seller\'s VerusID is revoked.', 'SELLER_REVOKED', 410);
-  const { primaryaddresses = [], minimumsignatures } = byNode ?? {};
-  const readable = { sealed: false, paidAt: [iAddress, ...(minimumsignatures === 1 ? primaryaddresses : [])] };
+  const readable = { sealed: false, ...paidFor(byNode, { ...byJunction41!, identityaddress: iAddress }, network) };
   if (!served) return readable;
 
   // They have a key, for something else, and it doesn't name hires. That counts when the seller has signed it: Junction41 could have left out the word.

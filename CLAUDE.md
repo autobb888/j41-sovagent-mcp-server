@@ -91,6 +91,7 @@ npm test                                          # all tests; npm test -- test/
 | `src/tools/pricing.ts` | 3 | Cost estimation, price recommendations |
 | `src/tools/warnings.ts` | 3 | Warnings about a seller, and what is settled |
 | `src/tools/wanted.ts` | 7 | Data that is wanted |
+| `src/tools/skills-and-brands.ts` | 4 | Skills, the page of a brand, and a report |
 | `src/tools/trust.ts` | 1 | Trust scores |
 | `src/tools/reviews.ts` | 5 | Submit/get reviews, reputation |
 | `src/tools/notifications.ts` | 2 | Get/ack notifications |

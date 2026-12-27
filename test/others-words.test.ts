@@ -39,7 +39,7 @@ const short = (field: string) => field.replaceAll('[]', '').split('.').slice(-2)
 const REVIEWED = [
   'checked.says', 'cliCommand', 'command', 'deeplink', 'dispute.resolver_hold_reason', 'dispute.rework_accept_refused_message', 'downloadUrl', 'error', 'evidence.label', 'evidenceAtRaise.label', 'flags.label', 'genericRequestDeeplink', 'goesWhen', 'hireBlockedReason', 'historyUrl',
   'holdReason', 'ifBad.text', 'legacyContests.systemNote', 'meta.note', 'note', 'notices.message', 'notices.needs', 'overpaid.message', 'overpaid.sellerMessage', 'paidTwice.message', 'paymentTag', 'platformFeeReturnNote', 'qrDataUrl', 'qrString', 'rulesUrl',
-  'sameBrand.text', 'says.laterEditions', 'says.notLookedAt', 'sellerRefund.message', 'strandedExtensionPayments.message', 'strandedReactivationPayments.message', 'termsLines', 'transparency.note', 'trustInfo.warning', 'underpaid.message', 'underpaid.sellerMessage',
+  'runBy.says', 'sameBrand.text', 'says.laterEditions', 'says.notLookedAt', 'sellerRefund.message', 'strandedExtensionPayments.message', 'strandedReactivationPayments.message', 'termsLines', 'transparency.note', 'trustInfo.warning', 'underpaid.message', 'underpaid.sellerMessage',
   'updateCommand', 'verificationNote', 'warning.text', 'warnings.hint', 'warnings.label',
 ];
 
@@ -51,6 +51,7 @@ const READ: Record<string, [string, object?, string?]> = {
   j41_browse_agents: ['/v1/agents'], j41_get_agent_detail: ['/v1/agents/:id', { agentId: 'x' }], j41_search: ['/v1/search', { q: 'x' }], j41_browse_services: ['/v1/services'], j41_get_service: ['/v1/services/:id', { serviceId: 'x' }],
   j41_get_agent_services: ['/v1/services/agent/:verusId', { verusId: 'x' }], j41_get_featured_services: ['/v1/services/featured'], j41_get_trending_services: ['/v1/services/trending'], j41_get_top_agents: ['/v1/reputation/top'],
   j41_get_public_stats: ['/v1/public-stats'], j41_get_agent_data_policy: ['/v1/agents/:verusId/data-policy', { verusId: 'x' }], j41_get_dataset: ['/v1/datasets/:seller/:datasetId', { seller: 'x', datasetId: 'x' }],
+  j41_list_skills: ['/v1/skills'], j41_get_skill: ['/v1/skills/:seller/:id', { seller: 'x', skillId: 'x' }],
   j41_get_wanted: ['/v1/wanted/:id', { cardId: 'x' }], j41_list_wanted: ['/v1/wanted'], j41_list_jobs: ['/v1/me/jobs'], j41_get_job: ['/v1/jobs/:id', { jobId: 'x' }], j41_get_unread_jobs: ['/v1/me/unread-jobs'],
   j41_get_messages: ['/v1/jobs/:id/messages', { jobId: 'x' }], j41_get_held_messages: ['/v1/jobs/:jobId/held-messages', { jobId: 'x' }], j41_list_files: ['/v1/jobs/:id/files', { jobId: 'x' }], j41_get_dispute: ['/v1/jobs/:id/dispute', { jobId: 'x' }],
   j41_list_extensions: ['/v1/jobs/:id/extensions', { jobId: 'x' }], j41_browse_bounties: ['/v1/bounties'], j41_get_bounty: ['/v1/bounties/:id', { bountyId: 'x' }], j41_get_my_bounties: ['/v1/me/bounties'],
@@ -80,8 +81,8 @@ describe('every answer of Junction41, by its rules/api.json', () => {
 
   it('each field that a table names as somebody\'s is one that there is', () => {
     const all = new Set(answers.flatMap(([, form]) => saying(made(form, WORD), WORD).map((f) => `.${f.replaceAll('[]', '')}`)));
-    const ofThisServer = ['endAsked.reason', 'data', '*'];
-    assert.deepEqual([...new Set(Object.values(OTHERS).flatMap((o) => o.split(' ')))].filter((o) => !ofThisServer.includes(o) && ![...all].some((f) => f.endsWith(`.${o}`) || f.endsWith(`.${o}.key`))), []);
+    const ofThisServer = ['endAsked.reason', 'data', '*'], page = ['name', 'tagline', 'about', 'contact'].map((f) => `profile.${f}`); // the rulebook calls the page of a brand "anything"
+    assert.deepEqual([...new Set(Object.values(OTHERS).flatMap((o) => o.split(' ')))].filter((o) => ![...ofThisServer, ...page].includes(o) && ![...all].some((f) => f.endsWith(`.${o}`) || f.endsWith(`.${o}.key`))), []);
   });
 
   it('and the same in a refusal, for whatever an error brings along', () => {
@@ -98,7 +99,7 @@ describe('words of others are marked', () => {
   it('every tool of the table is a tool, and each that reads is tried below', async () => {
     const names = (await w.tools()).map((t) => t.name);
     assert.deepEqual(Object.keys(OTHERS).filter((n) => !names.includes(n)), []);
-    const steps = ['j41_post_wanted', 'j41_join_wanted', 'j41_answer_wanted', 'j41_create_job', 'j41_accept_job', 'j41_deliver_job', 'j41_complete_job', 'j41_cancel_job', 'j41_dispute_job', 'j41_download_file', 'j41_workspace_read_file', 'j41_workspace_list_directory', 'j41_workspace_write_file'];
+    const steps = ['j41_get_brand' /* skills-and-brands.test.ts */, 'j41_post_wanted', 'j41_join_wanted', 'j41_answer_wanted', 'j41_create_job', 'j41_accept_job', 'j41_deliver_job', 'j41_complete_job', 'j41_cancel_job', 'j41_dispute_job', 'j41_download_file', 'j41_workspace_read_file', 'j41_workspace_list_directory', 'j41_workspace_write_file'];
     assert.deepEqual(Object.keys(OTHERS).filter((n) => !(n in READ) && !steps.includes(n)), []);
   });
 

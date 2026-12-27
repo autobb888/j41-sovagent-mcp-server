@@ -27,6 +27,8 @@ export interface ChainIdentity {
   primaryaddresses?: string[];
   minimumsignatures?: number;
   flags?: number;
+  revocationauthority?: string;
+  recoveryauthority?: string;
 }
 
 const wrong = (why: string) => new J41Error(`The Verus node can't be asked: ${why}`, 'CHAIN_NODE', 503);

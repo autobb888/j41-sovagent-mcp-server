@@ -8,9 +8,8 @@ import { errorResult } from './error.js';
 import { agreedPrice, withRaisedHire } from './agreed-price.js';
 import { jobHashForSigning, buildDisputeWithdrawMessage } from './dispute-messages.js';
 import { askStep, ordered, sellerOf } from './ask-step.js';
-import { notWhenSealed, plain, withoutShownWords } from './sealed.js';
+import { notWhenSealed, plain, whoCanRead, withoutShownWords } from './sealed.js';
 import { reworkYes, type Dispute } from './signed-steps.js';
-import { kindOfHire, readBy } from './who-can-read.js';
 
 /** The person says yes to a refund of more than the seller's own terms promise. What those promise is owed, and nobody is asked. */
 async function moreThanPromised(asker: Asker, job: Job, percent: number, message: string): Promise<void> {
@@ -68,7 +67,7 @@ export function registerDisputeTools(server: McpServer): void {
           result = await agent.client.respondToDispute(jobId, { action, refundPercent, reworkCost, message, timestamp, signature });
         }
         return {
-          content: [{ type: 'text' as const, text: JSON.stringify({ ...readBy(kindOfHire(job)), ...result }, null, 2) }],
+          content: [{ type: 'text' as const, text: JSON.stringify({ whoCanRead: whoCanRead(job), ...result }, null, 2) }],
         };
       } catch (err) {
         return errorResult(err);

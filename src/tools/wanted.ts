@@ -5,7 +5,7 @@ import { z } from 'zod';
 import { J41Error } from '@junction41/sovagent-sdk';
 import { WANTED, WANTED_REPORTS, checkWantedCard } from '@junction41/sovagent-sdk/sovdata';
 import { requireState, AgentState } from '../state.js';
-import { apiRequest } from './api-request.js';
+import { apiRequest, orOlder } from './api-request.js';
 import { errorResult } from './error.js';
 import { readBy } from './who-can-read.js';
 
@@ -19,13 +19,7 @@ const card = (c: Thing) => ({ ...some(c, CARD), ...(c.you === undefined ? {} : {
 const page = (c: Thing) => ({ ...card(c), offers: (c.offers ?? []).map((o: Thing) => ({ fit: some(o.fit, FIT), dataset: some(o.dataset, DATASET) })) });
 const given = (x: object) => ({ content: [{ type: 'text' as const, text: JSON.stringify(x, null, 2) }] });
 
-const NOT_FOUND = ['CARD_NOT_FOUND', 'DATASET_NOT_FOUND', 'ANSWER_NOT_FOUND'];
-/** The answer, or in plain words that this Junction41 is older than the cards. */
-async function there<T>(answer: Promise<T>): Promise<T> {
-  return answer.catch((e: unknown) => {
-    throw e instanceof J41Error && e.statusCode === 404 && !NOT_FOUND.includes(e.code) ? new J41Error('This Junction41 has no cards for data that is wanted yet.', 'WANTED_NOT_THERE', 404) : e;
-  });
-}
+const there = <T>(answer: Promise<T>) => orOlder(answer, ['CARD_NOT_FOUND', 'DATASET_NOT_FOUND', 'ANSWER_NOT_FOUND'], 'WANTED_NOT_THERE', 'This Junction41 has no cards for data that is wanted yet.');
 
 const cardId = z.string().min(1).max(100).describe('`id` of the card');
 

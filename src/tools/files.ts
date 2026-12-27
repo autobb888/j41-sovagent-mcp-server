@@ -3,7 +3,6 @@ import { z } from 'zod';
 import { requireState, AgentState, getAgent } from '../state.js';
 import { errorResult } from './error.js';
 import { notIntoSealed, sealedInstead, sealedJob } from './sealed.js';
-import { readBy } from './who-can-read.js';
 
 // Audit 2026-06-02 H-MCP-ddos-1 / H-MCP-ddos-5: unbounded upload/download.
 // Caps are env-overridable but default conservatively so a hostile platform
@@ -54,10 +53,10 @@ export function registerFileTools(server: McpServer): void {
         if (data.byteLength > MAX_UPLOAD_BYTES) {
           throw new Error(`Upload exceeds max size ${MAX_UPLOAD_BYTES} bytes (decoded ${data.byteLength})`);
         }
-        const kind = await notIntoSealed(jobId, 'file');
+        const read = await notIntoSealed(jobId, 'file');
         const result = await agent.uploadFileData(jobId, data, filename, mimeType);
         return {
-          content: [{ type: 'text' as const, text: JSON.stringify({ ...readBy(kind), ...result }, null, 2) }],
+          content: [{ type: 'text' as const, text: JSON.stringify({ ...read, ...result }, null, 2) }],
         };
       } catch (err) {
         return errorResult(err);

@@ -36,7 +36,7 @@ export async function askStep(asker: Asker, { nothing, lines, about, words, else
 }
 
 /** A hire as far as a question needs it. */
-export interface Hire { id?: unknown; sellerVerusId?: unknown; buyerVerusId?: unknown; description?: unknown; amount?: unknown; currency?: unknown; warning?: unknown }
+export interface Hire { id?: unknown; sellerVerusId?: unknown; buyerVerusId?: unknown; description?: unknown; amount?: unknown; currency?: unknown; warning?: unknown; runBy?: { owner?: unknown } }
 export const hireOf = async (jobId: string): Promise<Hire> => await getAgent().client.getJob(jobId) as unknown as Hire;
 
 /** The i-address that a hire is for: worked out here from a full name, so what is checked is what is hired. */
@@ -50,11 +50,11 @@ export function sellerAddress(seller: string): string {
 export const sellerOf = (jobId: string, job: Hire): unknown => loadAllowlist().active_jobs.find((e) => e.jobId === jobId)?.seller ?? job.sellerVerusId;
 
 /** What Junction41 warns about a seller, for a question: its lines, and the seller's words to it apart. */
-export function warningsIn(warning: unknown): { lines: string[]; words: [string, unknown][] } {
+export function warningsIn(warning: unknown, whom = 'this seller'): { lines: string[]; words: [string, unknown][] } {
   const all = (Array.isArray(warning) ? warning : []) as { text?: unknown; sellerSays?: unknown }[];
   return {
-    lines: all.length ? ['', 'Junction41 warns about this seller. That decides nothing, you do:', ...all.map(({ text }) => `- ${quoted(text)}`)] : [],
-    words: all.map(({ sellerSays }) => ['The seller\'s words to this warning', sellerSays]),
+    lines: all.length ? ['', `Junction41 warns about ${whom}. That decides nothing, you do:`, ...all.map(({ text }) => `- ${quoted(text)}`)] : [],
+    words: all.map(({ sellerSays }) => [whom === 'this seller' ? 'The seller\'s words to this warning' : 'Their words to the warning about them', sellerSays]),
   };
 }
 

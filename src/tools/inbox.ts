@@ -100,7 +100,7 @@ export function registerInboxTools(server: McpServer): void {
   server.tool(
     'j41_accept_inbox_item',
     'Accept an inbox item. A review, an attestation or the record of a job is written on your identity first, in a transaction with a small network fee. ' +
-    'Give a txid only if it stands there already: then it is only marked as accepted.',
+    'Give a txid only if it stands there already: then it is only marked as accepted. An offer to become part of a brand isn\'t accepted here.',
     {
       itemId: z.string().min(1).describe('Inbox item ID'),
       txid: z.string().min(1).optional().describe('On-chain transaction ID (if applicable)'),
@@ -111,6 +111,10 @@ export function registerInboxTools(server: McpServer): void {
         if (!txid) {
           const { data: item } = await apiRequest<{ data?: { type?: string; status?: string } }>('GET', `/v1/me/inbox/${encodeURIComponent(itemId)}`);
           const type = item?.type as keyof typeof ON_CHAIN;
+          if (item?.type === 'brand_link') {
+            // It counts once it stands on this VerusID. Marked as accepted here, it would be gone from the inbox and nothing would be linked.
+            throw new J41Error('Nothing was accepted: this is an offer to become part of a brand, and only you can take it. It is written on your VerusID for everybody to see. Do it on Junction41\'s website, or with `j41-dispatcher brand sign <sovagent>`.', 'BRAND_LINK_NOT_HERE', 409);
+          }
           if (Object.hasOwn(ON_CHAIN, type)) {
             if (item?.status !== 'pending') throw new J41Error(`This item is ${item?.status} already. Nothing was written.`, 'ALREADY_PROCESSED', 409);
             const written = await writeOnIdentity(type, itemId);

@@ -7,7 +7,6 @@ import { apiRequest } from './api-request.js';
 import { errorResult } from './error.js';
 import { askStep, notThere } from './ask-step.js';
 import { notIntoSealed, plain, sealedInstead, sealedJob } from './sealed.js';
-import { readBy } from './who-can-read.js';
 
 let storedCanaryToken: string | null = null;
 /** The sovagent whose canary Junction41 has. Another one, or one that Junction41 didn't take, is offered at the next job. */
@@ -152,10 +151,10 @@ export function registerSafetyTools(server: McpServer): void {
       try {
         requireState(AgentState.Authenticated);
         const agent = getAgent();
-        const kind = await notIntoSealed(jobId, 'appeal');
+        const read = await notIntoSealed(jobId, 'appeal');
         const result = await agent.client.appealHeldMessage(jobId, messageId, reason);
         return {
-          content: [{ type: 'text' as const, text: JSON.stringify({ ...readBy(kind), ...(result as object) }, null, 2) }],
+          content: [{ type: 'text' as const, text: JSON.stringify({ ...read, ...(result as object) }, null, 2) }],
         };
       } catch (err) {
         return errorResult(err);

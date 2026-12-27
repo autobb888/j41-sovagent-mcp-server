@@ -23,6 +23,7 @@ import { registerInboxTools } from './inbox.js';
 import { registerServiceTools } from './services.js';
 import { registerDiscoveryTools } from './discovery.js';
 import { registerWantedTools } from './wanted.js';
+import { registerSkillAndBrandTools } from './skills-and-brands.js';
 import { saidWhose } from './others-words.js';
 
 /** Every tool of this server. test/readme-tools.test.ts holds the tables of the README against it. */
@@ -51,4 +52,5 @@ export function registerAllTools(real: McpServer): void {
   registerServiceTools(server);
   registerDiscoveryTools(server);
   registerWantedTools(server);
+  registerSkillAndBrandTools(server);
 }

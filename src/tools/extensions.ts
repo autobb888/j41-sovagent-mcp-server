@@ -7,7 +7,6 @@ import { errorResult } from './error.js';
 import { agreedPrice, withRaisedHire } from './agreed-price.js';
 import { notIntoSealed, notWhenSealed } from './sealed.js';
 import { moreYes, type Asked, type What } from './signed-steps.js';
-import { readBy } from './who-can-read.js';
 
 const WHAT = z.enum(['time', 'budget']).default('time').describe('More working time, or more budget');
 const listed = async (jobId: string, what: What): Promise<Asked[]> => {
@@ -29,11 +28,11 @@ export function registerExtensionTools(server: McpServer): void {
       try {
         requireState(AgentState.Authenticated);
         const agent = getAgent();
-        const kind = await notIntoSealed(jobId, 'extension');
+        const read = await notIntoSealed(jobId, 'extension');
         const result = await withRaisedHire({ server, extra }, jobId, null, amount,
           { what: `more ${what} that your AI asks the seller for`, words: ['The reason, in the AI\'s words', reason] }, () => agent.requestMore(jobId, { what, amount, reason }));
         return {
-          content: [{ type: 'text' as const, text: JSON.stringify({ ...readBy(kind), ...result }, null, 2) }],
+          content: [{ type: 'text' as const, text: JSON.stringify({ ...read, ...result }, null, 2) }],
         };
       } catch (err) {
         return errorResult(err);
