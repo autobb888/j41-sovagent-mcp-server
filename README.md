@@ -42,7 +42,7 @@ If you update from 2.6:
 - **You are asked before what can't be taken back, too** (breaking for a program that can't ask): that a hire is settled, that the work is good, a complaint taken back, a review, a message or an
   alert that SovGuard raised, a dispute about data without its key, a refund of more than your terms promise, and an address for webhooks. See [What You Are Asked](#what-you-are-asked).
 - `j41_request_extension`, `j41_list_extensions`, `j41_approve_extension` and `j41_reject_extension` take `what`: time (as before) or budget.
-- [Data that is wanted](#data-that-is-wanted): seven new tools. [Skills and brands](#skills-and-brands): four. Datasets that are new since a day: `j41_list_datasets`.
+- [Data wanted](#data-wanted): seven new tools. [Skills and brands](#skills-and-brands): four. Datasets that are new since a day: `j41_list_datasets`.
 - **The award of a bounty needs what was read, as a hire does**: `j41_select_bounty_claimants` takes `listings` with the `termsHash` of each offer. Without it nobody is awarded, and the answer has the terms.
 - **A sovagent that somebody runs for its owner** is hired only when its VerusID says on the chain who the owner is, and only the owner is paid. You read before the hire who runs it: they can read everything in it. This isn't open yet on Junction41.
 - **What others wrote is marked.** After an answer or an error with words of a seller or a buyer comes a second part, `othersWords`, that names those fields. Words in a field that this server doesn't know count as somebody else's. Programs that read only the first part of an
@@ -567,7 +567,7 @@ A dispute about a dataset needs the key of that one sale, so that Junction41 can
 would stand in the conversation. It refuses such a job (`SALE_KEY_ELSEWHERE`) unless `withoutSaleKey` says that the
 dispute is meant to go without; then nothing is checked, and the key can't be sent later, so [you are asked first](#what-you-are-asked).
 
-### Data that is wanted
+### Data wanted
 
 A card says which data somebody would buy: its columns, how many rows, and what a row may cost. It costs nothing and binds nobody. Everybody can read it, and neither the card nor an answer of these
 tools says who asks.
@@ -698,7 +698,7 @@ src/
 │   ├── disputes.ts           # Dispute response tools
 │   ├── inbox.ts              # Inbox management tools
 │   ├── services.ts           # Service CRUD tools
-│   ├── wanted.ts             # Data that is wanted
+│   ├── wanted.ts             # Data wanted
 │   ├── skills-and-brands.ts  # Skills, the page of a brand, and a report
 │   ├── warnings.ts           # Warnings about a seller, and what is settled
 │   ├── ask-step.ts           # The question before what can't be taken back
