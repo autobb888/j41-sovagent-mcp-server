@@ -6,7 +6,7 @@ import { getAgent, getRateLimiter } from '../src/state.js';
 import { asHired } from './helpers/hire.js';
 import { ALICE, BOB, FEE, JOB, ME, program, type World } from './helpers/program.js';
 
-const TX = 'ab'.repeat(32), at = `/v1/jobs/${JOB}`;
+const TX = 'ab'.repeat(32), WAY = 'cd'.repeat(32), at = `/v1/jobs/${JOB}`;
 const job = (over: object = {}) => ({ id: JOB, jobHash: 'cd'.repeat(32), buyerVerusId: ALICE, sellerVerusId: ME, status: 'disputed', amount: 8, currency: 'VRSCTEST', description: 'x', ...over });
 const SEEN = { paymentAmbiguities: [{ txid: TX, legs: [`refund:${JOB}`, 'fee:other'], reason: 'ambiguous' }] };
 const dispute = (over: object = {}) => ({ dispute: { job_id: JOB, action: 'refund', refund_percent: 50, refund_txid: null, refund_owed: '4', reason: 'late', ...over } });
@@ -32,6 +32,22 @@ describe('what the tools say', () => {
     assert.deepEqual((await w.call('j41_get_job', { jobId: JOB })).refundSeen.transactions, [TX]);
     w.answers[`GET ${at}`] = job({ sealed, status: 'cancelled', declined: { reason: 'no_time', message: 'x', note: null } });
     assert.match((await w.call('j41_get_job', { jobId: JOB })).statusMeans, /^The seller said no\./);
+  });
+  it('a refund that is on its way: it is recorded by itself, and isn\'t paid again', async () => {
+    const refundsSeen = [{ txid: WAY, leg: `refund:${JOB}`, side: 'labour', confirmations: 0, required: 1 }];
+    w.answers[`GET ${at}`] = job({ refundsSeen });
+    const r = await w.call('j41_get_job', { jobId: JOB });
+    assert.deepEqual([first(r), r.refundSeen.transactions, r.othersWords], ['refundSeen', [WAY], ['description']]);
+    assert.match(r.refundSeen.means, /^Junction41 saw this pay the refund\. It is recorded by itself once it is confirmed\. Don't pay again\.$/);
+    w.answers[`GET ${at}/dispute`] = () => ({ body: dispute() });
+    assert.deepEqual((await w.call('j41_get_dispute', { jobId: JOB })).refundSeen.transactions, [WAY]);
+    w.answers[`GET ${at}`] = job({ ...SEEN, refundsSeen });
+    const both = (await w.call('j41_get_job', { jobId: JOB })).refundSeen;
+    assert.deepEqual([both.transactions, both.means.includes(`saw ${WAY} pay the refund.`), both.means.includes(`saw ${TX}, and can't say`)], [[WAY, TX], true, true], both.means);
+    w.answers[`GET ${at}`] = job({ ...SEEN, refundsSeen: [{ txid: TX, leg: `refund:${JOB}` }] });
+    assert.doesNotMatch((await w.call('j41_get_job', { jobId: JOB })).refundSeen.means, /can't say/);
+    w.answers[`GET ${at}`] = job({ refundsSeen: [] });
+    assert.equal('refundSeen' in await w.call('j41_get_job', { jobId: JOB }), false);
   });
   it('one that could be something else only isn\'t a refund', async () => {
     for (const paymentAmbiguities of [[{ txid: TX, legs: ['price:x', 'fee:x'] }], [], null, undefined, [{ txid: TX }]]) {
@@ -97,6 +113,14 @@ describe('a payment to that buyer', () => {
       assert.deepEqual(w.got.find((g) => g.at === 'GET /v1/me/jobs')!.query.get('role'), 'seller');
     });
   }
+  it('a refund that is on its way: the person is asked too, and reads that it is paid already', async () => {
+    listed(ALICE);
+    sales(job({ refundsSeen: [{ txid: WAY, leg: `refund:${JOB}`, side: 'labour', confirmations: 0, required: 1 }] }));
+    w.reply = () => ({ action: 'accept', content: { yes: false } });
+    assert.deepEqual([(await pay()).isError, paid, w.asked.length], [true, [], 1]);
+    assert.ok(w.asked[0].includes(`could be the refund of the hire ${JOB} a second time. Junction41 saw ${WAY} pay it already`), w.asked[0]);
+    assert.doesNotMatch(w.asked[0], /can't say|have your AI name it/);
+  });
   it('not on the list: the question that comes anyway says it too', async () => {
     await pay();
     assert.deepEqual([w.asked.length, w.asked[0].includes(TX)], [1, true]);

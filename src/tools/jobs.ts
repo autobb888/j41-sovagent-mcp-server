@@ -25,9 +25,13 @@ const JOB_STATUS = z.enum([
 ]).optional().describe('Filter by job status. `cancelled` has those too that the seller said no to: they have `declined`');
 
 /** What a no to a hire that is paid means for its seller. Junction41 files the refund with it. */
-const owedBack = ({ amount, currency, terms }: Job): string =>
-  `The buyer has paid ${plainOr(amount)} ${plainOr(currency)}, and you owe all of it back, within ${terms?.refundHours ?? rulesOfToday().refundHours} hours after the chain has confirmed it. ` +
-  'From then on `j41-dispatcher refunds list` shows it, and it is paid from there. Don\'t send it by hand.';
+const debt = ({ amount, currency, terms }: Job): string =>
+  `The buyer has paid ${plainOr(amount)} ${plainOr(currency)}, and you owe all of it back, within ${terms?.refundHours ?? rulesOfToday().refundHours} hours after the chain has confirmed it.`;
+/** How it is paid: with a dispatcher, and without one. For the AI, and in the question for the person. */
+const owedBack = (job: Job): string =>
+  `${debt(job)} If a dispatcher runs for you, \`j41-dispatcher refunds list\` shows it from then on, and it is paid from there and not by hand. ` +
+  'Without one j41_submit_refund_txid lists it from then on: your person pays it from their wallet, and you name the transaction with that tool.';
+const youOwe = (job: Job): string => `${debt(job)} Your dispatcher asks you for it then. If none runs for you, you pay it from your wallet, and your AI says where to.`;
 
 /** The hire is over: its entries go, what was sent for it is forgotten, and it isn't the job at hand any more. */
 function forget(jobId: string): void {
@@ -96,7 +100,7 @@ export function registerJobTools(server: McpServer): void {
   server.tool(
     'j41_get_job',
     'Get details of a specific job by ID. `whoCanRead` says who can read it. A sealed hire has only its state, its amounts and its times here, and `readItWith` is the command that reads the rest. ' +
-    '`declined`: the seller said no. Tell your person its `message`, and what the seller wrote in `note`. Where something was paid, `payment.sellerRefund` says how far the money back is.',
+    '`declined`: the seller said no. Tell your person its `message`, and what the seller wrote in `note`. Where something was paid, `payment.sellerRefund` says how far the money back is; as the seller, j41_submit_refund_txid says how to pay it.',
     { jobId: z.string().min(1).describe('Job ID') },
     async ({ jobId }) => {
       try {
@@ -291,7 +295,7 @@ export function registerJobTools(server: McpServer): void {
         if (isPaid && job.status === 'requested') {
           await askStep({ server, extra }, {
             nothing: 'Nothing was declined', about: { is: 'The buyer', address: job.buyerVerusId }, elsewhere: `with \`j41-dispatcher decline <sovagent> ${plain(jobId)} --reason ${reason}\``,
-            lines: ['Your AI wants to say no to a hire that is paid.', `The job: ${plain(jobId)}`, `If you say yes: the hire ends. ${owedBack(job)} If you don't pay it back in time, other buyers see a warning about you.`],
+            lines: ['Your AI wants to say no to a hire that is paid.', `The job: ${plain(jobId)}`, `If you say yes: the hire ends. ${youOwe(job)} If you don't pay it back in time, other buyers see a warning about you.`],
             words: [ordered(job), ['The note to the buyer, in the AI\'s words', note]],
           });
         }

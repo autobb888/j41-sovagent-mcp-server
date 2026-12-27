@@ -1,6 +1,6 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
-import { buildDisputeRespondMessage, buildDisputeWithdrawMessage, buildReworkAcceptMessage, type Job } from '@junction41/sovagent-sdk';
+import { buildDisputeRespondMessage, buildDisputeWithdrawMessage, buildReworkAcceptMessage, J41Error, type Job } from '@junction41/sovagent-sdk';
 import { plainOr, type Asker } from '../ask-person.js';
 import { refundSeenOf } from '../refund-seen.js';
 import { getAgent, requireState, signWithAgentBuilt, AgentState } from '../state.js';
@@ -9,6 +9,7 @@ import { errorResult } from './error.js';
 import { agreedPrice, withRaisedHire } from './agreed-price.js';
 import { jobHashForSigning } from './dispute-messages.js';
 import { askStep, ordered, sellerOf } from './ask-step.js';
+import { nameRefund, orItsLeg, owedBackList } from './owed-back.js';
 import { notWhenSealed, plain, whoCanRead, withoutShownWords } from './sealed.js';
 import { reworkYes, type Dispute } from './signed-steps.js';
 
@@ -166,16 +167,27 @@ export function registerDisputeTools(server: McpServer): void {
 
   server.tool(
     'j41_submit_refund_txid',
-    'Submit a refund transaction ID for a disputed job (seller side). Records the txid of a refund you already sent; it sends nothing. ' +
+    'Money that you owe a buyer back (seller side): what it is, and the transaction that paid it. It sends nothing. ' +
+    'Without `txid` it lists what you owe for payments that came for nothing: for a hire that you said no to, that its buyer cancelled, or that was paid twice. `payTo` says where it goes, and `whatToDo` what to do now. ' +
+    'Your person pays it from their wallet. Where `refundSeen` stands, it may be paid already: don\'t pay again. ' +
+    'With `legId` of that list and `txid` it names the transaction that paid it, and the person is asked first. ' +
+    'With `jobId` and `txid` it names the refund after a dispute. ' +
     'Where `refundSeen` of j41_get_job or j41_get_dispute names a transaction that you sent for the refund, submit that one and don\'t pay again. ' +
-    'An error with code ALREADY_SUBMITTED means a refund txid is already recorded: do not refund again.',
+    'An error with code ALREADY_SUBMITTED or ALREADY_REFUNDED means that one is recorded already: do not refund again.',
     {
-      jobId: z.string().min(1).describe('Job ID'),
-      txid: z.string().min(1).describe('Refund transaction ID'),
+      jobId: z.string().min(1).optional().describe('Job ID. Without `txid`: only what you owe for this one'),
+      legId: z.string().min(1).optional().describe('`legId` of the list'),
+      txid: z.string().min(1).optional().describe('Refund transaction ID. Left out: the list'),
+      after: z.string().optional().describe('`nextCursor` of the page before'),
     },
-    async ({ jobId, txid }) => {
+    async ({ jobId, legId, txid, after }, extra) => {
       try {
         requireState(AgentState.Authenticated);
+        if (txid === undefined || legId !== undefined) {
+          const is = txid === undefined ? await owedBackList({ jobId, legId, after }) : await nameRefund({ server, extra }, { jobId, legId: legId! }, txid);
+          return { content: [{ type: 'text' as const, text: JSON.stringify(is, null, 2) }] };
+        }
+        if (jobId === undefined) throw new J41Error('Nothing was reported: say which refund it paid, with `legId` of the list that this tool gives without `txid`, or with `jobId` for one after a dispute.', 'VALIDATION_ERROR', 400);
         // Final review I6: the route answers { status: 'ok', txid } (or { data: {...} } when it
         // settles a defaulted job): the whole body. It used to print nothing for a recorded refund,
         // which invited a second one.
@@ -183,7 +195,7 @@ export function registerDisputeTools(server: McpServer): void {
           'POST',
           `/v1/jobs/${encodeURIComponent(jobId)}/dispute/refund-txid`,
           { txid },
-        );
+        ).catch((e: unknown) => orItsLeg(jobId, e));
         return {
           content: [{ type: 'text' as const, text: JSON.stringify(result, null, 2) }],
         };

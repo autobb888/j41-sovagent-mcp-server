@@ -122,7 +122,8 @@ describe('the seller says no to a hire that is paid', () => {
   const no = (args: object = {}) => w.call('j41_decline_job', { jobId: JOB, reason: 'no_time', ...args });
   const paid = (over: any = {}) => job({ payment: { txid: 'ab'.repeat(32), verified: true }, ...over });
   const REFUND = { legId: 'cancel:1', amount: 8, status: 'owed', refundTxid: null, paymentConfirmed: false, message: 'The seller owes it back.' };
-  const OWED = (hours = 72) => `The buyer has paid 8 VRSCTEST, and you owe all of it back, within ${hours} hours after the chain has confirmed it. From then on \`j41-dispatcher refunds list\` shows it, and it is paid from there. Don't send it by hand.`;
+  const DEBT = (hours = 72) => `The buyer has paid 8 VRSCTEST, and you owe all of it back, within ${hours} hours after the chain has confirmed it.`;
+  const OWED = (hours = 72) => `${DEBT(hours)} If a dispatcher runs for you, \`j41-dispatcher refunds list\` shows it from then on, and it is paid from there and not by hand. Without one j41_submit_refund_txid lists it from then on: your person pays it from their wallet, and you name the transaction with that tool.`;
   const has = (one: any, over: any = {}) => {
     w.answers[`GET ${at}`] = one;
     w.answers[`POST ${at}/decline`] = ({ reason, note }: any) => ({ body: { data: { ...one, status: 'cancelled', declined: { reason, message: SAID.no_time, note: note ?? null }, ...(one.sale && { sale: { ...one.sale, stage: 'declined' } }), ...over } } });
@@ -133,15 +134,16 @@ describe('the seller says no to a hire that is paid', () => {
     w.reply = () => { assert.deepEqual(w.posted, []); return { action: 'accept', content: { yes: true } }; };
     const r = await no({ note: 'I am back on Monday.' });
     assert.deepEqual([r.isError, r.status, r.owedBack, w.asked.length, w.posted.length], [false, 'cancelled', OWED(), 1, 1], JSON.stringify(r));
-    for (const says of [`The job: ${JOB}`, /The buyer: alice\.VRSCTEST@/, OWED(), /other buyers see a warning about you/, /What was ordered, as Junction41 shows it: “Translate my page”/, /The note to the buyer, in the AI's words: “I am back on Monday\.”/]) {
+    for (const says of [`The job: ${JOB}`, /The buyer: alice\.VRSCTEST@/, `${DEBT()} Your dispatcher asks you for it then. If none runs for you, you pay it from your wallet, and your AI says where to.`, /other buyers see a warning about you/, /What was ordered, as Junction41 shows it: “Translate my page”/, /The note to the buyer, in the AI's words: “I am back on Monday\.”/]) {
       assert.ok(says instanceof RegExp ? says.test(w.asked[0]) : w.asked[0].includes(says), `${says}\n${w.asked[0]}`);
     }
     assert.ok(!(r.othersWords ?? []).includes('owedBack'));
+    assert.doesNotMatch(w.asked[0], /j41_/, 'a person has no tools');
   });
   it('the seller\'s own time for a refund counts', async () => {
     has(paid({ terms: { refundHours: 24 } }));
     assert.equal((await no()).owedBack, OWED(24));
-    assert.ok(w.asked[0].includes(OWED(24)));
+    assert.ok(w.asked[0].includes(DEBT(24)));
   });
   it('without a yes nothing is declined, and where nobody can be asked the answer has the command', async () => {
     has(paid());

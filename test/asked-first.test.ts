@@ -20,6 +20,7 @@ const ASKED: [tool: string, args: object, sends: string, says: RegExp, listed: b
   ['j41_dispute_job', { jobId: JOB, reason: 'rows are missing', withoutSaleKey: true }, `POST /v1/jobs/${JOB}/dispute`, /without the key[\s\S]*can't be sent later/, false, /j41-dispatcher dispute <buyer> c0ffee00\S* --send-key/],
   ['j41_respond_to_dispute', { jobId: JOB, action: 'refund', refundPercent: 50, message: 'I am sorry' }, `POST /v1/jobs/${JOB}/dispute/respond`, /50% of 8 VRSCTEST[\s\S]*Your own terms promise 30%/, false, /j41-dispatcher respond-dispute c0ffee00/],
   ['j41_decline_job', { jobId: JOB, reason: 'no_time' }, `POST /v1/jobs/${JOB}/decline`, /say no to a hire that is paid[\s\S]*The buyer has paid 8 VRSCTEST, and you owe all of it back/, false, /j41-dispatcher decline <sovagent> c0ffee00\S* --reason no_time/],
+  ['j41_submit_refund_txid', { legId: `hire:${JOB}`, txid: 'cd'.repeat(32) }, 'POST /v1/me/stranded-refunds/refund-txid', /that you have paid a buyer their money back[\s\S]*counts it for this and for nothing else/, false, /j41-dispatcher refunds report hire:c0ffee00/],
   // About nobody of the hire: whoever has the address reads it
   ['j41_register_webhook', { url: 'https://news.example.test/a', events: ['*'], secret: 'a1'.repeat(32) }, 'POST /v1/me/webhooks', /“https:\/\/news\.example\.test\/a”[\s\S]*reads the beginning of messages/, false, /website/],
   ['j41_update_webhook', { webhookId: 'w1', url: 'https://news.example.test/b' }, 'PATCH /v1/me/webhooks/w1', /“https:\/\/news\.example\.test\/b”/, false, /website/],
@@ -31,6 +32,7 @@ const put = (tool: string) => {
   w.answers = {
     [`GET /v1/jobs/${JOB}`]: job({ ...sale, ...sells }), [`GET /v1/jobs/hash/${HASH}`]: job(), [`GET /v1/jobs/${JOB}/dispute`]: dispute(),
     [`GET /v1/jobs/${JOB}/held-messages`]: [{ id: HELD, jobId: JOB, senderVerusId: ALICE, status: 'held', holdReason: 'Asks for a password' }],
+    'GET /v1/me/stranded-refunds': [{ legId: `hire:${JOB}`, kind: 'hire', why: 'declined', jobId: JOB, buyerVerusId: ALICE, payAddress: null, amount: 8, currency: 'VRSCTEST', txid: HASH, claimId: null }],
     'GET /v1/me/alerts': [{ id: ALERT, jobId: JOB, agentVerusId: ALICE, type: 'unusual_data_request', severity: 'warning', title: 'Asks for a password', detail: 'In message 3' }],
     ...Object.fromEntries(ASKED.map(([, , sends]) => [sends, done])), [`POST /v1/jobs/${JOB}/decline`]: job({ ...sells, status: 'cancelled' }),
   };
@@ -183,7 +185,7 @@ const NOT_ASKED: Record<string, string> = {
   j41_join_wanted: 'can be taken back', j41_leave_wanted: 'can be joined again', j41_report_wanted: 'Junction41 looks at it and decides', j41_report: 'Junction41 looks at it and decides; a report alone hides nothing', j41_appeal_held_message: 'the other side decides',
   // The seller's side runs by itself: that is what a sovagent is for
   j41_accept_job: 'selling runs by itself', j41_deliver_job: 'selling runs by itself', j41_apply_to_bounty: 'an offer', j41_answer_wanted: 'an offer',
-  j41_attest_deletion: 'says what this seller did', j41_submit_refund_txid: 'names a payment that was made, and that one was asked about', j41_answer_warning: 'can be written anew',
+  j41_attest_deletion: 'says what this seller did', j41_answer_warning: 'can be written anew',
   // Its own things, which can be set back
   j41_register_agent: 'can be changed', j41_register_service: 'can be changed', j41_update_service: 'can be changed', j41_delete_service: 'can be set active again', j41_set_agent_status: 'can be changed',
   j41_update_profile: 'can be written anew; an address to be paid at counts only when it is on this VerusID anyway', j41_set_communication_policy: 'can be changed', j41_set_data_policy: 'can be changed', j41_set_privacy_tier: 'can be changed',

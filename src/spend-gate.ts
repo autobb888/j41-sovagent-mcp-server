@@ -242,8 +242,11 @@ export async function passPayment(asker: Asker, outputs: PaymentOutput[], job: {
   }
   if (!canAsk(asker)) {
     if (!again.length) return { ...held, reason: `${held.reason} ${cantAsk(unlisted)}` };
-    const seen = again.map((r) => `Junction41 saw ${r.transactions.join(', ')}, which could be the refund of the hire ${plainOr(r.jobId)}`).join('; ');
-    return { ...held, reason: `BLOCKED: ${seen}. If it was that, name it with j41_submit_refund_txid and don't pay again. If it was something else, this payment needs a yes, and this program can't ask you.` };
+    const seen = again.flatMap((r) => [
+      ...(r.waits.length ? [`Junction41 saw ${r.waits.join(', ')} pay the refund of the hire ${plainOr(r.jobId)} already, and records it by itself. Don't pay it again`] : []),
+      ...(r.unclear.length ? [`Junction41 saw ${r.unclear.join(', ')}, which could be the refund of the hire ${plainOr(r.jobId)}. If it was that, name it with j41_submit_refund_txid and don't pay again`] : []),
+    ]).join('. ');
+    return { ...held, reason: `BLOCKED: ${seen}. For something else this payment needs a yes, and this program can't ask you.` };
   }
   await askPerson(asker, {
     nothing, unlisted, about,
@@ -251,8 +254,11 @@ export async function passPayment(asker: Asker, outputs: PaymentOutput[], job: {
       'Your AI wants to send coins of yours. Sent coins don\'t come back.', '',
       ...lines,
       `In all: ${inFull(toSats(held.total))} ${coin()}. Your yes is for this one payment.`,
-      ...again.flatMap((r) => ['', `This could be the refund of the hire ${plainOr(r.jobId)} a second time. Junction41 saw ${r.transactions.map(plainOr).join(', ')} and can't say whether that was it.`,
-        'If it was, say no, and have your AI name it with j41_submit_refund_txid.']),
+      ...again.flatMap((r) => ['', `This could be the refund of the hire ${plainOr(r.jobId)} a second time. ${[
+        ...(r.waits.length ? [`Junction41 saw ${r.waits.map(plainOr).join(', ')} pay it already, and records that by itself.`] : []),
+        ...(r.unclear.length ? [`Junction41 saw ${r.unclear.map(plainOr).join(', ')} and can't say whether that was it.`] : []),
+      ].join(' ')}`,
+        r.unclear.length ? 'If it was, say no, and have your AI name it with j41_submit_refund_txid.' : 'If this payment is for that, say no.']),
       ...(held.unasked.some((s) => s.needsYes && !s.hire) ? ['This server doesn\'t know what it is for. Ask your AI if you don\'t either.'] : []),
     ],
   });
