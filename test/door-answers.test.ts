@@ -89,6 +89,15 @@ describe('what it answers', () => {
     says['POST /v1/harness/purchases'] = { status: 409, body: { code: 'wrong_state', cause: 'X' } };
     assert.deepEqual(await p.call('gateway_purchase', wish), { isError: true, error: DOOR.callCodes.wrong_state.what, code: 'wrong_state', cause: 'X' });
   });
+  it('a purchase that Junction41 can read waits for the owner, and what an AI reads says so before it asks for one', async () => {
+    says['POST /v1/harness/purchases'] = { body: { data: { id: ID, state: 'pending_approval', reason: 'readable' } } };
+    const r = await p.call('gateway_purchase', { ...wish, readableBy: 'junction41' });
+    assert.deepEqual([r.reason, r.reasonMeans, seen.at(-1)!.body.readableBy], ['readable', 'Junction41 can read it, and no rule of the owner allows that, so the owner is asked.', 'junction41']);
+    for (const name of ['gateway_price', 'gateway_purchase']) {
+      const { description } = (await p.client.listTools()).tools.find((t) => t.name === name)!.inputSchema.properties!.readableBy as { description: string };
+      assert.match(description, /Your person is asked/);
+    }
+  });
   it('a word that is newer than this server goes on as it came', async () => {
     says[`GET /v1/harness/purchases/${ID}`] = { body: { data: { id: ID, state: 'dreaming', reason: 'toString', sellerName: 'Marta' } } };
     assert.deepEqual(await p.call('gateway_purchases', { id: ID }), { isError: false, id: ID, state: 'dreaming', reason: 'toString', sellerName: 'Marta', othersWords: ['sellerName'] });

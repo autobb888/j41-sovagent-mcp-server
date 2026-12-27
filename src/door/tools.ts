@@ -47,7 +47,7 @@ const WISH = {
   datasetId: z.string().max(48).optional().describe('data'),
   whole: z.boolean().optional().describe('data: all of it'),
   question: z.object({}).passthrough().optional().describe('data: or some rows: {"where": [{"field", "op": "eq|in|gte|lte|contains", "value"}], "q", "sort": {"field", "dir"}, "limit"}'),
-  readableBy: z.literal('junction41').optional().describe('Allows a purchase that Junction41 can read. Only when your person agrees'),
+  readableBy: z.literal('junction41').optional().describe('agent: Junction41 may read it. Your person is asked then, unless a rule of theirs allows it'),
 };
 
 export function registerDoorTools(server: McpServer): void {
