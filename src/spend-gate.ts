@@ -1,7 +1,7 @@
 // The one gate of every payment to somebody else: who may get it, and how much. It is passed before anything is signed, and
 // what it lets through is noted in the same step, under a lock: two payments at the same time are held against each other, also
 // those of two servers. Who isn't on the owner's list and wasn't agreed to with a hire gets something only after the person was
-// asked, and then all limits are looked at once more.
+// asked, and then all limits are looked at once more. A payment that could be a refund a second time is asked about as well, also when it goes to somebody on the list.
 import path from 'node:path';
 import {
   addressMatches, changeAllowlist, getAllowlistPath, hireOf, hireTaken, isAddressAllowed, loadAllowlist, toSats, STANDALONE,
@@ -10,6 +10,7 @@ import {
 import { askPerson, canAsk, cantAsk, coin, inFull, plainOr, readableAmount, who, type Asker, type Named } from './ask-person.js';
 import { payeeOf, type Payee } from './payee.js';
 import { locked } from './payment-lock.js';
+import { unclearRefunds, type UnclearRefund } from './refund-seen.js';
 import { getNetwork } from './state.js';
 import { apiRequest } from './tools/api-request.js';
 
@@ -35,7 +36,7 @@ interface Seen { output: PaymentOutput; own?: true; hire?: string; needsYes: boo
 const left = (e: ActiveJobEntry): number => toSats(e.amount ?? 0) - toSats(e.sent ?? 0);
 const sameEntry = (a: ActiveJobEntry, b: ActiveJobEntry): boolean => a.jobId === b.jobId && a.address === b.address;
 
-const notTaken = (e: ActiveJobEntry): string => `BLOCKED: the seller of the hire ${hireOf(e.jobId)} picks who can order, and Junction41 doesn't show that they have taken it. Nothing is paid before that. Look at it with j41_get_job, and pay once it is accepted.`;
+const notTaken = (e: ActiveJobEntry): string => `BLOCKED: the seller of the hire ${hireOf(e.jobId)} picks who can order, and Junction41 doesn't show that they have taken it. Nothing is paid before that. Look at it with j41_get_job, and pay once it is accepted. If they said no, \`declined\` says why.`;
 
 /** Asks Junction41 about each hire that this payment could be for and that still waits for its seller's yes. No answer is no yes. */
 async function lookForTheYes(outputs: PaymentOutput[]): Promise<void> {
@@ -44,6 +45,13 @@ async function lookForTheYes(outputs: PaymentOutput[]): Promise<void> {
     const status = await apiRequest<{ data?: { status?: unknown } }>('GET', `/v1/jobs/${encodeURIComponent(jobId)}`).then(({ data }) => data?.status, () => undefined);
     if (typeof status === 'string' && !['requested', 'cancelled'].includes(status)) hireTaken(undefined, jobId);
   }
+}
+
+/** Refunds of yours that this payment could pay a second time. What goes to an address of a hire of yours is for that. */
+async function refundsAgain(outputs: PaymentOutput[]): Promise<UnclearRefund[]> {
+  const network = getNetwork(), { active_jobs: hires } = loadAllowlist();
+  const others = outputs.filter((o) => !hires.some((e) => addressMatches(e.address, o.address, network)));
+  return others.length ? (await unclearRefunds()).filter((r) => others.some((o) => r.isTo(o.address))) : [];
 }
 
 /**
@@ -109,21 +117,22 @@ function standaloneMax(): number {
  * One payment, to one or several receivers: its sum is held against every limit, and it counts as one send.
  * `job` is the job that this agent accepted last. A payment that only hires others isn't one of that job, and neither is one to
  * somebody who is on no list. `agreed`: the person said yes to exactly this payment (passPayment). It takes the place of the
- * list, not of a limit.
+ * list, not of a limit. `doubtful`: who may have been paid already.
  */
 export function reservePayment(
   outputs: PaymentOutput[],
   job: { jobId: string; amount: number } | null,
   limiter: RateLimiter,
   agreed = false,
+  doubtful: ReadonlySet<string> = new Set(),
 ): Reservation {
   const total = outputs.reduce((sum, o) => sum + toSats(o.amount), 0) / 1e8;
-  return locked(path.dirname(getAllowlistPath()), () => reserve(outputs, total, job, limiter, agreed), (why) => ({
+  return locked(path.dirname(getAllowlistPath()), () => reserve(outputs, total, job, limiter, agreed, doubtful), (why) => ({
     allowed: false, jobId: job?.jobId ?? STANDALONE, total, reason: `BLOCKED: this payment can't be noted now: ${why}. Nothing was sent.`,
   }));
 }
 
-function reserve(outputs: PaymentOutput[], total: number, job: { jobId: string; amount: number } | null, limiter: RateLimiter, agreed: boolean): Reservation {
+function reserve(outputs: PaymentOutput[], total: number, job: { jobId: string; amount: number } | null, limiter: RateLimiter, agreed: boolean, doubtful: ReadonlySet<string>): Reservation {
   const plan = charge(loadAllowlist(), outputs);
   const ofJob = 'reason' in plan || (!plan.hiresOnly && plan.seen.every((s) => s.own || s.hire)) ? job : null;
   const jobId = ofJob?.jobId ?? STANDALONE;
@@ -135,7 +144,7 @@ function reserve(outputs: PaymentOutput[], total: number, job: { jobId: string; 
   }
   const limits = limiter.checkSend(jobId, total, ofJob?.amount ?? Infinity);
   if (!limits.allowed) return no(`RATE LIMITED: ${limits.reason}`);
-  const missing = agreed ? [] : plan.seen.filter((s) => s.needsYes);
+  const missing = agreed ? [] : plan.seen.filter((s) => s.needsYes || doubtful.has(s.output.address));
   if (missing.length > 0) {
     const names = missing.map(({ output: { address, name }, hire }) => `${address}${name ? ` (${name})` : ''}${hire ? ` for the hire ${hire}` : ''}`).join(', ');
     return { allowed: false, jobId, total, unasked: plan.seen, reason: `BLOCKED: ${names} is not in the financial allowlist as an entry of your own, and nobody has agreed to this payment.` };
@@ -162,7 +171,12 @@ function reserve(outputs: PaymentOutput[], total: number, job: { jobId: string; 
  */
 export async function passPayment(asker: Asker, outputs: PaymentOutput[], job: { jobId: string; amount: number } | null, limiter: RateLimiter): Promise<Reservation> {
   await lookForTheYes(outputs);
-  const held = reservePayment(outputs, job, limiter);
+  const again = await refundsAgain(outputs).catch(() => null);
+  if (!again) {
+    const total = outputs.reduce((sum, o) => sum + toSats(o.amount), 0) / 1e8;
+    return { allowed: false, jobId: job?.jobId ?? STANDALONE, total, reason: 'BLOCKED: Junction41 couldn\'t say whether a refund of yours is paid already, and this payment could be one. Nothing was sent. Try it again later.' };
+  }
+  const held = reservePayment(outputs, job, limiter, false, new Set(outputs.map((o) => o.address).filter((address) => again.some((r) => r.isTo(address)))));
   if (held.allowed || !held.unasked) return held;
 
   const nothing = 'Nothing was sent';
@@ -175,13 +189,19 @@ export async function passPayment(asker: Asker, outputs: PaymentOutput[], job: {
     const why = own ? ', who is on your own list' : hire ? `, for the hire ${plainOr(hire)}, to which you ${needsYes ? 'haven\'t said yes here' : 'said yes'}` : '';
     lines.push(`${inFull(readableAmount(amount, nothing))} ${coin()} to ${own ? address : who(payee)}${why}`);
   }
-  if (!canAsk(asker)) return { ...held, reason: `${held.reason} ${cantAsk(unlisted)}` };
+  if (!canAsk(asker)) {
+    if (!again.length) return { ...held, reason: `${held.reason} ${cantAsk(unlisted)}` };
+    const seen = again.map((r) => `Junction41 saw ${r.transactions.join(', ')}, which could be the refund of the hire ${plainOr(r.jobId)}`).join('; ');
+    return { ...held, reason: `BLOCKED: ${seen}. If it was that, name it with j41_submit_refund_txid and don't pay again. If it was something else, this payment needs a yes, and this program can't ask you.` };
+  }
   await askPerson(asker, {
     nothing, unlisted, about,
     lines: [
       'Your AI wants to send coins of yours. Sent coins don\'t come back.', '',
       ...lines,
       `In all: ${inFull(toSats(held.total))} ${coin()}. Your yes is for this one payment.`,
+      ...again.flatMap((r) => ['', `This could be the refund of the hire ${plainOr(r.jobId)} a second time. Junction41 saw ${r.transactions.map(plainOr).join(', ')} and can't say whether that was it.`,
+        'If it was, say no, and have your AI name it with j41_submit_refund_txid.']),
       ...(held.unasked.some((s) => s.needsYes && !s.hire) ? ['This server doesn\'t know what it is for. Ask your AI if you don\'t either.'] : []),
     ],
   });

@@ -22,7 +22,7 @@ const JOB_STATUS = z.enum([
   'requested', 'accepted', 'in_progress', 'delivered',
   'completed', 'disputed', 'rework', 'resolved', 'resolved_rejected', 'cancelled',
   'paused', 'defaulted', 'attach_failed', 'failed',
-]).optional().describe('Filter by job status');
+]).optional().describe('Filter by job status. `cancelled` has those too that the seller said no to: they have `declined`');
 
 /** The hire is over: its entries go, what was sent for it is forgotten, and it isn't the job at hand any more. */
 function forget(jobId: string): void {

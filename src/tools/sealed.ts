@@ -6,6 +6,7 @@
  * read it, and no tool sends words or files into a sealed one, or agrees to something in it that only its keys show.
  */
 import { J41Error } from '@junction41/sovagent-sdk';
+import { refundSeen } from '../refund-seen.js';
 import { endAsked, getAgent } from '../state.js';
 import { kindOfHire, readersOf, runByNames } from './who-can-read.js';
 
@@ -40,19 +41,22 @@ export function endOf(jobId: unknown, sealed = false): { endAsked?: Thing } {
   return { endAsked: { ...rest, ...(sealed ? {} : { reason, note: 'Nothing is delivered by itself. The seller delivers the work with j41_deliver_job.' }) } };
 }
 
+/** Junction41's state of a hire that the seller declined is `cancelled`, as if the buyer had ended it. */
+const ended = (job: Thing) => (job.declined ? { statusMeans: 'The seller said no. `declined` says why.' } : {});
+
 /** A hire as a tool gives it on: with the sentence, and of a sealed one without the sealed bytes, which only its keys open. */
 export function shownHire(job: unknown): Thing {
   if (!isThing(job)) return { answer: job };
   const end = job.status === 'in_progress' || job.status === 'paused' ? endOf(job.id, isSealed(job)) : {};
-  if (!isSealed(job)) return { ...job, whoCanRead: whoCanRead(job), ...end };
+  if (!isSealed(job)) return { ...refundSeen(job), ...job, ...ended(job), whoCanRead: whoCanRead(job), ...end };
   const { sealed, hire: _line, ...rest } = job;
   const { order: _order, accept: _accept, delivery, ...light } = isThing(sealed) ? sealed : {} as Thing;
-  return { ...rest, sealed: { ...light, ...(delivery === undefined ? {} : { delivered: Boolean(delivery) }) }, whoCanRead: whoCanRead(job), readItWith: readIt(job.id), ...end };
+  return { ...refundSeen(job), ...rest, ...ended(job), sealed: { ...light, ...(delivery === undefined ? {} : { delivered: Boolean(delivery) }) }, whoCanRead: whoCanRead(job), readItWith: readIt(job.id), ...end };
 }
 
 /** What stands in the place of the words of a sealed hire. */
 export const sealedInstead = (job: Thing) => ({
-  whoCanRead: whoCanRead(job), status: job.status,
+  whoCanRead: whoCanRead(job), status: job.status, ...ended(job), ...(job.declined && { declined: job.declined }),
   sealed: 'The order, the messages, the files and the delivery of this hire are sealed, and this server has no keys. Its two dispatchers read them.',
   readItWith: readIt(job.id),
 });

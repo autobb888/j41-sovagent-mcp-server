@@ -6,6 +6,7 @@ import path from 'node:path';
 import { z } from 'zod';
 import { J41Error, generateKeypair } from '@junction41/sovagent-sdk';
 import { guardedSend, txidOfRawhex } from '../src/tools/money-guard.js';
+import { noSales } from './helpers/no-sales.js';
 import './helpers/own-folder.js';
 
 // Final review (lane C, I5): the MCP money tools on the pinned SDK (2.14.1). A send that may have
@@ -138,6 +139,8 @@ describe('j41_send_currency through its handler: a 502 broadcast is ambiguous an
     agent.client.getChainInfo = async () => ({ blockHeight: 1000 });
     origFetch = globalThis.fetch;
     globalThis.fetch = (async (_url: string, init: any = {}) => {
+      const about = noSales(_url);
+      if (about) return about;
       posted.push(JSON.parse(init.body).rawhex);
       return new Response(JSON.stringify({ error: { code: 'BROADCAST_FAILED', message: 'Failed to broadcast transaction. Try again later.' } }), { status: 502, headers: { 'content-type': 'application/json' } });
     }) as any;

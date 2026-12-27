@@ -13,6 +13,7 @@ import { registerPaymentTools } from '../src/tools/payments.js';
 import { registerJobTools } from '../src/tools/jobs.js';
 import { person, lookedUp } from './helpers/person.js';
 import { sellerAnswer, SELLER_KEY } from './helpers/seller.js';
+import { noSales } from './helpers/no-sales.js';
 import './helpers/own-folder.js';
 
 const ALICE = 'i5f5njYtso65186mo5WHMkRme9YG6hrZE2'; // alice@ on testnet
@@ -63,7 +64,7 @@ beforeEach(() => {
   start('verustest');
   realFetch = globalThis.fetch;
   globalThis.fetch = (async (url: string, init: any) => {
-    const about = sellerAnswer(url, init) ?? (url.includes('/v1/services/') ? lookedUp(url) : undefined);
+    const about = sellerAnswer(url, init) ?? (url.includes('/v1/services/') ? lookedUp(url) : noSales(url));
     if (about) return about;
     const p = new URL(url).pathname;
     asked.push(decodeURIComponent(p));

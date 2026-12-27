@@ -3,6 +3,7 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import { J41Error } from '@junction41/sovagent-sdk';
+import { refundSeenOf } from '../refund-seen.js';
 import { getIdentityInfo, requireState, AgentState } from '../state.js';
 import { apiRequest } from './api-request.js';
 import { errorResult } from './error.js';
@@ -52,8 +53,9 @@ export function registerWarningTools(server: McpServer): void {
     async () => {
       try {
         requireState(AgentState.Authenticated);
-        const { data } = await apiRequest<{ data: unknown }>('GET', '/v1/me/warnings');
-        return { content: [{ type: 'text' as const, text: JSON.stringify(data, null, 2) }] };
+        const { data } = await apiRequest<{ data: { jobId?: string | null; payBack?: number | null }[] }>('GET', '/v1/me/warnings');
+        const all = await Promise.all(data.map(async (one) => ({ ...(one.payBack && one.jobId ? await refundSeenOf(one.jobId) : {}), ...one })));
+        return { content: [{ type: 'text' as const, text: JSON.stringify(all, null, 2) }] };
       } catch (err) {
         return errorResult(err);
       }

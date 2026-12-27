@@ -16,6 +16,7 @@ import { sweepActiveJobs, RateLimiter } from '../src/allowlist.js';
 import { iAddressOf } from '../src/names.js';
 import { person, lookedUp } from './helpers/person.js';
 import { sellerAnswer, SELLER_KEY } from './helpers/seller.js';
+import { noSales } from './helpers/no-sales.js';
 import './helpers/own-folder.js';
 
 const kp = generateKeypair('verustest');
@@ -68,7 +69,7 @@ beforeEach(() => {
   agent.sendMultiPayment = async (outputs: Sent) => { const t = await onSend(); sent.push(outputs); return t; };
   realFetch = globalThis.fetch;
   globalThis.fetch = (async (url: string, init: any = {}) => {
-    const about = sellerAnswer(url, init) ?? lookedUp(url);
+    const about = sellerAnswer(url, init) ?? lookedUp(url) ?? noSales(url);
     if (about) return about;
     const p = new URL(url).pathname, method = init.method ?? 'GET', body = init.body ? JSON.parse(init.body) : undefined;
     if (p !== '/v1/warnings') calls.push({ method, path: p, body }); // who is warned about: warned-accounts.test.ts

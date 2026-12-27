@@ -6,6 +6,7 @@ import path from 'node:path';
 import { z } from 'zod';
 import { J41Error, generateKeypair } from '@junction41/sovagent-sdk';
 import { guardedSend, txidOfRawhex } from '../src/tools/money-guard.js';
+import { noSales } from './helpers/no-sales.js';
 import './helpers/own-folder.js';
 
 // Final review (lane C, I5), continued in its own process (the rate limiter is a process singleton):
@@ -58,6 +59,8 @@ describe('j41_send_multi_payment and j41_transfer_funds through their handlers',
     agent.client.getChainInfo = async () => ({ blockHeight: 1000 });
     origFetch = globalThis.fetch;
     globalThis.fetch = (async (_url: string, init: any = {}) => {
+      const about = noSales(_url);
+      if (about) return about;
       posted.push(JSON.parse(init.body).rawhex);
       throw Object.assign(new TypeError('fetch failed'), { cause: Object.assign(new Error('socket hang up'), { code: 'ECONNRESET' }) });
     }) as any;

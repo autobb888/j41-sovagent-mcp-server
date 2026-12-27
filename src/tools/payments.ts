@@ -257,7 +257,8 @@ export function registerPaymentTools(server: McpServer): void {
     'Per audit 2026-06-02 C2, the `changeAddress` and `sourceAddress` parameters were removed — they bypassed ' +
     'the financial allowlist (sending dust to an allowlisted addr while routing the entire UTXO change to an attacker). ' +
     'The change goes to the agent\'s own R-address. ' +
-    'Who isn\'t on the owner\'s list and wasn\'t agreed to with a hire is paid only after the person was asked and said yes, within the limits.',
+    'Who isn\'t on the owner\'s list and wasn\'t agreed to with a hire is paid only after the person was asked and said yes, within the limits. ' +
+    'Before a refund look at j41_get_job: where `refundSeen` stands, it may be paid already.',
     {
       to: z.string().min(1).describe('Destination: R-address, i-address, or full name (e.g. "alice@"), which is paid at its own i-address. For a hire: the address of its invoice, not a name'),
       amount: z.coerce.number().positive().describe('Amount in VRSC (not satoshis)'),

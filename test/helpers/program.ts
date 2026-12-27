@@ -12,6 +12,7 @@ import { generateKeypair, offerHash, signMessage, writeOffer } from '@junction41
 import { registerAllTools } from '../../src/tools/index.js';
 import { iAddressOf } from '../../src/names.js';
 import * as state from '../../src/state.js';
+import { noSales } from './no-sales.js';
 import { sellerAnswer, SELLER_KEY, type SellerSays } from './seller.js';
 import './own-folder.js';
 
@@ -68,6 +69,7 @@ export async function program({ capabilities = { elicitation: {} } as object, as
     const json = (answer: unknown, status = 200) => new Response(JSON.stringify(answer), { status, headers: { 'content-type': 'application/json' } });
     const keys = /^GET \/v1\/identity\/(i[^/]+)\/keys$/.exec(at)?.[1];
     if (keys && !(at in w.answers)) return json({ data: { iaddress: keys, name: keys === ALICE ? 'alice.VRSCTEST@' : undefined } });
+    if (!(at in w.answers) && noSales(u)) return noSales(u)!;
     if (!(at in w.answers)) return json({ error: { code: 'NOT_FOUND', message: at } }, 404);
     const answer = w.answers[at];
     if (typeof answer !== 'function') return json({ data: answer });

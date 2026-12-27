@@ -15,6 +15,7 @@ import { registerAllTools } from '../src/tools/index.js';
 import { iAddressOf } from '../src/names.js';
 import * as state from '../src/state.js';
 import { sellerAnswer, SELLER_KEY, type SellerSays } from './helpers/seller.js';
+import { noSales } from './helpers/no-sales.js';
 import './helpers/own-folder.js';
 
 const ofSdk = createRequire(createRequire(import.meta.url).resolve('@junction41/sovagent-sdk'));
@@ -85,7 +86,7 @@ beforeEach(async () => {
   globalThis.fetch = (async (u: string, init: any = {}) => {
     const url = new URL(u), p = decodeURIComponent(url.pathname), method = init.method ?? 'GET', body = init.body ? JSON.parse(init.body) : undefined;
     const json = (answer: unknown, status = 200) => new Response(JSON.stringify(answer), { status, headers: { 'content-type': 'application/json' } });
-    const about = sellerAnswer(u, init, says);
+    const about = sellerAnswer(u, init, says) ?? noSales(u);
     if (about) return about;
     got.push(p);
     const keys = /^\/v1\/identity\/([^/]+)\/keys$/.exec(p)?.[1];

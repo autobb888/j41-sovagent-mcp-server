@@ -8,11 +8,12 @@ import { generateKeypair } from '@junction41/sovagent-sdk';
 import { RateLimiter, STANDALONE, sendsPath } from '../src/allowlist.js';
 import * as state from '../src/state.js';
 import { registerPaymentTools } from '../src/tools/payments.js';
+import { noSales } from './helpers/no-sales.js';
 import './helpers/own-folder.js';
 
 const PAYEE = generateKeypair('verustest').address;
 const HOUR = 3_600_000;
-let dir: string, sent: number, answers: () => Promise<string>;
+let dir: string, sent: number, answers: () => Promise<string>, realFetch: typeof fetch;
 let send: (args: object) => Promise<any>;
 registerPaymentTools({ tool: (name: string, _d: string, _s: unknown, handler: any) => { if (name === 'j41_send_currency') send = handler; } } as any);
 const pay = async (amount: number) => JSON.parse((await send({ to: PAYEE, amount })).content[0].text);
@@ -27,11 +28,13 @@ beforeEach(() => {
   state.initAgent({ apiUrl: 'https://api.example.test', wif: generateKeypair('verustest').wif, network: 'verustest' });
   state.setState(state.AgentState.Authenticated);
   state.getRateLimiter().resume();
+  realFetch = globalThis.fetch;
+  globalThis.fetch = (async (url: string) => noSales(url) ?? new Response('{}', { status: 404 })) as typeof fetch;
   sent = 0;
   answers = async () => 'ab'.repeat(32);
   Object.assign(state.getAgent(), { login: async () => 'x', sendCurrency: async () => { const txid = await answers(); sent++; return txid; } });
 });
-afterEach(() => { state.resetAgent(); delete process.env.J41_ALLOWLIST_PATH; fs.chmodSync(dir, 0o700); fs.rmSync(dir, { recursive: true, force: true }); });
+afterEach(() => { globalThis.fetch = realFetch; state.resetAgent(); delete process.env.J41_ALLOWLIST_PATH; fs.chmodSync(dir, 0o700); fs.rmSync(dir, { recursive: true, force: true }); });
 
 describe('the limits after a restart', () => {
   it('a payment is in the file, readable only by its owner, when it goes out', async () => {

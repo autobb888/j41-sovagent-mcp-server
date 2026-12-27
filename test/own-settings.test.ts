@@ -73,6 +73,7 @@ before(async () => {
       case '/auth/consent/verify': return json({ success: true, identityAddress: OWN, identityName: 'shop.agentplatform' }, { 'set-cookie': 'verus_session=s; Path=/' });
       case '/v1/me/identity/raw': return json(identityOf(onChain));
       case '/v1/tx/utxos': return json({ utxos: coins });
+      case '/v1/me/jobs': return json([]);
       case '/v1/tx/info': return json({ blockHeight: 1000 });
       case '/v1/tx/broadcast': broadcast.push(body.rawhex); return json({ txid: Transaction.fromHex(body.rawhex, networks.verustest).getId() });
       case '/v1/onboard': return plain(body.signature ? { onboardId: 'o1', status: 'pending' } : { status: 'challenge', challenge: 'sign this', token: 't', identity: registered!.identity });

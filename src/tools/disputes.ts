@@ -2,6 +2,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import { buildDisputeRespondMessage, buildDisputeWithdrawMessage, buildReworkAcceptMessage, type Job } from '@junction41/sovagent-sdk';
 import { plainOr, type Asker } from '../ask-person.js';
+import { refundSeenOf } from '../refund-seen.js';
 import { getAgent, requireState, signWithAgentBuilt, AgentState } from '../state.js';
 import { apiRequest } from './api-request.js';
 import { errorResult } from './error.js';
@@ -10,6 +11,10 @@ import { jobHashForSigning } from './dispute-messages.js';
 import { askStep, ordered, sellerOf } from './ask-step.js';
 import { notWhenSealed, plain, whoCanRead, withoutShownWords } from './sealed.js';
 import { reworkYes, type Dispute } from './signed-steps.js';
+
+interface DisputeAnswer { dispute?: { action?: unknown; refund_owed?: unknown; refund_txid?: unknown } }
+/** Whether an answer about a dispute says that money is still to go back. */
+const isRefundOpen = ({ dispute }: DisputeAnswer): boolean => Boolean(dispute) && !dispute!.refund_txid && (dispute!.action === 'refund' || Number(dispute!.refund_owed) > 0);
 
 /** The person says yes to a refund of more than the seller's own terms promise. What those promise is owed, and nobody is asked. */
 async function moreThanPromised(asker: Asker, job: Job, percent: number, message: string): Promise<void> {
@@ -138,7 +143,7 @@ export function registerDisputeTools(server: McpServer): void {
   server.tool(
     'j41_get_dispute',
     'Get dispute details for a job. In a sealed hire either side can show single lines: `shownLines` says how many, by whom and when, and the command that checks and shows them. ' +
-    'What they say isn\'t given here.',
+    'What they say isn\'t given here. `refundSeen`: the refund may be paid already, so don\'t pay it again.',
     {
       jobId: z.string().min(1).describe('Job ID'),
     },
@@ -146,12 +151,12 @@ export function registerDisputeTools(server: McpServer): void {
       try {
         requireState(AgentState.Authenticated);
         // Final review I6: the route answers { dispute: {...} } (no `data` envelope): the whole body.
-        const result = await apiRequest<unknown>(
+        const result = await apiRequest<DisputeAnswer>(
           'GET',
           `/v1/jobs/${encodeURIComponent(jobId)}/dispute`,
         );
         return {
-          content: [{ type: 'text' as const, text: JSON.stringify(withoutShownWords(result, jobId), null, 2) }],
+          content: [{ type: 'text' as const, text: JSON.stringify({ ...(isRefundOpen(result) ? await refundSeenOf(jobId) : {}), ...(withoutShownWords(result, jobId) as object) }, null, 2) }],
         };
       } catch (err) {
         return errorResult(err);
@@ -162,6 +167,7 @@ export function registerDisputeTools(server: McpServer): void {
   server.tool(
     'j41_submit_refund_txid',
     'Submit a refund transaction ID for a disputed job (seller side). Records the txid of a refund you already sent; it sends nothing. ' +
+    'Where `refundSeen` of j41_get_job or j41_get_dispute names a transaction that you sent for the refund, submit that one and don\'t pay again. ' +
     'An error with code ALREADY_SUBMITTED means a refund txid is already recorded: do not refund again.',
     {
       jobId: z.string().min(1).describe('Job ID'),
