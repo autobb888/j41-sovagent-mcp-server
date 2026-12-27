@@ -31,6 +31,8 @@ export interface ActiveJobEntry {
    * beyond it is asked about when it is paid. Not there: an entry from before 2.6.0, or one of the dispatcher's.
    */
   agreed?: number;
+  /** The part of it that is the hire itself, without what came on top later. Not there: an entry from before 3.0, or one of the dispatcher's. */
+  price?: number;
   /** The i-address of the seller who was hired. */
   seller?: string;
   /** The seller picks who can order, and their yes hasn't been seen yet: nothing is paid for it before. */
@@ -409,7 +411,7 @@ export function addHire(filePath: string | undefined, jobId: string, hire: { sel
   return changeAllowlist(filePath, (list) => {
     const added = new Date().toISOString();
     const add = (address: string | undefined, id: string, amount: number) => {
-      if (address && !list.active_jobs.some((e) => e.jobId === id)) list.active_jobs.push({ address, jobId: id, added, amount, agreed: amount, ...(hire.iAddress && { seller: hire.iAddress }), ...(hire.waits && { waits: true }) });
+      if (address && !list.active_jobs.some((e) => e.jobId === id)) list.active_jobs.push({ address, jobId: id, added, amount, agreed: amount, price: amount, ...(hire.iAddress && { seller: hire.iAddress }), ...(hire.waits && { waits: true }) });
     };
     add(hire.seller, jobId, hire.amount);
     add(hire.fee, `${FEE_PREFIX}${jobId}`, feeOf(hire.amount));
@@ -502,13 +504,13 @@ let apiOutageSince: number | null = null;
  */
 const ENDED = ['completed', 'resolved', 'resolved_rejected', 'cancelled', 'defaulted', 'attach_failed', 'failed'];
 
-interface SweptJob { status?: unknown; failureReason?: unknown; payment?: { retryUsed?: unknown } | null }
+export interface SweptJob { status?: unknown; failureReason?: unknown; payment?: { retryUsed?: unknown } | null }
 
 /**
  * A payment that was double spent, or that never got into a block and ran out, fails the hire. Junction41 then takes one more payment for it, so the
  * hire isn't over before that one is used (`retryUsed`).
  */
-function isOver(job: SweptJob): boolean {
+export function isOver(job: SweptJob): boolean {
   const mayPayAgain = job.status === 'failed'
     && ['PAYMENT_DOUBLE_SPENT', 'PAYMENT_EXPIRED'].includes(String(job.failureReason)) && job.payment?.retryUsed === false;
   return ENDED.includes(String(job.status)) && !mayPayAgain;

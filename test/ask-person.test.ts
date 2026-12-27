@@ -15,6 +15,7 @@ import { registerAllTools } from '../src/tools/index.js';
 import { iAddressOf } from '../src/names.js';
 import * as state from '../src/state.js';
 import { sellerAnswer, SELLER_KEY, type SellerSays } from './helpers/seller.js';
+import { asHired } from './helpers/hire.js';
 import { noSales } from './helpers/no-sales.js';
 import './helpers/own-folder.js';
 
@@ -105,7 +106,7 @@ beforeEach(async () => {
     if (p === '/v1/tx/utxos') return json({ data: { utxos: wallet } });
     if (p === '/v1/tx/info') return json({ data: { blockHeight: 1000 } });
     if (p === '/v1/services/s1') return listing ? json({ data: listing }) : json({ error: { code: 'NOT_FOUND', message: 'x' } }, 404);
-    if (p === `/v1/jobs/${JOB}`) return json({ data: job });
+    if (p === `/v1/jobs/${JOB}`) return json({ data: { ...asHired({ ...job, payment: { address: payAt, platformFeeAddress: FEE } }) } });
     if (p === `/v1/jobs/${JOB}/extensions` && method === 'GET') return json({ data: extensions });
     if (p === `/v1/jobs/${JOB}/dispute`) return json({ dispute });
     if (p === '/v1/bounties/b1') return json({ data: bounty });

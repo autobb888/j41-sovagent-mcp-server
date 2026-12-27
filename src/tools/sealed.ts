@@ -42,7 +42,7 @@ export function endOf(jobId: unknown, sealed = false): { endAsked?: Thing } {
 }
 
 /** Junction41's state of a hire that the seller declined is `cancelled`, as if the buyer had ended it. */
-const ended = (job: Thing) => (job.declined ? { statusMeans: 'The seller said no. `declined` says why.' } : {});
+export const ended = (job: Thing) => (job.declined ? { statusMeans: 'The seller said no. `declined` says why.' } : {});
 
 /** A hire as a tool gives it on: with the sentence, and of a sealed one without the sealed bytes, which only its keys open. */
 export function shownHire(job: unknown): Thing {

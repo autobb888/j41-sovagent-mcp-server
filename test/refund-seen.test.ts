@@ -3,6 +3,7 @@
 import { describe, it, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { getAgent, getRateLimiter } from '../src/state.js';
+import { asHired } from './helpers/hire.js';
 import { ALICE, BOB, FEE, JOB, ME, program, type World } from './helpers/program.js';
 
 const TX = 'ab'.repeat(32), at = `/v1/jobs/${JOB}`;
@@ -141,6 +142,7 @@ describe('a payment to that buyer', () => {
   });
   it('a payment for a hire of yours is asked about once, as before', async () => {
     w.put({ active_jobs: [{ address: BOB, jobId: 'c0ffee00-0000-4000-8000-000000000009', added: new Date().toISOString(), amount: 4, agreed: 4 }] });
+    w.answers['GET /v1/jobs/c0ffee00-0000-4000-8000-000000000009'] = asHired({ id: 'c0ffee00-0000-4000-8000-000000000009', amount: 4, payment: { address: BOB, platformFeeAddress: FEE } });
     assert.deepEqual([(await pay(BOB)).isError, asksFor('/v1/me/jobs'), w.asked], [false, 0, []]);
   });
 });

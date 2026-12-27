@@ -16,6 +16,7 @@ import { sweepActiveJobs, RateLimiter } from '../src/allowlist.js';
 import { iAddressOf } from '../src/names.js';
 import { person, lookedUp } from './helpers/person.js';
 import { sellerAnswer, SELLER_KEY } from './helpers/seller.js';
+import { asHired } from './helpers/hire.js';
 import { noSales } from './helpers/no-sales.js';
 import './helpers/own-folder.js';
 
@@ -64,7 +65,7 @@ beforeEach(() => {
   state.getRateLimiter().resume();
   const agent = state.getAgent() as any;
   agent.login = async () => 'tok';
-  agent.createJob = async (d: any) => ({ id: JOB, amount: d.amount, payment: { address: SELLER, platformFeeAddress: FEE } });
+  agent.createJob = async (d: any) => { jobs[JOB] = asHired({ id: JOB, amount: d.amount, payment: { address: SELLER, platformFeeAddress: FEE } }); return jobs[JOB]; };
   agent.sendCurrency = async (address: string, amount: number) => { const t = await onSend(); sent.push([{ address, amount }]); return t; };
   agent.sendMultiPayment = async (outputs: Sent) => { const t = await onSend(); sent.push(outputs); return t; };
   realFetch = globalThis.fetch;
@@ -165,7 +166,7 @@ describe('what a hire may cost at most', () => {
 
   it('two hires of one seller are two amounts', async () => {
     await hire(4);
-    (state.getAgent() as any).createJob = async () => ({ id: 'job-2', payment: { address: SELLER, platformFeeAddress: FEE } });
+    (state.getAgent() as any).createJob = async () => { jobs['job-2'] = asHired({ id: 'job-2', amount: 3, payment: { address: SELLER, platformFeeAddress: FEE } }); return jobs['job-2']; };
     await hire(3);
     await pay(SELLER, 3); // exactly the second hire
     assert.deepEqual(list().active_jobs.filter((e: any) => e.address === SELLER).map((e: any) => e.sent ?? 0), [0, 3]);
@@ -188,6 +189,7 @@ describe('what a hire may cost at most', () => {
 
   it('an entry from before, without an amount, has no limit of its own, and each payment is asked about', async () => {
     put({ active_jobs: [{ address: SELLER, jobId: 'old', added: 'x' }] });
+    jobs.old = asHired({ id: 'old', amount: 5, buyerVerusId: 'iJhCezBExJHvtyH3fGhNnt2NhU4Ztkf2yq', payment: { address: SELLER, platformFeeAddress: FEE } });
     assert.equal((await pay(SELLER, 5)).txid, TXID);
     later(60);
     assert.equal((await pay(SELLER, 5)).txid, TXID);

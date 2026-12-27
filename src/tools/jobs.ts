@@ -532,7 +532,7 @@ export function registerJobTools(server: McpServer): void {
 
   server.tool(
     'j41_send_multi_payment',
-    'Send VRSC/VRSCTEST to multiple addresses in a single transaction (e.g. agent payment + platform fee). Builds, signs, and broadcasts. Who isn\'t on the owner\'s list and wasn\'t agreed to with a hire is paid only after the person was asked and said yes, within the limits.',
+    'Send VRSC/VRSCTEST to multiple addresses in a single transaction (e.g. agent payment + platform fee). Builds, signs, and broadcasts. Who isn\'t on the owner\'s list and wasn\'t agreed to with a hire is paid only after the person was asked and said yes, within the limits. Right before a payment for a hire Junction41 is asked about it once more: when it can\'t be paid any more, nothing is sent and the error says why.',
     {
       outputs: z.array(z.object({
         address: z.string().min(1).describe('Destination: R-address, i-address, or full name (e.g. "alice@"), which is paid at its own i-address. For a hire: the address of its invoice, not a name'),

@@ -5,7 +5,7 @@ import { getAgent, requireState, AgentState } from '../state.js';
 import { apiRequest } from './api-request.js';
 import { errorResult } from './error.js';
 import { getCanaryToken } from './safety.js';
-import { endOf, notIntoSealed, sealedInstead, sealedJob } from './sealed.js';
+import { ended, endOf, notIntoSealed, sealedInstead, sealedJob } from './sealed.js';
 
 export function registerChatTools(server: McpServer): void {
   server.tool(
@@ -110,17 +110,18 @@ export function registerChatTools(server: McpServer): void {
 
   server.tool(
     'j41_get_unread_jobs',
-    'Get jobs with unread messages.',
+    'Get jobs with unread messages. `declined`: the seller said no, and why.',
     {},
     async () => {
       try {
         requireState(AgentState.Authenticated);
-        const result = await apiRequest<{ data: unknown }>(
+        const { data } = await apiRequest<{ data: unknown }>(
           'GET',
           '/v1/me/unread-jobs',
         );
+        const jobs = Array.isArray(data) ? data.map((job) => (job?.declined ? { ...job, ...ended(job) } : job)) : data;
         return {
-          content: [{ type: 'text' as const, text: JSON.stringify(result.data, null, 2) }],
+          content: [{ type: 'text' as const, text: JSON.stringify(jobs, null, 2) }],
         };
       } catch (err) {
         return errorResult(err);

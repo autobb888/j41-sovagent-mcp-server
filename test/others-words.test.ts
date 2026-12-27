@@ -82,7 +82,7 @@ describe('every answer of Junction41, by its rules/api.json', () => {
   it('each field that a table names as somebody\'s is one that there is', () => {
     const all = new Set(answers.flatMap(([, form]) => saying(made(form, WORD), WORD).map((f) => `.${f.replaceAll('[]', '')}`)));
     const ofThisServer = ['endAsked.reason', 'data', '*'], page = ['name', 'tagline', 'about', 'contact'].map((f) => `profile.${f}`); // the rulebook calls the page of a brand "anything"
-    assert.deepEqual([...new Set(Object.values(OTHERS).flatMap((o) => o.split(' ')))].filter((o) => ![...ofThisServer, ...page].includes(o) && ![...all].some((f) => f.endsWith(`.${o}`) || f.endsWith(`.${o}.key`))), []);
+    assert.deepEqual([...new Set(Object.values(OTHERS).flatMap((o) => o.split(' ')))].map((o) => o.replace('^', '')).filter((o) => ![...ofThisServer, ...page].includes(o) && ![...all].some((f) => f.endsWith(`.${o}`) || f.endsWith(`.${o}.key`))), []);
   });
 
   it('and the same in a refusal, for whatever an error brings along', () => {
@@ -99,7 +99,7 @@ describe('words of others are marked', () => {
   it('every tool of the table is a tool, and each that reads is tried below', async () => {
     const names = (await w.tools()).map((t) => t.name);
     assert.deepEqual(Object.keys(OTHERS).filter((n) => !names.includes(n)), []);
-    const steps = ['j41_get_brand' /* skills-and-brands.test.ts */, 'j41_post_wanted', 'j41_join_wanted', 'j41_answer_wanted', 'j41_create_job', 'j41_accept_job', 'j41_deliver_job', 'j41_complete_job', 'j41_cancel_job', 'j41_decline_job', 'j41_dispute_job', 'j41_download_file', 'j41_workspace_read_file', 'j41_workspace_list_directory', 'j41_workspace_write_file'];
+    const steps = ['j41_get_brand' /* skills-and-brands.test.ts */, 'j41_send_currency', 'j41_send_multi_payment' /* hire-asked-again.test.ts */, 'j41_post_wanted', 'j41_join_wanted', 'j41_answer_wanted', 'j41_create_job', 'j41_accept_job', 'j41_deliver_job', 'j41_complete_job', 'j41_cancel_job', 'j41_decline_job', 'j41_dispute_job', 'j41_download_file', 'j41_workspace_read_file', 'j41_workspace_list_directory', 'j41_workspace_write_file'];
     assert.deepEqual(Object.keys(OTHERS).filter((n) => !(n in READ) && !steps.includes(n)), []);
   });
 
@@ -120,7 +120,7 @@ describe('words of others are marked', () => {
         const fields = saying(given, words).map((f) => f.replace(/^\d+/, '[]')), missing = fields.filter((f) => !marked.includes(f));
         if (words === SAID) assert.deepEqual(missing.filter((f) => f !== 'ifTheDataIsBad' && !REVIEWED.some((x) => short(f) === x || short(f).endsWith(`.${x}`))), [], 'neither marked nor known as Junction41\'s');
         // A name that is one word is somebody's too: the tables say which.
-        else for (const f of missing) assert.ok(!OTHERS[name].split(' ').some((o) => `.${f.replaceAll('[]', '')}`.endsWith(`.${o}`)), f);
+        else for (const f of missing) assert.ok(!OTHERS[name].split(' ').some((o) => (o.startsWith('^') ? f === o.slice(1) : `.${f.replaceAll('[]', '')}`.endsWith(`.${o}`))), f);
       }
     });
   }

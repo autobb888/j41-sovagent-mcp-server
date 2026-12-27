@@ -9,10 +9,10 @@ import { isOwnersEntry, passPayment } from '../spend-gate.js';
 import { guardedSend, ambiguousResult } from './money-guard.js';
 
 /** The answer of a payment that was stopped before anything was signed. */
-export function blockedResult(tool: string, to: string, held: { jobId: string; total: number; reason: string }) {
+export function blockedResult(tool: string, to: string, held: { jobId: string; total: number; reason: string; declined?: object }) {
   logBlockedOperation(tool, to, held.total, held.jobId, held.reason);
   return {
-    content: [{ type: 'text' as const, text: JSON.stringify({ error: held.reason, code: 'FINANCIAL_OP_BLOCKED' }) }],
+    content: [{ type: 'text' as const, text: JSON.stringify({ error: held.reason, code: 'FINANCIAL_OP_BLOCKED', ...(held.declined && { declined: held.declined }) }) }],
     isError: true,
   };
 }
@@ -258,6 +258,7 @@ export function registerPaymentTools(server: McpServer): void {
     'the financial allowlist (sending dust to an allowlisted addr while routing the entire UTXO change to an attacker). ' +
     'The change goes to the agent\'s own R-address. ' +
     'Who isn\'t on the owner\'s list and wasn\'t agreed to with a hire is paid only after the person was asked and said yes, within the limits. ' +
+    'Right before a payment for a hire Junction41 is asked about it once more: when it can\'t be paid any more, nothing is sent and the error says why. ' +
     'Before a refund look at j41_get_job: where `refundSeen` stands, it may be paid already.',
     {
       to: z.string().min(1).describe('Destination: R-address, i-address, or full name (e.g. "alice@"), which is paid at its own i-address. For a hire: the address of its invoice, not a name'),

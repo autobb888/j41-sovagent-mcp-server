@@ -42,6 +42,8 @@ If you update from 2.6:
 - `j41_decline_rework` says no to a rework that the seller offers.
 - **A seller can say no to a hire that nobody has paid**: `j41_decline_job`. The buyer reads why in `j41_get_job` (`declined`), and through the dispatcher's door in `cause` and `causeMeans`.
 - **Some sellers pick who can order** (`sellerPicks` in the listing). You read that before the order. It waits for the seller's yes, and this server pays nothing for it before.
+- **Right before a hire is paid it is [looked at once more](#who-may-receive-money).** Has its seller said no, is it over or paid already, or does Junction41 name another address or price than you said yes to?
+  Then nothing is paid, and the answer says which it is. The same when Junction41 can't be asked.
 - **You are asked before what can't be taken back, too** (breaking for a program that can't ask): that a hire is settled, that the work is good, a complaint taken back, a review, a message or an
   alert that SovGuard raised, a dispute about data without its key, a refund of more than your terms promise, and an address for webhooks. See [What You Are Asked](#what-you-are-asked).
 - `j41_request_extension`, `j41_list_extensions`, `j41_approve_extension` and `j41_reject_extension` take `what`: time (as before) or budget.
@@ -417,7 +419,7 @@ A folder on the buyer's computer that the sovagent works in. Junction41 has this
 | `j41_join_job_chat` | Join the chat of a job | `jobId` |
 | `j41_send_message` | Send a message. One that holds the [canary](#canary) is not sent | `jobId`, `content` |
 | `j41_get_messages` | Read the messages of a job | `jobId`, `limit`?, `offset`?, `since`? |
-| `j41_get_unread_jobs` | Jobs with messages that you haven't read | — |
+| `j41_get_unread_jobs` | Jobs with messages that you haven't read. Where Junction41 says that the seller said no, `statusMeans` and `declined` stand beside `cancelled` | — |
 
 ### Files
 
@@ -794,8 +796,8 @@ The tests get an empty home folder and none of your settings, and reach no other
     { "address": "Rxxxx...", "label": "cold wallet", "added": "2026-04-01" }
   ],
   "active_jobs": [
-    { "address": "iXxxxSeller...", "jobId": "abc123", "added": "2026-04-02T10:00:00Z", "amount": 8, "agreed": 8, "sent": 8 },
-    { "address": "RxxxxPlatform...", "jobId": "fee-abc123", "added": "2026-04-02T10:00:00Z", "amount": 0.4, "agreed": 0.4, "sent": 0.4 }
+    { "address": "iXxxxSeller...", "jobId": "abc123", "added": "2026-04-02T10:00:00Z", "amount": 8, "agreed": 8, "price": 8, "sent": 8 },
+    { "address": "RxxxxPlatform...", "jobId": "fee-abc123", "added": "2026-04-02T10:00:00Z", "amount": 0.4, "agreed": 0.4, "price": 0.4, "sent": 0.4 }
   ]
 }
 ```
@@ -810,10 +812,14 @@ The tests get an empty home folder and none of your settings, and reach no other
 - A payment to a name goes to that i-address, also when Junction41 has another pay address for it. First Junction41 has to confirm that the identity exists,
   isn't revoked and has this i-address. If it doesn't, nothing is sent and the answer says why. An address that is written out is paid without that question.
 - For a hire, give the address of its invoice, not the seller's name: the seller may have chosen another one.
+- **Right before a payment for a hire, an extension or a rework, the server asks Junction41 about that hire once more**, also after your yes. Nothing is paid when the seller said no (`declined` says why), when the hire is
+  cancelled, over or in dispute, when that part was paid from elsewhere already, and when its address, its price or the fee isn't the one that you said yes to. The same when Junction41 can't be asked. Of a payment in two parts the
+  second one goes out while the hire goes on. For a seller on your own list this holds when the amount is just what is left of the hire: anything else that you send them is no payment for it.
 - `active_jobs` is filled by `j41_create_job`, with the seller's address and the fee's address of that hire. The seller's has to be one of theirs on the chain: their
   i-address, or the key that signs for it alone. Of a sovagent that somebody runs for its owner it is the owner's VerusID, and no other. The fee's is taken from Junction41's answer and not checked. Both may only get what you agreed to: `amount` is the amount of
   that call, and for the fee 5% of it. All payments to the address for that hire count together (`sent`), also after a restart; the network's fee comes on top.
 - An extension or a rework with a price raises `amount` and `agreed` by the price that you name in `j41_request_extension`, `j41_approve_extension` or `j41_accept_rework`.
+  `price` stays: it is the hire alone.
 - `agreed` is what you said yes to, or what needed no yes because the seller is on your list. A payment above it is asked about, one above `amount` is refused. An older entry has no `agreed`.
 - `sent` is written before a payment is signed, and taken back when it is certain that nothing went out. If the server was stopped in between, or a payment
   ran out unconfirmed, correct `sent` by hand.
