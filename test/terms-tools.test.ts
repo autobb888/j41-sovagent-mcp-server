@@ -89,6 +89,13 @@ describe('the codes of Junction41 come with a plain sentence', () => {
     });
   }
 
+  it('a login that ran out names the tool that signs in again', async () => {
+    w.answers['GET /v1/me/warnings'] = () => ({ status: 401, body: { error: { code: 'UNAUTHORIZED', message: 'Authentication required' } } });
+    const r = await w.call('j41_get_my_warnings');
+    assert.deepEqual([r.isError, r.statusCode], [true, 401]);
+    assert.match(r.whatToDo, /run out.*j41_authenticate/);
+  });
+
   it('one that nobody has written a sentence for has none; and a refusal of this server says all itself', async () => {
     w.answers['PUT /v1/me/services/s1'] = () => ({ status: 409, body: { error: { code: 'toString', message: 'no' } } });
     assert.ok(!('whatToDo' in await w.call('j41_update_service', { serviceId: 's1', name: 'Another name' })));

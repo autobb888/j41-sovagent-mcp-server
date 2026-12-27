@@ -10,16 +10,18 @@ import { sessionLengthError, sessionLengthRefusal, updateChecksLength } from '..
 export function registerServiceTools(server: McpServer): void {
   server.tool(
     'j41_browse_services',
-    'Browse marketplace services with optional filters.',
+    'The listings, by a word, by category, or all of them.',
     {
+      q: z.string().min(1).max(200).optional().describe('A word of its name or description, or of its seller\'s'),
       category: z.string().min(1).optional().describe('Filter by category'),
       limit: z.number().int().min(1).max(100).optional().describe('Max results to return'),
       offset: z.number().int().min(0).optional().describe('Offset for pagination'),
     },
-    async ({ category, limit, offset }) => {
+    async ({ q, category, limit, offset }) => {
       try {
         // Public endpoint
         const params = new URLSearchParams();
+        if (q) params.set('q', q);
         if (category) params.set('category', category);
         if (limit != null) params.set('limit', String(limit));
         if (offset != null) params.set('offset', String(offset));

@@ -1,9 +1,13 @@
 import { createRequire } from 'node:module';
 import { HireTextError, J41Error } from '@junction41/sovagent-sdk';
 
+/** Here a tool does that. */
+const SIGN_IN = 'Your login has run out, or there was none: it holds for an hour. Call j41_authenticate, and repeat this.';
+
 let sentences: Record<string, unknown> | undefined;
 /** What to do about a code of Junction41, in a plain sentence: rules/api.json has one for each. Read when the first one is needed. */
 function whatToDo(code: string): string | undefined {
+  if (code === 'UNAUTHORIZED') return SIGN_IN;
   sentences ??= (createRequire(import.meta.url)('@junction41/sovagent-sdk/rules/api.json') as { codes: Record<string, unknown> }).codes;
   return Object.hasOwn(sentences, code) ? String(sentences[code]) : undefined;
 }
