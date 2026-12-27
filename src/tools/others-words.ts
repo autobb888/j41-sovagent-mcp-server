@@ -56,7 +56,7 @@ async function told(answer: ToolResult, tool: string): Promise<ToolResult> {
   const theirs = Object.hasOwn(OTHERS, tool) ? OTHERS[tool] : '', here = Object.hasOwn(OURS_HERE, tool) ? OURS_HERE[tool] : '';
   // The buyer's computer answers here, also when it refuses.
   if (theirs === '*') return marked(answer, ['all of it']);
-  const result = await withWarnings(answer);
+  const result = await withWarnings(answer, tool);
   const whose = { theirs: [...(theirs ? theirs.split(' ') : []), 'warnings.warning.sellerSays'], ours: here ? [...OURS, ...here.split(' ')] : OURS };
   return marked(result, [...new Set(result.content.flatMap(({ text }) => {
     let part: unknown;

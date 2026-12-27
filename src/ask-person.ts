@@ -103,10 +103,10 @@ export const cantAsk = (unlisted: Payee[]): string => `This program can't ask yo
 
 /** What Junction41 warns about those whom a question names: its lines, and their own words to it apart. */
 async function warningsAbout(named: Named[]): Promise<{ lines: string[]; words: [string, unknown][] }> {
-  const now = await warningsOf(named.map(({ address }) => address));
+  const { found, isRead } = await warningsOf(named.map(({ address }) => address));
   const each = named.filter(({ address }, i) => named.findIndex((n) => n.address === address) === i);
-  const all = each.map(({ address, whom, warning }) => ({ whom, warning: now?.get(address) ?? listOf(warning) })).filter(({ warning }) => warning.length);
-  const isKnown = now || each.every(({ address, warning }) => !address.startsWith('i') || warning !== undefined);
+  const all = each.map(({ address, whom, warning }) => ({ whom, warning: found.get(address) ?? listOf(warning) })).filter(({ warning }) => warning.length);
+  const isKnown = isRead || each.every(({ address, warning }) => !address.startsWith('i') || warning !== undefined);
   return {
     lines: [
       ...all.flatMap(({ whom, warning }) => ['', `Junction41 warns about ${whom}. That decides nothing, you do:`, ...warning.map(({ text }) => mark(text))]),

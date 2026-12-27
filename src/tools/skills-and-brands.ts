@@ -109,7 +109,7 @@ export function registerSkillAndBrandTools(server: McpServer): void {
         const isOne = kind === 'listing' || (address && !more.length && (kind === 'skill' ? /^[a-z0-9-]{1,48}$/.test(skill ?? '') : skill === undefined));
         if (!isOne) throw new J41Error(`Nothing was reported: ${JSON.stringify(id)} isn't clearly one ${kind}. ${kind === 'skill' ? 'Give <seller>/<id>, the seller by the full name or the i-address.' : 'Give its full name (shop@) or its i-address.'}`, 'VALIDATION_ERROR', 400);
         await orOlder(apiRequest('POST', '/v1/reports', { kind, id: kind === 'listing' ? id : kind === 'skill' ? `${address}/${skill}` : address, reason }), ['THING_NOT_FOUND'], 'REPORTS_NOT_THERE', 'This Junction41 takes no reports about this yet.');
-        return given({ ...readBy('report'), status: 'reported', kind, id });
+        return given({ ...readBy('report'), status: 'reported', kind, id, ...(address && { verusId: who(payeeNamed(address, whose)) }) });
       } catch (err) {
         return errorResult(err);
       }

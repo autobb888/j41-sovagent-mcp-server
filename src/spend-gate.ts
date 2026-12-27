@@ -7,7 +7,7 @@ import {
   addressMatches, changeAllowlist, getAllowlistPath, hireOf, isAddressAllowed, loadAllowlist, toSats, STANDALONE,
   type ActiveJobEntry, type FinancialAllowlist, type RateLimiter,
 } from './allowlist.js';
-import { askPerson, canAsk, cantAsk, coin, inFull, plainOr, readableAmount, who, type Asker } from './ask-person.js';
+import { askPerson, canAsk, cantAsk, coin, inFull, plainOr, readableAmount, who, type Asker, type Named } from './ask-person.js';
 import { payeeOf, type Payee } from './payee.js';
 import { locked } from './payment-lock.js';
 import { getNetwork } from './state.js';
@@ -150,17 +150,18 @@ export async function passPayment(asker: Asker, outputs: PaymentOutput[], job: {
   if (held.allowed || !held.unasked) return held;
 
   const nothing = 'Nothing was sent';
-  const unlisted: Payee[] = [];
+  const unlisted: Payee[] = [], about: Named[] = [];
   const lines: string[] = [];
   for (const { output: { address, name, amount }, own, hire, needsYes } of held.unasked) {
     const payee = name || !needsYes ? { address, name } : await payeeOf(address, nothing);
     if (needsYes) unlisted.push(payee);
+    about.push({ address, whom: own ? address : who(payee) });
     const why = own ? ', who is on your own list' : hire ? `, for the hire ${plainOr(hire)}, to which you ${needsYes ? 'haven\'t said yes here' : 'said yes'}` : '';
     lines.push(`${inFull(readableAmount(amount, nothing))} ${coin()} to ${own ? address : who(payee)}${why}`);
   }
   if (!canAsk(asker)) return { ...held, reason: `${held.reason} ${cantAsk(unlisted)}` };
   await askPerson(asker, {
-    nothing, unlisted,
+    nothing, unlisted, about,
     lines: [
       'Your AI wants to send coins of yours. Sent coins don\'t come back.', '',
       ...lines,
