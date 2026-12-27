@@ -123,11 +123,15 @@ export async function apiRequest<T>(
     // IDENTITY_LOOKUP_UNAVAILABLE). Set by name: the pinned SDK's J41Error does not declare it.
     const retryAfter = retryAfterSeconds(res.headers.get('retry-after'));
     if (retryAfter !== undefined) (e as J41Error & { retryAfter?: number }).retryAfter = retryAfter;
+    if (Array.isArray(err.details)) e.details = err.details; // which fields aren't right, as the SDK has it
     throw e;
   }
 
   return data as T;
 }
+
+/** Junction41 has no such address, so it is older than the call. Any other 404 is about what was asked for. */
+export const isRouteMissing = (e: unknown): boolean => e instanceof J41Error && e.statusCode === 404 && /^Route /.test(e.message);
 
 /** The answer, or in plain words that this Junction41 is older than what was asked: a 404 that isn't one of `known`. */
 export async function orOlder<T>(answer: Promise<T>, known: string[], code: string, says: string): Promise<T> {

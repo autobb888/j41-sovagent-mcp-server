@@ -36,7 +36,7 @@ export const OTHERS: Record<string, string> = {
  */
 export const OURS = [
   // Of this server
-  '^error', '^whatToDo', '^instruction', '^command', 'note', 'whoCanRead', 'whoIs', 'readItWith', '^sellerPicksMeans', '^buyerReads', 'statusMeans', 'refundSeen.means', '^refusedMeans', '^orders.line', 'ifTheDataIsBad', 'content.next',
+  '^error', '^whatToDo', '^instruction', '^command', 'note', 'whoCanRead', 'whoIs', 'readItWith', '^sellerPicksMeans', '^buyerReads', '^owedBack', '^details.message', 'statusMeans', 'refundSeen.means', '^refusedMeans', '^orders.line', 'ifTheDataIsBad', 'content.next',
   // Of Junction41, about a seller and what holds
   'warning.text', 'ownerWarning.text', 'trustInfo.warning', 'termsLines', 'ifBad.text', 'hireBlockedReason', 'sameBrand.text', 'notices.message', 'notices.needs', 'checked.says', 'says.notLookedAt', 'says.laterEditions', 'runBy.says', 'warnings.hint', 'refused.message', 'declined.message',
   // About a payment, a dispute, a message

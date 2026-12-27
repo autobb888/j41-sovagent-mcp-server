@@ -14,6 +14,13 @@ function whatToDo(code: string): string | undefined {
 /** The refusals of this server say themselves what wasn't done and what helps. */
 const isOwn = (message: string) => message.startsWith('Nothing was ');
 
+/** Which fields Junction41 has something against, and what it says of each. */
+export function wrongFields(err: unknown): { field: string; message: string }[] {
+  const { details } = (err ?? {}) as { details?: unknown };
+  return (Array.isArray(details) ? details : []).filter((d) => typeof d?.message === 'string' && d.path !== undefined)
+    .map(({ path, message }) => ({ field: [path].flat().join('.'), message }));
+}
+
 /**
  * Shared error result builder for MCP tool handlers.
  * Extracts J41Error fields (code, statusCode) when available.
@@ -31,6 +38,8 @@ export function errorResult(err: unknown) {
     result.statusCode = err.statusCode;
     const says = isOwn(message) || 'command' in err ? undefined : whatToDo(err.code);
     if (says && says !== message) result.whatToDo = says;
+    const details = wrongFields(err);
+    if (details.length) result.details = details;
   }
   if (err instanceof HireTextError) result.code = err.code; // a signed text that can't be read, or a value that doesn't go into one
   // Final review I5: what a newer SDK puts on a send that may have gone out, and the platform's

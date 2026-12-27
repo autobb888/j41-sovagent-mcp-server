@@ -1,4 +1,4 @@
-// A seller says no to a hire that nobody has paid, and a seller who picks who can order: the buyer reads that before the order, and pays after the yes.
+// A seller says no to a hire, and owes back what was paid for it; and a seller who picks who can order: the buyer reads that before the order, and pays after the yes.
 import { describe, it, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
@@ -71,13 +71,37 @@ describe('the seller says no', () => {
     assert.deepEqual([r.isError, r.code, r.whatToDo], [true, 'PAYMENT_UNDER_WAY', rules('api').codes.PAYMENT_UNDER_WAY]);
     assert.match(r.whatToDo, /Do the work, or refund it/);
   });
-  it('an older Junction41 can\'t take it, and says that in its own way', async () => {
+  it('an older Junction41 can\'t take it: it has no such address, or doesn\'t know the reason', async () => {
     has(job());
-    for (const [status, code] of [[404, 'NOT_FOUND'], [400, 'VALIDATION_ERROR']] as const) {
-      w.answers[`POST ${at}/decline`] = () => ({ status, body: { error: { code, message: 'x' } } });
+    const reason = { path: ['reason'], message: 'Invalid enum value.' };
+    for (const [status, error] of [
+      [404, { code: 'NOT_FOUND', message: `Route POST ${at}/decline not found` }], [400, { code: 'VALIDATION_ERROR', message: 'Invalid answer', details: [reason] }],
+      [400, { code: 'VALIDATION_ERROR', message: 'Invalid answer', details: [{ path: 'note', message: 'x' }, { path: 'reason', message: 'x' }] }],
+    ] as const) {
+      w.answers[`POST ${at}/decline`] = () => ({ status, body: { error } });
       const r = await no();
-      assert.deepEqual([r.code, r.error], ['DECLINE_NOT_THERE', 'Nothing was declined: this Junction41 can\'t take a no to this order yet.']);
+      assert.deepEqual([r.code, r.error], ['DECLINE_NOT_THERE', 'Nothing was declined: this Junction41 can\'t take a no to this order yet.'], JSON.stringify(error));
     }
+  });
+  it('whatever else Junction41 has against it stands there as it says it', async () => {
+    has(job());
+    const UNSEEN = 'The note has characters in it that can\'t be seen. Write it as plain text.';
+    for (const [status, error, details] of [
+      [400, { code: 'VALIDATION_ERROR', message: 'Invalid answer', details: [{ path: ['note'], message: UNSEEN }] }, [{ field: 'note', message: UNSEEN }]],
+      [400, { code: 'VALIDATION_ERROR', message: 'This reason is for an order of data.' }, undefined],
+      [404, { code: 'NOT_FOUND', message: 'You have no hire with this job id.' }, undefined],
+    ] as const) {
+      w.answers[`POST ${at}/decline`] = () => ({ status, body: { error } });
+      const r = await no({ note: 'x' });
+      assert.deepEqual([r.code, r.error, r.details, r.othersWords], [error.code, error.message, details, undefined], JSON.stringify(r));
+    }
+  });
+  it('a note is counted as Junction41 counts it, where an emoji is two, and one that is too long isn\'t sent', async () => {
+    has(job());
+    assert.equal((await no({ note: '😀'.repeat(100) })).isError, false);
+    const sentBefore = w.posted.length;
+    await assert.rejects(no({ note: '😀'.repeat(101) }), /The note is too long: Junction41 takes at most 200 characters, and an emoji counts as two or more/);
+    assert.equal(w.posted.length, sentBefore);
   });
   it('only the seller says it: a buyer is told what ends the hire for them', async () => {
     has(job({ buyerVerusId: ME, sellerVerusId: ALICE }));
@@ -91,6 +115,75 @@ describe('the seller says no', () => {
     const r = await w.call('j41_get_job', { jobId: JOB });
     assert.deepEqual([r.declined, r.othersWords], [declined, ['description', 'declined.note']]);
     assert.match((await w.tools()).find((t) => t.name === 'j41_get_job').description, /`declined`/);
+  });
+});
+
+describe('the seller says no to a hire that is paid', () => {
+  const no = (args: object = {}) => w.call('j41_decline_job', { jobId: JOB, reason: 'no_time', ...args });
+  const paid = (over: any = {}) => job({ payment: { txid: 'ab'.repeat(32), verified: true }, ...over });
+  const REFUND = { legId: 'cancel:1', amount: 8, status: 'owed', refundTxid: null, paymentConfirmed: false, message: 'The seller owes it back.' };
+  const OWED = (hours = 72) => `The buyer has paid 8 VRSCTEST, and you owe all of it back, within ${hours} hours after the chain has confirmed it. From then on \`j41-dispatcher refunds list\` shows it, and it is paid from there. Don't send it by hand.`;
+  const has = (one: any, over: any = {}) => {
+    w.answers[`GET ${at}`] = one;
+    w.answers[`POST ${at}/decline`] = ({ reason, note }: any) => ({ body: { data: { ...one, status: 'cancelled', declined: { reason, message: SAID.no_time, note: note ?? null }, ...(one.sale && { sale: { ...one.sale, stage: 'declined' } }), ...over } } });
+  };
+
+  it('it is asked about first, with what is owed back, and the answer says it again', async () => {
+    has(paid(), { payment: { txid: 'ab'.repeat(32), verified: true, sellerRefund: REFUND } });
+    w.reply = () => { assert.deepEqual(w.posted, []); return { action: 'accept', content: { yes: true } }; };
+    const r = await no({ note: 'I am back on Monday.' });
+    assert.deepEqual([r.isError, r.status, r.owedBack, w.asked.length, w.posted.length], [false, 'cancelled', OWED(), 1, 1], JSON.stringify(r));
+    for (const says of [`The job: ${JOB}`, /The buyer: alice\.VRSCTEST@/, OWED(), /other buyers see a warning about you/, /What was ordered, as Junction41 shows it: “Translate my page”/, /The note to the buyer, in the AI's words: “I am back on Monday\.”/]) {
+      assert.ok(says instanceof RegExp ? says.test(w.asked[0]) : w.asked[0].includes(says), `${says}\n${w.asked[0]}`);
+    }
+    assert.ok(!(r.othersWords ?? []).includes('owedBack'));
+  });
+  it('the seller\'s own time for a refund counts', async () => {
+    has(paid({ terms: { refundHours: 24 } }));
+    assert.equal((await no()).owedBack, OWED(24));
+    assert.ok(w.asked[0].includes(OWED(24)));
+  });
+  it('without a yes nothing is declined, and where nobody can be asked the answer has the command', async () => {
+    has(paid());
+    w.reply = () => ({ action: 'accept', content: { yes: false } });
+    const r = await no();
+    assert.deepEqual([r.isError, r.code, w.posted], [true, 'NOT_AGREED', []]);
+    assert.match(r.error, /^Nothing was declined/);
+    await w.close();
+    w = await program({ capabilities: {} });
+    has(paid());
+    const cant = await no();
+    assert.deepEqual([cant.code, w.posted], ['CANT_ASK', []]);
+    assert.ok(cant.error.includes(`j41-dispatcher decline <sovagent> ${JOB} --reason no_time`), cant.error);
+  });
+  it('an order of data that was paid early, too', async () => {
+    has(paid({ serviceType: 'dataset', sale: { kind: 'rows', stage: 'hired' } }));
+    assert.deepEqual([(await no()).owedBack, w.asked.length], [OWED(), 1]);
+  });
+  it('one that is taken and paid can\'t be declined any more, so nobody is asked', async () => {
+    has(paid({ status: 'accepted' }));
+    w.answers[`POST ${at}/decline`] = () => ({ status: 409, body: { error: { code: 'PAYMENT_UNDER_WAY', message: 'You have accepted this hire.' } } });
+    assert.deepEqual([(await no()).code, w.asked], ['PAYMENT_UNDER_WAY', []]);
+  });
+  it('a payment that Junction41 found only with the no: nobody could be asked, and the answer says it', async () => {
+    has(job({ payment: { txid: null, verified: false } }), { payment: { txid: 'cd'.repeat(32), verified: false, sellerRefund: REFUND } });
+    assert.deepEqual([(await no()).owedBack, w.asked], [OWED(), []]);
+    has(job({ payment: { txid: null, verified: false } }), { payment: { txid: null, sellerRefund: null } });
+    const free = await no();
+    assert.deepEqual([free.isError, 'owedBack' in free, w.asked], [false, false, []]);
+    has(paid({ status: 'cancelled' }), { payment: { txid: 'ab'.repeat(32), sellerRefund: { ...REFUND, status: 'refunded' } } });
+    assert.equal('owedBack' in await no(), false, 'the same no again, after the money went back');
+  });
+  it('the chain can\'t be read: nothing has changed, and when to try again', async () => {
+    has(job());
+    w.answers[`POST ${at}/decline`] = () => ({ status: 503, body: { error: { code: 'CHAIN_UNAVAILABLE', message: 'There may be a payment for this hire, and the chain can\'t be read just now. Nothing has changed. Try again in a minute.' } } });
+    const r = await no();
+    assert.deepEqual([r.code, r.error.includes('Nothing has changed')], ['CHAIN_UNAVAILABLE', true], JSON.stringify(r));
+  });
+  it('the description says until when, and that the money goes back', async () => {
+    const { description } = (await w.tools()).find((t) => t.name === 'j41_decline_job');
+    assert.match(description, /that you haven't accepted, paid or not, or one that you have accepted and nobody has paid/);
+    assert.match(description, /you owe back, all of it/);
   });
 });
 

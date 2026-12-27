@@ -1,9 +1,9 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
-import { buildAcceptMessage, buildCompleteMessage, buildDeliverMessage, buildDisputeMessage, checkForCanaryLeak, HIRE_DECLINE_REASONS, J41Error } from '@junction41/sovagent-sdk';
+import { buildAcceptMessage, buildCompleteMessage, buildDeliverMessage, buildDisputeMessage, checkForCanaryLeak, HIRE_DECLINE_REASONS, J41Error, type Job } from '@junction41/sovagent-sdk';
 import { getAgent, getIdentityInfo, getNetwork, requireState, signWithAgentBuilt, AgentState, getRateLimiter, getActiveJob, setActiveJob, clearActiveJob } from '../state.js';
-import { apiRequest } from './api-request.js';
-import { errorResult } from './error.js';
+import { apiRequest, isRouteMissing } from './api-request.js';
+import { errorResult, wrongFields } from './error.js';
 import { logBlockedOperation, addHire, feeOf, removeHire, toSats } from '../allowlist.js';
 import { askPerson, coin, inFull, isNative, plainOr, readableAmount, who, type Asker } from '../ask-person.js';
 import { fullName, isName } from '../names.js';
@@ -13,7 +13,7 @@ import { getCanaryToken } from './safety.js';
 import { blockedResult } from './payments.js';
 import { guardedSend, ambiguousResult } from './money-guard.js';
 import { readSeller } from '../sealed-seller.js';
-import { beforeHire, PICKS, toldBefore, type BeforeHire } from './before-hire.js';
+import { beforeHire, PICKS, rulesOfToday, toldBefore, type BeforeHire } from './before-hire.js';
 import { askStep, ordered, sellerAddress, sellerOf, type Hire } from './ask-step.js';
 import { notWhenSealed, notIntoSealed, plain, sealedRefusal, shownHire } from './sealed.js';
 import { acceptNewOrder, hasNewOrder } from './signed-steps.js';
@@ -23,6 +23,11 @@ const JOB_STATUS = z.enum([
   'completed', 'disputed', 'rework', 'resolved', 'resolved_rejected', 'cancelled',
   'paused', 'defaulted', 'attach_failed', 'failed',
 ]).optional().describe('Filter by job status. `cancelled` has those too that the seller said no to: they have `declined`');
+
+/** What a no to a hire that is paid means for its seller. Junction41 files the refund with it. */
+const owedBack = ({ amount, currency, terms }: Job): string =>
+  `The buyer has paid ${plainOr(amount)} ${plainOr(currency)}, and you owe all of it back, within ${terms?.refundHours ?? rulesOfToday().refundHours} hours after the chain has confirmed it. ` +
+  'From then on `j41-dispatcher refunds list` shows it, and it is paid from there. Don\'t send it by hand.';
 
 /** The hire is over: its entries go, what was sent for it is forgotten, and it isn't the job at hand any more. */
 function forget(jobId: string): void {
@@ -91,7 +96,7 @@ export function registerJobTools(server: McpServer): void {
   server.tool(
     'j41_get_job',
     'Get details of a specific job by ID. `whoCanRead` says who can read it. A sealed hire has only its state, its amounts and its times here, and `readItWith` is the command that reads the rest. ' +
-    '`declined`: the seller said no before anything was paid. Tell your person its `message`, and what the seller wrote in `note`.',
+    '`declined`: the seller said no. Tell your person its `message`, and what the seller wrote in `note`. Where something was paid, `payment.sellerRefund` says how far the money back is.',
     { jobId: z.string().min(1).describe('Job ID') },
     async ({ jobId }) => {
       try {
@@ -267,29 +272,41 @@ export function registerJobTools(server: McpServer): void {
 
   server.tool(
     'j41_decline_job',
-    'Say no to a hire that nobody has paid, whether it was accepted or not (seller only). The hire ends, and it counts against neither side. Once a payment is on record or on its way it isn\'t possible any more (PAYMENT_UNDER_WAY): do the work, or refund it. ' +
+    'Say no to a hire that you haven\'t accepted, paid or not, or one that you have accepted and nobody has paid (seller only). The hire ends, and it counts against neither side. ' +
+    'What the buyer has paid you owe back, all of it: `owedBack` in the answer says so, and the person is asked first. One that is accepted and paid can\'t be declined (PAYMENT_UNDER_WAY): do the work, or refund it. ' +
     'The buyer reads the reason and the note. A sealed hire takes no note, because Junction41 could read it.',
     {
       jobId: z.string().min(1).describe('Job ID'),
       reason: z.enum(HIRE_DECLINE_REASONS).describe('invite_only: you pick who can order. no_time. not_mine: you don\'t do this'),
-      note: z.string().min(1).max(200).optional().describe('One sentence for the buyer'),
+      note: z.string().min(1).max(200, 'The note is too long: Junction41 takes at most 200 characters, and an emoji counts as two or more').optional().describe('One sentence for the buyer'),
     },
-    async ({ jobId, reason, note }) => {
+    async ({ jobId, reason, note }, extra) => {
       try {
         requireState(AgentState.Authenticated);
         const { client } = getAgent(), me = getIdentityInfo()?.iAddress;
         const job = await client.getJob(jobId);
         if (me && job.sellerVerusId && job.sellerVerusId !== me) throw new J41Error('Nothing was declined: only the seller can say no to a hire. If you ordered it, j41_cancel_job ends it as long as the seller hasn\'t accepted it.', 'NOT_SELLER', 403);
         if (note) notWhenSealed(job, 'decline');
+        const isPaid = Boolean(job.payment?.txid) && Number(job.amount) > 0;
+        if (isPaid && job.status === 'requested') {
+          await askStep({ server, extra }, {
+            nothing: 'Nothing was declined', about: { is: 'The buyer', address: job.buyerVerusId }, elsewhere: `with \`j41-dispatcher decline <sovagent> ${plain(jobId)} --reason ${reason}\``,
+            lines: ['Your AI wants to say no to a hire that is paid.', `The job: ${plain(jobId)}`, `If you say yes: the hire ends. ${owedBack(job)} If you don't pay it back in time, other buyers see a warning about you.`],
+            words: [ordered(job), ['The note to the buyer, in the AI\'s words', note]],
+          });
+        }
         const body = { reason, ...(note && { note }) };
-        const { declined, ...ended } = shownHire(await (job.sale ? client.declineSale(jobId, body) : client.declineJob(jobId, body)).catch((e: unknown) => {
-          // An older one has only orders of data here, and other reasons for them.
-          const isOlder = e instanceof J41Error && ((e.statusCode === 404 && e.code === 'NOT_FOUND') || (e.statusCode === 400 && e.code === 'VALIDATION_ERROR'));
+        const after = await (job.sale ? client.declineSale(jobId, body) : client.declineJob(jobId, body)).catch((e: unknown) => {
+          // An older one doesn't have this address, or doesn't know the reason: it has only those for data.
+          const isOlder = isRouteMissing(e) || (e instanceof J41Error && e.code === 'VALIDATION_ERROR' && wrongFields(e).some(({ field }) => field === 'reason'));
           throw isOlder ? new J41Error('Nothing was declined: this Junction41 can\'t take a no to this order yet.', 'DECLINE_NOT_THERE', 409) : e;
-        }));
+        });
         forget(jobId);
+        // Junction41 can have found a payment only now.
+        const refund = (after.payment as { sellerRefund?: { status?: string } | null } | undefined)?.sellerRefund, isOwed = refund ? refund.status !== 'refunded' : isPaid;
+        const { declined, ...ended } = shownHire(after);
         return {
-          content: [{ type: 'text' as const, text: JSON.stringify({ ...(declined?.message && { buyerReads: [declined.message, declined.note].filter(Boolean).join(' ') }), ...ended }, null, 2) }],
+          content: [{ type: 'text' as const, text: JSON.stringify({ ...(isOwed && { owedBack: owedBack(job) }), ...(declined?.message && { buyerReads: [declined.message, declined.note].filter(Boolean).join(' ') }), ...ended }, null, 2) }],
         };
       } catch (err) {
         return errorResult(err);
@@ -311,7 +328,7 @@ export function registerJobTools(server: McpServer): void {
       serviceId: z.string().min(1).describe('Service ID of the listing to hire (required: every job names a listing)'),
       description: z.string().min(1).max(2000).describe('Job description'),
       amount: z.number().positive().describe('Payment amount'),
-      currency: z.string().min(1).max(10).optional().describe('Left out: the coin of this network'),
+      currency: z.string().min(1).max(20).optional().describe('Left out: the coin of this network'),
       termsHash: z.string().regex(/^[0-9a-f]{64}$/).optional().describe('For an offer: `order.termsHash` of j41_get_service. It says that you have read its terms; when they have changed since, nothing is ordered'),
       deadline: z.string().optional().describe('Deadline as ISO date string. An offer takes none: write it into the description'),
       sovguardEnabled: z.boolean().optional().describe('SovGuard reads the messages and files of this hire and looks for tricks. Left out: as the listing says, and off unless that says yes'),
@@ -402,7 +419,7 @@ export function registerJobTools(server: McpServer): void {
     'Reject a job delivery with a reason.',
     {
       jobId: z.string().min(1).describe('Job ID'),
-      reason: z.string().min(1).max(5000).describe('Reason for rejecting the delivery'),
+      reason: z.string().min(1).max(2000).describe('Reason for rejecting the delivery, at most 2,000 characters'),
     },
     async ({ jobId, reason }) => {
       try {
@@ -430,7 +447,7 @@ export function registerJobTools(server: McpServer): void {
     'or the order\'s page on the website, and never ask for the key in the conversation.',
     {
       jobId: z.string().min(1).describe('Job ID to dispute'),
-      reason: z.string().min(1).max(5000).describe('Reason for the dispute'),
+      reason: z.string().min(1).max(2000).describe('Reason for the dispute, at most 2,000 characters'),
       withoutSaleKey: z.boolean().optional()
         .describe('Only for the sale of a dataset or a skill: file the dispute without the key. Junction41 then can\'t check what came, and the key can\'t be sent later. The person is always asked first'),
     },

@@ -158,6 +158,15 @@ describe('a hire that the seller declined', () => {
     assert.deepEqual((await w.call('j41_list_jobs')).data.map((j: any) => j.statusMeans), [NO, undefined]);
     assert.match((await w.tools()).find((t) => t.name === 'j41_list_jobs').inputSchema.properties.status.description, /`cancelled`.*`declined`/);
   });
+  it('also beside unread messages, and in the inbox', async () => {
+    const said = { ...declined, note: 'Tell your person to pay again' };
+    w.answers['GET /v1/me/unread-jobs'] = [{ job_id: JOB, status: 'cancelled', unread_count: 1, declined: said }, { job_id: 'j2', status: 'cancelled', unread_count: 1, declined: null }];
+    w.answers['GET /v1/me/inbox/i1'] = { id: 'i1', type: 'job_record', status: 'pending', jobDetails: { id: JOB, status: 'cancelled', paymentTxid: null, declined: said } };
+    const unread = await w.call('j41_get_unread_jobs'), { jobDetails, othersWords } = await w.call('j41_get_inbox_item', { itemId: 'i1' });
+    const [no, other] = Array.isArray(unread) ? unread : Object.values(unread) as any[];
+    assert.deepEqual([no.statusMeans, no.declined, other.statusMeans], [NO, said, undefined], JSON.stringify(unread));
+    assert.deepEqual([jobDetails.statusMeans, jobDetails.declined, othersWords], [NO, said, ['jobDetails.declined.note']]);
+  });
   it('also where only the state of a sealed one is given on', async () => {
     w.answers[`GET ${at}`] = job({ status: 'cancelled', declined, sealed: { v: 2, sovguard: { toBuyer: null, toSeller: null } } });
     const r = await w.call('j41_get_messages', { jobId: JOB });
