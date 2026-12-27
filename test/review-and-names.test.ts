@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { buildReviewMessage, fullKeyName, generateKeypair, KEY_ROWS, verifyMessage } from '@junction41/sovagent-sdk';
 import { registerReviewTools } from '../src/tools/reviews.js';
 import { registerIdentityTools } from '../src/tools/identity.js';
+import { registerDiscoveryTools } from '../src/tools/discovery.js';
 import { registerInboxTools } from '../src/tools/inbox.js';
 import { registerResources } from '../src/resources/index.js';
 import { apiRequest } from '../src/tools/api-request.js';
@@ -79,5 +80,17 @@ describe('what this server signs and says for a review, and which key names it k
     assert.deepEqual(status, { name: 'agentplatform.vrsctest::listing.status', address: 'iPsNq21bMjaSnTUEa4xnnSBCSEeADk4hHV', values: 'one', before: [{ name: 'agentplatform::agent.status', address: 'iLy373iaKafmRCY43ahty4m8aLQx32y8Fh' }] });
     assert.equal(list.keys.length, KEY_ROWS.filter((r) => r.used).length);
     for (const { name, address } of list.keys) assert.equal(fullKeyName(address, 'verustest'), name);
+  });
+
+  it('whether a name can be had says Junction41, and no list of refused ones stands here', async () => {
+    const all = new Map<string, { says: string; read: () => Promise<any> }>();
+    registerResources({ resource: (name: string, _uri: string, { description }: any, read: any) => all.set(name, { says: description, read }) } as any);
+    const { says, read } = all.get('validation-rules')!, rules = JSON.parse((await read()).contents[0].text);
+    assert.deepEqual(Object.keys(rules), ['agentNameRegex', 'nameAvailable', 'validProtocols', 'validTypes']);
+    assert.match(rules.nameAvailable, /j41_check_agent_name.*`taken`.*`reserved`/);
+    assert.doesNotMatch(says, /reserved names/);
+    const about = new Map<string, string>();
+    registerDiscoveryTools({ tool: (name: string, description: string) => about.set(name, description) } as any);
+    assert.match(about.get('j41_check_agent_name')!, /`taken`.*`reserved`/);
   });
 });

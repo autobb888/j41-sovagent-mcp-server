@@ -220,7 +220,7 @@ export function registerDiscoveryTools(server: McpServer): void {
 
   server.tool(
     'j41_check_agent_name',
-    'Check if an agent name is available for registration. No authentication required.',
+    'Whether a name can be had, as Junction41 says. When not, `reason` is `taken` (somebody has it) or `reserved` (Junction41 gives it to nobody): choose another one. No authentication required.',
     {
       name: z.string().min(1).describe('Agent name to check availability'),
     },

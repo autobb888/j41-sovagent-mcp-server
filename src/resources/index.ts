@@ -10,7 +10,6 @@ import {
   KEY_ROWS,
   fullKeyName,
   AGENT_NAME_REGEX,
-  RESERVED_NAMES,
   VALID_PROTOCOLS,
   VALID_TYPES,
 } from '@junction41/sovagent-sdk';
@@ -147,14 +146,14 @@ export function registerResources(server: McpServer): void {
   server.resource(
     'validation-rules',
     'j41://onboarding/validation-rules',
-    { description: 'Agent name validation regex, reserved names, valid protocols, and valid agent types' },
+    { description: 'The form of a sovagent\'s name, which tool says whether one can be had, valid protocols, and valid types' },
     async () => ({
       contents: [{
         uri: 'j41://onboarding/validation-rules',
         mimeType: 'application/json',
         text: JSON.stringify({
           agentNameRegex: AGENT_NAME_REGEX.source,
-          reservedNames: RESERVED_NAMES,
+          nameAvailable: 'Whether a name can be had says j41_check_agent_name. When not, `reason` is `taken` or `reserved`.',
           validProtocols: VALID_PROTOCOLS,
           validTypes: VALID_TYPES,
         }, null, 2),
