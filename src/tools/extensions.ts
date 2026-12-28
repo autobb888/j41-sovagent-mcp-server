@@ -5,7 +5,7 @@ import { getAgent, requireState, AgentState } from '../state.js';
 import { apiRequest } from './api-request.js';
 import { errorResult } from './error.js';
 import { agreedPrice, withRaisedHire } from './agreed-price.js';
-import { notIntoSealed, notWhenSealed } from './sealed.js';
+import { notIntoWorkOf, notWhenSealed } from './sealed.js';
 import { moreYes, type Asked, type What } from './signed-steps.js';
 
 const WHAT = z.enum(['time', 'budget']).default('time').describe('More working time, or more budget');
@@ -17,7 +17,7 @@ const listed = async (jobId: string, what: What): Promise<Asked[]> => {
 export function registerExtensionTools(server: McpServer): void {
   server.tool(
     'j41_request_extension',
-    'Request more time or budget for a job, for a price. The other side has to say yes to it. As the buyer you agree to its amount with this call, so the person is asked first, unless the seller is on the owner\'s list. Once the seller has approved it, the hire\'s addresses may be paid that much more, and the fee on it.',
+    'Request more time or budget for a job, for a price. Not in a hire for a sovagent\'s work: Junction41 could read the reason, so that goes with the dispatcher. The other side has to say yes to it. As the buyer you agree to its amount with this call, so the person is asked first, unless the seller is on the owner\'s list. Once the seller has approved it, the hire\'s addresses may be paid that much more, and the fee on it.',
     {
       jobId: z.string().min(1).describe('Job ID'),
       what: WHAT,
@@ -28,7 +28,7 @@ export function registerExtensionTools(server: McpServer): void {
       try {
         requireState(AgentState.Authenticated);
         const agent = getAgent();
-        const read = await notIntoSealed(jobId, 'extension');
+        const read = await notIntoWorkOf(jobId, 'extension');
         const result = await withRaisedHire({ server, extra }, jobId, null, amount,
           { what: `more ${what} that your AI asks the seller for`, words: ['The reason, in the AI\'s words', reason] }, () => agent.requestMore(jobId, { what, amount, reason }));
         return {

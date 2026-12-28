@@ -48,10 +48,10 @@ const sum = (said: Said[]) => said.reduce((n, s) => n + s.paid, 0);
 const inFile = () => JSON.parse(fs.readFileSync(sendsPath(), 'utf8')).sends.length;
 const inList = () => JSON.parse(fs.readFileSync(process.env.J41_ALLOWLIST_PATH!, 'utf8')).active_jobs.find((e: any) => e.address === SELLER);
 const leftOver = () => fs.readdirSync(dir).filter((f) => !['financial-allowlist.json', 'mcp-sends.json'].includes(f));
-const own = () => reservePayment([{ address: PAYEE, amount: 1 }], { jobId: 'mine', amount: 5 }, new RateLimiter({}, sendsPath));
+const own = () => reservePayment([{ address: PAYEE, amount: 1 }], new RateLimiter({ cooldownMs: 0 }, sendsPath));
 
 it('the ten sends of an hour are ten for all of them together, and each one is noted', async () => {
-  const said = await all(5, { times: 12 });
+  const said = await all(5, { times: 12, limits: { cooldownMs: 0 } });
   assert.equal(sum(said), 10);
   assert.equal(inFile(), 10);
   for (const s of said) for (const why of s.no) assert.match(why, /hourly/i);
@@ -59,14 +59,14 @@ it('the ten sends of an hour are ten for all of them together, and each one is n
 });
 
 it('no send is lost, however many there are', async () => {
-  const said = await all(4, { times: 50, limits: { maxSendsPerHour: 1e6 } });
+  const said = await all(4, { times: 50, limits: { maxSendsPerHour: 1e6, maxAmountPerDay: 1e6, cooldownMs: 0 } });
   assert.equal(sum(said), 200);
   assert.equal(inFile(), 200);
 });
 
 it('a hire gets what was agreed, and not more', async () => {
   addHire(undefined, 'job-1', { seller: SELLER, amount: 7 });
-  const said = await all(4, { to: SELLER, hire: true, times: 10, limits: { maxSendsPerHour: 1e6, cooldownMs: 0 } });
+  const said = await all(4, { to: SELLER, times: 10, limits: { maxSendsPerHour: 1e6, cooldownMs: 0 } });
   assert.equal(sum(said), 7);
   assert.equal(inList().sent, 7);
 });
@@ -74,7 +74,7 @@ it('a hire gets what was agreed, and not more', async () => {
 it('a server that died in the middle of a payment stops nobody, and nobody gets in twice because of it', async () => {
   for (let i = 0; i < 3; i++) assert.equal(await (await server({ inside: 'dies' })).go(), null);
   assert.ok(leftOver().length > 0, 'it left its lock');
-  const said = await all(5, { times: 12 });
+  const said = await all(5, { times: 12, limits: { cooldownMs: 0 } });
   assert.equal(sum(said), 10, JSON.stringify(said));
   assert.equal(inFile(), 10);
   assert.deepEqual(leftOver(), [], 'what it left is gone');

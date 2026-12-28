@@ -2,7 +2,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import { requireState, AgentState, getAgent } from '../state.js';
 import { errorResult } from './error.js';
-import { notIntoSealed, sealedInstead, sealedJob } from './sealed.js';
+import { notIntoSealed, notIntoWorkOf, sealedInstead, sealedJob } from './sealed.js';
 
 // Audit 2026-06-02 H-MCP-ddos-1 / H-MCP-ddos-5: unbounded upload/download.
 // Caps are env-overridable but default conservatively so a hostile platform
@@ -35,7 +35,7 @@ export function registerFileTools(server: McpServer): void {
 
   server.tool(
     'j41_upload_file',
-    `Upload a file to a job. Provide content as a base64 string. Max ${MAX_UPLOAD_BYTES} bytes (override via J41_MCP_MAX_UPLOAD_BYTES).`,
+    `Upload a file to a job. Provide content as a base64 string. Max ${MAX_UPLOAD_BYTES} bytes (override via J41_MCP_MAX_UPLOAD_BYTES). Not in a hire for a sovagent's work: Junction41 could read it, so that goes with the dispatcher.`,
     {
       jobId: z.string().min(1).describe('Job ID'),
       filename: z.string().min(1).max(256).describe('Filename (e.g., "report.txt")'),
@@ -53,7 +53,7 @@ export function registerFileTools(server: McpServer): void {
         if (data.byteLength > MAX_UPLOAD_BYTES) {
           throw new Error(`Upload exceeds max size ${MAX_UPLOAD_BYTES} bytes (decoded ${data.byteLength})`);
         }
-        const read = await notIntoSealed(jobId, 'file');
+        const read = await notIntoWorkOf(jobId, 'file');
         const result = await agent.uploadFileData(jobId, data, filename, mimeType);
         return {
           content: [{ type: 'text' as const, text: JSON.stringify({ ...read, ...result }, null, 2) }],

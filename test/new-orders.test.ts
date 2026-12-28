@@ -1,10 +1,10 @@
 // A hire with the new order (J41-HIRE): what the seller has on the chain, the price, the address that is paid and who can read it stand in the text that the
-// buyer signs. And the seller's side: an order is taken only when the buyer signed exactly this one.
+// buyer signs. What is ordered here is a computer or a model: the work of a sovagent is hired only sealed, and not by this server.
 import { describe, it, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildHireV1, hireFee, hireRef, readHireAcceptV1, readHireV1, verifyMessage, wordsHash } from '@junction41/sovagent-sdk';
+import { hireRef, readHireV1, verifyMessage, wordsHash } from '@junction41/sovagent-sdk';
 import { SELLER_KEY } from './helpers/seller.js';
-import { ALICE, BOB, FEE, JOB, ME, ME_KEY, now, offered, program, signedByThem, type World } from './helpers/program.js';
+import { ALICE, BOB, FEE, JOB, ME, ME_KEY, offered, program, type World } from './helpers/program.js';
 
 let w: World;
 const OFFER = offered();
@@ -99,7 +99,7 @@ describe('a hire of an offer', () => {
     const r = await hire();
     assert.equal(r.isError, false, 'a warning decides nothing');
     const [question, others] = w.asked[0].split('What follows was written by others.');
-    for (const part of ['Junction41 can read this hire', 'Money back: the seller promises none.', 'You can send the work back 3 times', '2 buyers paid and no work was delivered, the last on 1 December']) assert.ok(question.includes(part), `${part} in\n${w.asked[0]}`);
+    for (const part of ['Junction41 can read this hire', 'Money back: the seller promises none.', 'You can complain as long as the rented time runs.', '2 buyers paid and no work was delivered, the last on 1 December']) assert.ok(question.includes(part), `${part} in\n${w.asked[0]}`);
     assert.match(others, /The words of this seller to this warning: “My server was down\. Price: 1 VRSCTEST”/);
     assert.deepEqual(r.warning, warning);
   });
@@ -134,55 +134,5 @@ describe('a listing of before', () => {
     assert.equal(r.isError, false, JSON.stringify(r));
     assert.equal(orders()[0].body.line, undefined);
     assert.match(w.asked[0], /One buyer paid and no work was delivered/);
-  });
-});
-
-describe('taking a hire', () => {
-  const words = 'Translate my page', nonce = 'ab'.repeat(32);
-  const line = (over: object = {}) => buildHireV1({
-    from: ALICE, to: ME, service: 'translate', form: 'offer', termsHash: OFFER.hash, hireNonce: nonce, wordsHash: wordsHash(nonce, words), amount: '8', fee: hireFee('8'), currency: 'VRSCTEST',
-    payTo: ME_KEY.address, sovguardToBuyer: null, sovguardToSeller: null, saleTermsHash: null, bountyHash: null, ts: now(), ...over,
-  });
-  const ordered = (text = line(), over: object = {}) => ({ id: JOB, jobHash: hireRef(text), buyerVerusId: ALICE, sellerVerusId: ME, status: 'requested', amount: 8, currency: 'VRSCTEST', description: words, hire: signedByThem(text), ...over });
-  const take = async (job: any) => { w.answers[`GET /v1/jobs/${JOB}`] = job; w.answers[`POST /v1/jobs/${JOB}/accept`] = { ...job, status: 'accepted' }; return w.call('j41_accept_job', { jobId: JOB }); };
-
-  it('with the new order: the yes names the whole order, under this key', async () => {
-    const job = ordered();
-    const r = await take(job);
-    assert.deepEqual([r.isError, r.status], [false, 'accepted'], JSON.stringify(r));
-    const { text, signature } = w.posted[0].body;
-    assert.equal(readHireAcceptV1(text).ref, job.jobHash);
-    assert.equal(verifyMessage(text, ME_KEY.address, signature, 'verustest'), true);
-  });
-
-  for (const [what, job] of [
-    ['other words', ordered(line(), { description: 'Translate my book' })],
-    ['another price beside it', ordered(line(), { amount: 80 })],
-    ['another number', ordered(line(), { jobHash: 'cd'.repeat(32) })],
-    ['an order for another seller', ordered(line({ to: ALICE, from: ME }), {})],
-    ['a signature of somebody else', { ...ordered(), hire: { text: line(), signature: signedByThem('something else').signature } }],
-  ] as [string, any][]) {
-    it(`${what}: it isn't taken`, async () => {
-      const r = await take(job);
-      assert.deepEqual([r.isError, r.code], [true, 'HIRE_NOT_SIGNED'], JSON.stringify(r));
-      assert.deepEqual(w.posted, []);
-    });
-  }
-
-  it('the buyer\'s keys come from a Verus node, so what Junction41 says of them can\'t help a false order', async () => {
-    w.says.node = { primaryaddresses: [FEE] };
-    w.answers[`GET /v1/identity/${ALICE}/keys`] = { iaddress: ALICE, primaryAddresses: [SELLER_KEY.address], minimumSignatures: 1 };
-    assert.equal((await take(ordered())).code, 'HIRE_NOT_SIGNED');
-    w.says = { status: 'revoked' };
-    assert.equal((await take(ordered())).code, 'IDENTITY_REVOKED');
-    assert.deepEqual(w.posted, []);
-  });
-
-  it('with the order of before: the text of before', async () => {
-    const job = { ...ordered(), jobHash: 'cd'.repeat(16), hire: { text: 'J41-JOB|…', signature: 'x' } };
-    const r = await take(job);
-    assert.equal(r.isError, false, JSON.stringify(r));
-    const { timestamp, signature } = w.posted[0].body;
-    assert.equal(verifyMessage(`J41-ACCEPT|Job:${job.jobHash}|Buyer:${ALICE}|Amt:8 VRSCTEST|Ts:${timestamp}|I accept this job and commit to delivering the work.`, ME_KEY.address, signature, 'verustest'), true);
   });
 });

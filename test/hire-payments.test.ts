@@ -208,11 +208,11 @@ describe('what a hire may cost at most', () => {
 describe('the limits', () => {
   beforeEach(() => put({ operator: [{ address: MINE, label: 'm' }, { address: SELLER, label: 's' }] }));
 
-  it('without a job no number of sends is the last one', async () => {
+  it('no number of sends is the last one', async () => {
     for (let i = 0; i < 6; i++) { assert.equal((await pay(MINE, 1)).txid, TXID, `send ${i + 1}`); later(31); }
   });
 
-  it('without a job the pause, the hour and the day still count', async () => {
+  it('the pause, the hour and the day count', async () => {
     await pay(MINE, 1);
     blocked(await pay(MINE, 1), /cooldown/i);
     for (let i = 0; i < 9; i++) { later(31); assert.equal((await pay(MINE, 1)).txid, TXID); }
@@ -224,12 +224,6 @@ describe('the limits', () => {
     blocked(await pay(MINE, 50), /daily/i);
   });
 
-  it('with a job three sends are the last ones', async () => {
-    state.setActiveJob({ jobId: 'mine', jobHash: null, amount: 100, currency: 'VRSCTEST', buyerVerusId: null, acceptedAt: now });
-    for (let i = 0; i < 3; i++) { assert.equal((await pay(MINE, 1)).txid, TXID); later(31); }
-    blocked(await pay(MINE, 1), /max sends per job/i);
-  });
-
   it('several receivers are one send: the sum counts, not each part', async () => {
     blocked(await payAll([MINE, 6], [SELLER, 6]), /12 .*10/);
     process.env.J41_MCP_STANDALONE_MAX_VRSC = '1000';
@@ -237,9 +231,6 @@ describe('the limits', () => {
     for (let i = 0; i < 5; i++) { assert.equal((await payAll([MINE, 24], [SELLER, 24])).txid, TXID); later(31); }
     blocked(await payAll([MINE, 6], [SELLER, 6]), /daily/i);
     assert.equal(sent.length, 5);
-    later(86_400);
-    state.setActiveJob({ jobId: 'mine2', jobHash: null, amount: 5, currency: 'VRSCTEST', buyerVerusId: null, acceptedAt: now });
-    blocked(await payAll([MINE, 3], [SELLER, 3]), /job price/i);
   });
 
   it('several receivers count as one send in the hour', async () => {
@@ -251,13 +242,6 @@ describe('the limits', () => {
     program.can = false;
     blocked(await payAll([MINE, 1], [FEE, 1]), /not in the financial allowlist/i);
     assert.equal(sent.length, 0);
-  });
-
-  it('paying for a hire doesn\'t count on a job that you accepted yourself', async () => {
-    put({});
-    await hire(8);
-    state.setActiveJob({ jobId: 'mine3', jobHash: null, amount: 1, currency: 'VRSCTEST', buyerVerusId: null, acceptedAt: now });
-    assert.equal((await payAll([SELLER, 8], [FEE, 0.4])).txid, TXID);
   });
 });
 
@@ -436,6 +420,8 @@ describe('a price that is agreed later', () => {
     });
   }
   it('an extension that you ask for yourself raises them too', async () => {
+    const { client } = state.getAgent() as any, { getJob } = client;
+    client.getJob = async () => ({ ...await getJob(), serviceType: 'gpu-rental' });
     await call('j41_request_extension', { jobId: JOB, amount: 1 });
     assert.deepEqual(amounts(), [5, 0.25]);
     reply = refused;

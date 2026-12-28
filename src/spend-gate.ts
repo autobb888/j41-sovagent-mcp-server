@@ -55,13 +55,12 @@ async function refundsAgain(outputs: PaymentOutput[]): Promise<UnclearRefund[]> 
  * the output counts on the hire of which exactly that much is left, else on the oldest with enough left, and first on one that
  * is paid in the same payment, then on one that was agreed to. An entry without an amount (from before 2.3.0, or the dispatcher's) has no limit of its own.
  */
-function charge(list: FinancialAllowlist, outputs: PaymentOutput[], closed: Closed): { charges: Charge[]; hiresOnly: boolean; seen: Seen[]; forHires: ForHire[] } | NotPaid {
+function charge(list: FinancialAllowlist, outputs: PaymentOutput[], closed: Closed): { charges: Charge[]; seen: Seen[]; forHires: ForHire[] } | NotPaid {
   const permanent = { ...list, active_jobs: [] };
   const network = getNetwork();
   const charges: Charge[] = [];
   const seen: Seen[] = [];
   const forHires: ForHire[] = [];
-  let hiresOnly = true;
   // Junction41's part last: it belongs to the hire whose seller is paid with it.
   const isFees = (o: PaymentOutput) => Number(list.active_jobs.some((e) => isFee(e) && addressMatches(e.address, o.address, network)));
   for (const o of [...outputs].sort((a, b) => isFees(a) - isFees(b))) {
@@ -79,7 +78,6 @@ function charge(list: FinancialAllowlist, outputs: PaymentOutput[], closed: Clos
       const is = all.filter((e) => e.amount !== undefined && !(e.waits && isOpen(e)) && free(e) === sats), hire = is.find(isOpen);
       if (!hire && is.length > 0) return closed.get(keyOf(is[0]))!;
       if (hire) isFor(hire, true);
-      hiresOnly = false;
       seen.push({ output: o, own: true, needsYes: false });
       continue;
     }
@@ -100,7 +98,6 @@ function charge(list: FinancialAllowlist, outputs: PaymentOutput[], closed: Clos
       charges.push({ entry, sats });
       isFor(entry, false);
     } else if (unlimited) {
-      hiresOnly = false;
       seen.push({ output: o, hire: hireOf(unlimited.jobId), needsYes: true });
       isFor(unlimited, false);
     } else {
@@ -114,7 +111,7 @@ function charge(list: FinancialAllowlist, outputs: PaymentOutput[], closed: Clos
       };
     }
   }
-  return { charges, hiresOnly, seen, forHires };
+  return { charges, seen, forHires };
 }
 
 /** Is it an address that you put on the list yourself (`permanent`, `operator`)? */
@@ -129,40 +126,35 @@ function standaloneMax(): number {
 
 /**
  * One payment, to one or several receivers: its sum is held against every limit, and it counts as one send.
- * `job` is the job that this agent accepted last. A payment that only hires others isn't one of that job, and neither is one to
- * somebody who is on no list. `agreed`: the person said yes to exactly this payment (passPayment). It takes the place of the
- * list, not of a limit. `doubtful`: who may have been paid already.
+ * `agreed`: the person said yes to exactly this payment (passPayment). It takes the place of the list, not of a limit. `doubtful`: who may have been paid already.
  */
 export function reservePayment(
   outputs: PaymentOutput[],
-  job: { jobId: string; amount: number } | null,
   limiter: RateLimiter,
   agreed = false,
   doubtful: ReadonlySet<string> = new Set(),
   closed: Closed = new Map(),
 ): Reservation {
   const total = outputs.reduce((sum, o) => sum + toSats(o.amount), 0) / 1e8;
-  return locked(path.dirname(getAllowlistPath()), () => reserve(outputs, total, job, limiter, agreed, doubtful, closed), (why) => ({
-    allowed: false, jobId: job?.jobId ?? STANDALONE, total, reason: `BLOCKED: this payment can't be noted now: ${why}. Nothing was sent.`,
+  return locked(path.dirname(getAllowlistPath()), () => reserve(outputs, total, limiter, agreed, doubtful, closed), (why) => ({
+    allowed: false, jobId: STANDALONE, total, reason: `BLOCKED: this payment can't be noted now: ${why}. Nothing was sent.`,
   }));
 }
 
-function reserve(outputs: PaymentOutput[], total: number, job: { jobId: string; amount: number } | null, limiter: RateLimiter, agreed: boolean, doubtful: ReadonlySet<string>, closed: Closed): Reservation {
+function reserve(outputs: PaymentOutput[], total: number, limiter: RateLimiter, agreed: boolean, doubtful: ReadonlySet<string>, closed: Closed): Reservation {
   const plan = charge(loadAllowlist(), outputs, closed);
-  const ofJob = 'reason' in plan || (!plan.hiresOnly && plan.seen.every((s) => s.own || s.hire)) ? job : null;
-  const jobId = ofJob?.jobId ?? STANDALONE;
-  const no = (reason: string): Reservation => ({ allowed: false, jobId, total, reason });
-  if ('reason' in plan) return { allowed: false, jobId, total, ...plan };
+  const no = (reason: string): Reservation => ({ allowed: false, jobId: STANDALONE, total, reason });
+  if ('reason' in plan) return { allowed: false, jobId: STANDALONE, total, ...plan };
 
-  if (!ofJob && total > standaloneMax()) {
+  if (total > standaloneMax()) {
     return no(`BLOCKED: standalone send amount ${total} exceeds cap ${standaloneMax()} VRSC (set J41_MCP_STANDALONE_MAX_VRSC to raise)`);
   }
-  const limits = limiter.checkSend(jobId, total, ofJob?.amount ?? Infinity);
+  const limits = limiter.checkSend(STANDALONE, total, Infinity);
   if (!limits.allowed) return no(`RATE LIMITED: ${limits.reason}`);
   const missing = agreed ? [] : plan.seen.filter((s) => s.needsYes || doubtful.has(s.output.address));
   if (missing.length > 0) {
     const names = missing.map(({ output: { address, name }, hire }) => `${address}${name ? ` (${name})` : ''}${hire ? ` for the hire ${hire}` : ''}`).join(', ');
-    return { allowed: false, jobId, total, unasked: plan.seen, forHires: plan.forHires, reason: `BLOCKED: ${names} is not in the financial allowlist as an entry of your own, and nobody has agreed to this payment.` };
+    return { allowed: false, jobId: STANDALONE, total, unasked: plan.seen, forHires: plan.forHires, reason: `BLOCKED: ${names} is not in the financial allowlist as an entry of your own, and nobody has agreed to this payment.` };
   }
 
   const note = (sign: 1 | -1) => plan.charges.length === 0 || changeAllowlist(undefined, (list) => {
@@ -172,12 +164,12 @@ function reserve(outputs: PaymentOutput[], total: number, job: { jobId: string; 
     }
   });
   if (!note(1)) return no('BLOCKED: this payment can\'t be noted in financial-allowlist.json, so what was agreed for the hire couldn\'t be kept to. Nothing was sent.');
-  const record = limiter.recordSend(jobId, total);
+  const record = limiter.recordSend(STANDALONE, total);
   if (!record) {
     note(-1);
     return no('BLOCKED: this payment can\'t be noted in mcp-sends.json, so the limits for the hour and the day couldn\'t be kept to. Nothing was sent.');
   }
-  return { allowed: true, jobId, total, forHires: plan.forHires, release: () => { note(-1); limiter.undoSend(record); } };
+  return { allowed: true, jobId: STANDALONE, total, forHires: plan.forHires, release: () => { note(-1); limiter.undoSend(record); } };
 }
 
 /**
@@ -218,16 +210,16 @@ async function lookForTheYes(outputs: PaymentOutput[], closed: Map<string, NotPa
  * One payment through the gate, as the payment tools take it. When nothing but a yes is missing, the person is asked, and with it
  * everything is looked at again: a limit that was reached while the question was open holds, and so does a no of the seller.
  */
-export async function passPayment(asker: Asker, outputs: PaymentOutput[], job: { jobId: string; amount: number } | null, limiter: RateLimiter): Promise<Reservation> {
+export async function passPayment(asker: Asker, outputs: PaymentOutput[], limiter: RateLimiter): Promise<Reservation> {
   const closed = new Map<string, NotPaid>(), known = new Map<string, HireNow>();
   await lookForTheYes(outputs, closed, known);
   const again = await refundsAgain(outputs).catch(() => null);
   if (!again) {
     const total = outputs.reduce((sum, o) => sum + toSats(o.amount), 0) / 1e8;
-    return { allowed: false, jobId: job?.jobId ?? STANDALONE, total, reason: 'BLOCKED: Junction41 couldn\'t say whether a refund of yours is paid already, and this payment could be one. Nothing was sent. Try it again later.' };
+    return { allowed: false, jobId: STANDALONE, total, reason: 'BLOCKED: Junction41 couldn\'t say whether a refund of yours is paid already, and this payment could be one. Nothing was sent. Try it again later.' };
   }
   const doubtful = new Set(outputs.map((o) => o.address).filter((address) => again.some((r) => r.isTo(address))));
-  const held = await forHiresAsTheyAre((without) => reservePayment(outputs, job, limiter, false, doubtful, without), closed, known);
+  const held = await forHiresAsTheyAre((without) => reservePayment(outputs, limiter, false, doubtful, without), closed, known);
   if (held.allowed || !held.unasked) return held;
 
   const nothing = 'Nothing was sent';
@@ -262,5 +254,5 @@ export async function passPayment(asker: Asker, outputs: PaymentOutput[], job: {
       ...(held.unasked.some((s) => s.needsYes && !s.hire) ? ['This server doesn\'t know what it is for. Ask your AI if you don\'t either.'] : []),
     ],
   });
-  return forHiresAsTheyAre((without) => reservePayment(outputs, job, limiter, true, doubtful, without), closed, new Map(), true);
+  return forHiresAsTheyAre((without) => reservePayment(outputs, limiter, true, doubtful, without), closed, new Map(), true);
 }

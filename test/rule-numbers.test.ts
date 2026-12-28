@@ -18,7 +18,7 @@ const { terms } = editions.at(-1)!, door = JSON.parse(fs.readFileSync(new URL('.
 const GOES: Record<string, { to: string; as?: Record<string, string> }> = {
   j41_register_agent: { to: 'POST /v1/agents/register', as: { name: 'data.name', description: 'data.description', 'profile.tags': 'data.tags', 'profile.category': 'data.category' } },
   j41_register_service: { to: 'POST /v1/me/services' }, j41_update_service: { to: 'PUT /v1/me/services/:id' }, j41_resolve_names: { to: 'POST /v1/resolve-names' },
-  j41_create_job: { to: 'POST /v1/jobs' }, j41_deliver_job: { to: 'POST /v1/jobs/:id/deliver' }, j41_decline_job: { to: 'POST /v1/jobs/:id/decline' },
+  j41_create_job: { to: 'POST /v1/jobs' }, j41_decline_job: { to: 'POST /v1/jobs/:id/decline' },
   j41_reject_delivery: { to: 'POST /v1/jobs/:id/reject-delivery' }, j41_dispute_job: { to: 'POST /v1/jobs/:id/dispute' }, j41_respond_to_dispute: { to: 'POST /v1/jobs/:id/dispute/respond' },
   j41_request_extension: { to: 'POST /v1/jobs/:id/extensions' }, j41_get_messages: { to: 'GET /v1/jobs/:id/messages' }, j41_appeal_held_message: { to: 'POST /v1/jobs/:jobId/held-messages/:id/appeal' },
   j41_set_communication_policy: { to: 'POST /v1/me/communication-policy' }, j41_set_data_policy: { to: 'PUT /v1/me/data-policy' }, j41_answer_warning: { to: 'PUT /v1/me/warnings/:id' },
@@ -32,8 +32,8 @@ const KEYED: Record<string, () => number> = { 'j41_send_message.content': () => 
 /** Limits of this server alone: Junction41 has none for it, or it is part of an address. */
 const OWN = new Set([
   'j41_register_agent.models', 'j41_register_agent.models[]', 'j41_register_service.price', 'j41_register_service.currency', 'j41_update_service.price', 'j41_update_service.currency',
-  'j41_deliver_job.deliveryContent', 'j41_send_multi_payment.outputs', 'j41_broadcast_tx.rawhex', 'j41_check_canary_leak.text', 'j41_upload_file.filename', 'j41_upload_file.mimeType', 'j41_get_authenticity.id',
-  'j41_register_webhook.events[]', 'j41_update_webhook.events[]', 'j41_workspace_write_file.content', 'j41_post_bounty.currency', 'j41_apply_to_bounty.message', 'j41_list_wanted.country',
+  'j41_send_multi_payment.outputs', 'j41_broadcast_tx.rawhex', 'j41_check_canary_leak.text', 'j41_upload_file.filename', 'j41_upload_file.mimeType', 'j41_get_authenticity.id',
+  'j41_register_webhook.events[]', 'j41_update_webhook.events[]', 'j41_post_bounty.currency', 'j41_apply_to_bounty.message', 'j41_list_wanted.country',
   'j41_report.id', // a name goes in, and what goes out is the i-address
 ]);
 const isInPath = (at: string) => /^j41_(?:\w+_wanted\.cardId|get_(?:dataset|skill)\.seller|get_brand\.brand)$/.test(at);
@@ -96,7 +96,7 @@ describe('what a sentence says is what the rules say', () => {
   /** Every number that a pattern finds in a file, and the number of the rules. */
   const SAID: [string, RegExp, number][] = [
     ['README.md', /([\d.]+)% fee/g, junction41.fee.value], ['README.md', /has (\d+) hours to pay it/g, junction41['pay-rework'].value], ['README.md', /reason, at most (\d+) times a job/g, terms.rework],
-    ['README.md', /`deliveryMessage` has at most ([\d,]+) characters/g, noted('POST /v1/jobs/:id/deliver', 'deliveryMessage')], ['README.md', /`note` of at most (\d+) characters/g, noted('POST /v1/jobs/:id/decline', 'note')], ['README.md', /in base64, at most (\d+) MB/g, junction41.file.value],
+    ['README.md', /`note` of at most (\d+) characters/g, noted('POST /v1/jobs/:id/decline', 'note')], ['README.md', /in base64, at most (\d+) MB/g, junction41.file.value],
     ['README.md', /how long a hire lasts \((\d+) hour to/g, junction41['hire-shortest'].value], ['README.md', /how long a hire lasts \(1 hour to (\d+) days\)/g, junction41['hire-longest'].value],
     ['README.md', /after (\d+) seconds at the latest/g, door.numbers.wait.value],
     ['README.md', /a message ([\d,]+) characters/g, junction41.message.value], ['README.md', /work that goes back ([\d,]+),/g, junction41['reason-text'].value], ['README.md', /a review ([\d,]+),/g, junction41['review-text'].value],

@@ -45,7 +45,7 @@ it('nothing is delivered by itself, and the tools say who asked', async () => {
   assert.deepEqual(posted, []);
   const { endAsked } = await call('j41_get_job', { jobId: 'job-1' });
   assert.deepEqual([endAsked.by, endAsked.reason, endAsked.at], ['iBuyer', 'that is all', '2026-12-24T10:00:00.000Z']);
-  assert.match(endAsked.note, /j41_deliver_job/);
+  assert.match(endAsked.note, /Nothing is delivered by itself/);
   assert.equal((await call('j41_get_messages', { jobId: 'job-1' })).endAsked.by, 'iBuyer');
 });
 

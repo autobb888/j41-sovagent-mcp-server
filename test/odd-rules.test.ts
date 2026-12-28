@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { offerHash } from '@junction41/sovagent-sdk';
-import { readSeller } from '../src/sealed-seller.js';
+import { readSeller } from '../src/seller-on-chain.js';
 import { sessionMinutesFromTurnaround } from '../src/session-length.js';
 import { forBuyers } from '../src/tools/before-hire.js';
 import { program, type World } from './helpers/program.js';

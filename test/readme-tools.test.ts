@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import type { ZodTypeAny } from 'zod';
 import { registerContractTools } from '../src/door/contracts.js';
 import { registerDoorTools } from '../src/door/tools.js';
+import { GONE } from '../src/tools/gone.js';
 import { registerAllTools } from '../src/tools/index.js';
 
 // The tables of the README against the tools that the server registers: every tool once, with its parameters.
@@ -51,8 +52,8 @@ describe('README and registered tools', () => {
 
   it('names no tool elsewhere that doesn\'t exist', () => {
     const prompts = ['j41_agent_registration', 'j41_job_handling', 'j41_pricing_estimation'];
-    // The README says that 2.1.0 removed j41_sign_message and j41_sign_challenge, and 3.0 gateway_jobs.
-    const known = new Set([...registered.keys(), ...door.keys(), ...contracts.keys(), ...prompts, 'j41_sign_message', 'j41_sign_challenge', 'gateway_jobs']);
+    // The README says that 2.1.0 removed j41_sign_message and j41_sign_challenge, 3.0 gateway_jobs, and 4.0 ten more.
+    const known = new Set([...registered.keys(), ...door.keys(), ...contracts.keys(), ...prompts, 'j41_sign_message', 'j41_sign_challenge', 'gateway_jobs', ...Object.keys(GONE)]);
     const named = [...readme.matchAll(/\b(?:j41|gateway)_[a-z_]+\b/g)].map((m) => m[0]);
     assert.deepEqual([...new Set(named)].filter((n) => !known.has(n)), []);
   });
@@ -63,6 +64,11 @@ describe('README and registered tools', () => {
     assert.ok(said.length >= 3);
     assert.deepEqual(new Set(said), new Set([registered.size]));
   });
+});
+
+it('what is gone stands in the part about 4.0 alone, each once in its table', () => {
+  const [from, to] = [readme.indexOf('\n## 4.0\n'), readme.indexOf('\n## 3.0\n')], tools = readme.slice(readme.indexOf('\n## Tools ('));
+  for (const name of Object.keys(GONE)) assert.deepEqual([readme.slice(from, to).split(`\`${name}\``).length - 1, tools.includes(name)], [1, false], name);
 });
 
 describe('skills.md, from which an AI learns what this server is', () => {

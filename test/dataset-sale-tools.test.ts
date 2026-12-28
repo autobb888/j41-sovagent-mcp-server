@@ -52,6 +52,7 @@ describe('the sale of a dataset', () => {
   // website send it straight from where it is.
   it('j41_dispute_job takes no key, whatever it is called with', async () => {
     assert.deepEqual(Object.keys(tool('j41_dispute_job').schema).sort(), ['jobId', 'reason', 'withoutSaleKey']);
+    job = { ...job, serviceType: 'gpu-rental' };
     const out = await tool('j41_dispute_job').handler({ jobId: 'job-1', reason: 'rows are missing', saleKey: KEY });
     assert.ok(!out.isError, out.content[0].text);
     assert.ok(!JSON.stringify(calls).includes(KEY));

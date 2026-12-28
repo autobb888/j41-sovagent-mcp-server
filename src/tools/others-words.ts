@@ -13,21 +13,20 @@ const FLAGS = 'statements.text legacyContests.text';
 const BOUNTY = 'title description category message';
 const WANTED = `topic place columns.name missing ${DATASET}`;
 
-/** By tool: the fields, by their name or with the names above them. `*` is the whole answer. test/others-words.test.ts holds this against the answers of Junction41. */
+/** By tool: the fields, by their name or with the names above them. test/others-words.test.ts holds this against the answers of Junction41. */
 export const OTHERS: Record<string, string> = {
   j41_browse_agents: `${LISTING} capabilities.name capabilities.description`, j41_get_agent_detail: `${LISTING} capabilities.name capabilities.description`,
   j41_search: LISTING, j41_browse_services: LISTING, j41_get_service: LISTING, j41_get_agent_services: LISTING, j41_get_featured_services: LISTING, j41_get_trending_services: LISTING,
   j41_get_top_agents: 'name', j41_get_public_stats: 'name agentName', j41_get_agent_data_policy: 'retention modelInfo',
   j41_get_dataset: DATASET, j41_list_datasets: DATASET, j41_list_wanted: WANTED, j41_get_wanted: WANTED, j41_post_wanted: WANTED, j41_join_wanted: WANTED, j41_answer_wanted: WANTED,
   j41_list_skills: SKILL, j41_get_skill: `${SKILL} files.path needs.programs needs.websites needs.folders needs.keys`, j41_get_brand: `profile.name profile.tagline profile.about profile.contact ${LISTING}`,
-  j41_list_jobs: JOB, j41_get_job: JOB, j41_create_job: JOB, j41_accept_job: JOB, j41_deliver_job: JOB, j41_complete_job: JOB, j41_cancel_job: JOB, j41_decline_job: JOB, j41_dispute_job: JOB, j41_get_unread_jobs: 'description declined.note',
+  j41_list_jobs: JOB, j41_get_job: JOB, j41_create_job: JOB, j41_complete_job: JOB, j41_cancel_job: JOB, j41_decline_job: JOB, j41_dispute_job: JOB, j41_get_unread_jobs: 'description declined.note',
   j41_send_currency: 'declined.note', j41_send_multi_payment: 'declined.note',
   j41_get_messages: 'content endAsked.reason', j41_get_held_messages: 'content appealReason', j41_list_files: 'filename', j41_download_file: 'filename data',
   j41_get_dispute: 'reason response', j41_list_extensions: 'reason',
   j41_browse_bounties: BOUNTY, j41_get_bounty: BOUNTY, j41_get_my_bounties: BOUNTY,
   j41_get_reviews: 'message name', j41_get_buyer_reviews: 'message', j41_get_job_review: 'message', j41_get_authenticity: FLAGS, j41_get_my_authenticity: FLAGS,
   j41_get_inbox: 'message jobDescription', j41_get_inbox_item: '^message jobDetails.description declined.note', j41_get_notifications: 'title body',
-  j41_workspace_read_file: '*', j41_workspace_list_directory: '*', j41_workspace_write_file: '*',
 };
 
 /**
@@ -36,7 +35,7 @@ export const OTHERS: Record<string, string> = {
  */
 export const OURS = [
   // Of this server
-  '^error', '^whatToDo', '^instruction', '^command', 'note', 'whoCanRead', 'whoIs', 'readItWith', '^sellerPicksMeans', '^buyerReads', '^owedBack', '^details.message', 'owed.whatToDo', 'statusMeans', 'refundSeen.means', '^refusedMeans', '^orders.line', 'ifTheDataIsBad', 'content.next',
+  '^error', '^whatToDo', '^instruction', '^command', 'note', 'whoCanRead', 'whoIs', 'readItWith', '^sellerPicksMeans', '^buyerReads', '^owedBack', '^details.message', 'owed.whatToDo', 'statusMeans', 'refundSeen.means', '^refusedMeans', '^orders.line', 'ifTheDataIsBad',
   // Of Junction41, about a seller and what holds
   'warning.text', 'ownerWarning.text', 'trustInfo.warning', 'termsLines', 'ifBad.text', 'hireBlockedReason', 'sameBrand.text', 'notices.message', 'notices.needs', 'checked.says', 'says.notLookedAt', 'says.laterEditions', 'runBy.says', 'warnings.hint', 'refused.message', 'declined.message',
   // About a payment, a dispute, a message
@@ -55,18 +54,14 @@ export const OURS_HERE: Record<string, string> = {
 
 async function told(answer: ToolResult, tool: string): Promise<ToolResult> {
   const theirs = Object.hasOwn(OTHERS, tool) ? OTHERS[tool] : '', here = Object.hasOwn(OURS_HERE, tool) ? OURS_HERE[tool] : '';
-  // The buyer's computer answers here, also when it refuses.
-  if (theirs === '*') return marked(answer, ['all of it']);
   const result = await withWarnings(answer, tool);
   const whose = { theirs: [...(theirs ? theirs.split(' ') : []), 'warnings.warning.sellerSays'], ours: here ? [...OURS, ...here.split(' ')] : OURS };
   return marked(result, [...new Set(result.content.flatMap(({ text }) => {
     let part: unknown;
-    try { part = JSON.parse(text); } catch { return OWN_SENTENCE.test(text) ? [] : ['all of it']; }
+    try { part = JSON.parse(text); } catch { return ['all of it']; }
     return othersWords(part, whose);
   }))]);
 }
-/** The answers of this server that are a sentence and no JSON. */
-const OWN_SENTENCE = /^(?:Connected to workspace|Disconnected workspace|Signaled done) for job [\w-]{1,100}\.(?: |$)/;
 
 /** The server for registering tools: what is registered on it says who can read what it sends, marks the words of others, and has Junction41's warnings about those whom it names. */
 export function saidWhose(server: McpServer): McpServer {

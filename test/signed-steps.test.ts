@@ -14,6 +14,7 @@ const REF = 'cd'.repeat(32), AT = `/v1/jobs/${JOB}`;
 const job = (as: 'buyer' | 'seller', over: object = {}) => ({
   id: JOB, jobHash: REF, buyerVerusId: as === 'buyer' ? ME : ALICE, sellerVerusId: as === 'buyer' ? ALICE : ME, status: 'in_progress', amount: 8, currency: 'VRSCTEST', description: 'Translate my page', signedSteps: true, ...over,
 });
+const RENTED = { serviceType: 'gpu-rental' }; // words go only into what isn't a sovagent's work
 const lastPost = () => w.posted.at(-1)!;
 const isMine = ({ text, signature }: any) => assert.equal(verifyMessage(text, ME_KEY.address, signature, 'verustest'), true);
 const more = (over: object = {}, reason: string | null = 'There is a second page') => buildMoreV1({
@@ -27,7 +28,7 @@ afterEach(() => w.close());
 describe('asking for more', () => {
   for (const [what, at] of [['time', 'extensions'], ['budget', 'budget-request']] as const) {
     it(`${what}: the text names the hire, the amount, the fee and the reason, and the person says yes first`, async () => {
-      w.answers[`GET ${AT}`] = job('buyer');
+      w.answers[`GET ${AT}`] = job('buyer', RENTED);
       w.answers[`GET ${AT}/extension-invoice`] = { minutes: 60 };
       w.answers[`POST ${AT}/${at}`] = { id: 'r1', status: 'pending' };
       const r = await w.call('j41_request_extension', { jobId: JOB, what, amount: 2, reason: 'One more page' });
@@ -42,7 +43,7 @@ describe('asking for more', () => {
   }
 
   it('in a hire from before nothing of it is signed', async () => {
-    w.answers[`GET ${AT}`] = job('buyer', { signedSteps: false });
+    w.answers[`GET ${AT}`] = job('buyer', { signedSteps: false, ...RENTED });
     w.answers[`POST ${AT}/extensions`] = w.answers[`POST ${AT}/budget-request`] = { id: 'r1', status: 'pending' };
     for (const what of ['time', 'budget']) {
       assert.equal((await w.call('j41_request_extension', { jobId: JOB, what, amount: 2, reason: 'One more page' })).isError, false);

@@ -23,7 +23,7 @@ it('a hire from its price to the files, accepted and rated', { skip }, async (t)
   const { idempotencyKey, ...wish } = x.wish('a');
   const price = await p.call('gateway_price', wish);
   assert.deepEqual([price.isError, price.total, price.needsYes, price.stateMeans], [false, '1.05000000', false, DOOR.states.placed.what], JSON.stringify(price));
-  assert.deepEqual(price.readers, ['No server of Junction41 can read this hire']);
+  assert.equal(price.readers[0], 'No server of Junction41 can read this hire');
   assert.ok(price.othersWords.includes('listingName'), JSON.stringify(price.othersWords));
   assert.equal(x.j41.jobs.size, 0, 'a price buys nothing');
 

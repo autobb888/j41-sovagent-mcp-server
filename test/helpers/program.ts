@@ -9,6 +9,7 @@ import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { ElicitRequestSchema } from '@modelcontextprotocol/sdk/types.js';
 import { generateKeypair, offerHash, signMessage, writeOffer } from '@junction41/sovagent-sdk';
+import { sayWhatIsGone } from '../../src/tools/gone.js';
 import { registerAllTools } from '../../src/tools/index.js';
 import { iAddressOf } from '../../src/names.js';
 import * as state from '../../src/state.js';
@@ -26,11 +27,11 @@ export const now = () => Math.floor(Date.now() / 1000);
 /** The other side signs a text. */
 export const signedByThem = (text: string) => ({ text, signature: signMessage(SELLER_KEY.wif, text, 'verustest') });
 
-/** An offer as it stands on a seller's VerusID, its hash, and what Junction41 says of it before an order. */
+/** An offer as it stands on a seller's VerusID, a computer where nothing else is said, its hash, and what Junction41 says of it before an order. */
 export function offered(over: object = {}) {
-  const value = writeOffer({ v: 1, id: 'translate', name: 'Translation', status: 'active', price: [{ currency: 'VRSCTEST', amount: '8' }], agent: { length: '60m' }, ...over } as any);
+  const value = writeOffer({ v: 1, id: 'translate', name: 'Translation', status: 'active', price: [{ currency: 'VRSCTEST', amount: '8' }], ...('agent' in over ? {} : { compute: { length: '60m' } }), ...over } as any);
   const facts = { seller: ALICE, service: 'translate', form: 'offer', termsHash: offerHash(value), value, payTo: SELLER_KEY.address, currency: 'VRSCTEST', sovguardToSeller: null, reads: ['hire-1', 'steps-1'], warning: null };
-  return { value, hash: offerHash(value), facts, listing: { id: 's1', name: 'Translation', verusId: ALICE, serviceType: 'agent', sovguard: false, reads: ['hire-1', 'steps-1'], offer: { id: 'translate', sha256: offerHash(value), text: Buffer.from(value, 'hex').toString(), block: 5 } } };
+  return { value, hash: offerHash(value), facts, listing: { id: 's1', name: 'Translation', verusId: ALICE, serviceType: 'agent' in over ? 'agent' : 'gpu-rental', sovguard: false, reads: ['hire-1', 'steps-1'], offer: { id: 'translate', sha256: offerHash(value), text: Buffer.from(value, 'hex').toString(), block: 5 } } };
 }
 
 export interface Answer { status?: number; body: unknown }
@@ -84,6 +85,7 @@ export async function program({ capabilities = { elicitation: {} } as object, as
 
   const server = new McpServer({ name: 'test', version: '1' });
   registerAllTools(server);
+  sayWhatIsGone(server);
   const client = new Client({ name: 'program', version: '1' }, { capabilities });
   if ('elicitation' in capabilities) client.setRequestHandler(ElicitRequestSchema, async ({ params }: any) => { w.asked.push(params.message); return w.reply(params.message) as any; });
   const [a, b] = InMemoryTransport.createLinkedPair();

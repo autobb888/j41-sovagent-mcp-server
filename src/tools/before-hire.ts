@@ -4,12 +4,12 @@
  * about them beside that isn't used.
  */
 import { createRequire } from 'node:module';
-import { checkedOrderFacts, J41Error, offerHash, readOffer, READS_HIRE, runByLine, termsLines, termsOf, type OrderFacts } from '@junction41/sovagent-sdk';
+import { checkedOrderFacts, J41Error, offerHash, readOffer, READS_HIRE, runByLine, termsLines, termsOf } from '@junction41/sovagent-sdk';
 import { saidOf, type Warning } from '../account-warnings.js';
 import { who, type Named } from '../ask-person.js';
 import { isAddress } from '../names.js';
 import { payeeNamed, type Payee } from '../payee.js';
-import type { Seller } from '../sealed-seller.js';
+import type { Seller } from '../seller-on-chain.js';
 import { getAgent } from '../state.js';
 import { kindOfHire, readersOf, runByNames } from './who-can-read.js';
 
@@ -79,12 +79,10 @@ export function forBuyers(listing: any): object {
 const brandOf = (of: any): Brand | undefined => (typeof of?.id === 'string' && isAddress(of.id) ? { is: payeeNamed(of.id, of.name), callsItself: of.displayName } : undefined);
 
 /** @param is how the seller stands on the chain. @throws where nothing may be ordered, before anybody is asked. */
-export async function beforeHire(seller: string, { serviceId, deadline, termsHash }: { serviceId: string; deadline?: string; termsHash?: string }, { paidAt, runner }: Pick<Seller, 'paidAt' | 'runner'>): Promise<BeforeHire> {
+export async function beforeHire(seller: string, listing: any, { serviceId, deadline, termsHash }: { serviceId: string; deadline?: string; termsHash?: string }, { paidAt, runner }: Seller): Promise<BeforeHire> {
   if (!paidAt.length) {
     throw new J41Error(`${NOTHING}: nobody can be paid for this seller now. Their VerusID doesn't say clearly who runs it and who its owner is. Ask the seller.`, 'HOST_BROKEN', 409);
   }
-  const { client } = getAgent();
-  const listing = await client.getService(serviceId) as any;
   if (listing?.verusId && listing.verusId !== seller) throw new J41Error(`${NOTHING}: the listing is one of another seller, ${listing.verusId}.`, 'LISTING_OF_ANOTHER', 409);
   // Who runs it and who is paid says the chain. Junction41 says what the two are called, and what it warns about each: that counts where it names the same two.
   const said = listing?.runBy;
@@ -103,9 +101,12 @@ export async function beforeHire(seller: string, { serviceId, deadline, termsHas
     return { ...is, warning: saidOf(listing?.warning) };
   }
 
-  const facts = checkedOrderFacts(await client.getOrderFacts(serviceId), seller);
+  const facts = checkedOrderFacts(await getAgent().client.getOrderFacts(serviceId), seller);
   const warning = saidOf((facts as { warning?: unknown }).warning, listing?.warning);
   const terms = facts.form === 'offer' ? termsOfOffer(facts.value, facts.termsHash!)! : undefined; // checkedOrderFacts has read it already
+  // What it is says the seller's own offer too. Junction41 could call work a computer, and then read what is ordered.
+  const own = facts.form === 'offer' ? readOffer(facts.value) : null;
+  if (own?.ok && own.offer.agent) throw new J41Error(`${NOTHING}: Junction41 calls this listing something else, but its offer is for a sovagent's work, and that is hired only sealed, with a dispatcher.`, 'WORK_ONLY_SEALED', 409);
   const isOther = termsHash !== undefined && termsHash !== facts.termsHash;
   if (isOther || (terms && termsHash === undefined)) {
     const [why, code] = isOther
@@ -136,35 +137,4 @@ export function toldBefore(seller: string, { listing, terms, warning, whoCanRead
     ],
     words: brand ? [['What that brand calls itself', brand.callsItself]] : [],
   };
-}
-
-/** Who applied with which listing. `order`: what an order of it has to name, where Junction41 has said it already. */
-export interface Applicant { applicantId: string; seller: string; serviceId?: string | null; order?: OrderFacts }
-/** `listing`: what was read of it, as Junction41 takes it. Undefined: Junction41 is older, or they applied without a listing. */
-export interface Awarded extends Applicant { listing?: { applicantId: string; serviceId: string; termsHash: string | null }; terms?: Terms; warning?: Said }
-
-/**
- * An award hires each one who is chosen, on the terms of the listing that they applied with. As at a hire, what the seller promises has to be read first:
- * `read` has the hash of the terms of each offer. @throws with the terms of all that are missing or have changed; nobody is asked then.
- */
-export async function beforeAward(applicants: Applicant[], read: { applicantId: string; termsHash: string }[]): Promise<Awarded[]> {
-  const all: Awarded[] = [], isOther: string[] = [], unread: string[] = [];
-  for (const one of applicants) {
-    const facts = one.order ?? (one.serviceId ? await getAgent().client.getOrderFacts(one.serviceId).catch((e: unknown) => {
-      if (e instanceof J41Error && e.statusCode === 404 && !['NOT_FOUND', 'SERVICE_NOT_FOUND'].includes(e.code)) return null; // an older Junction41 has no such question
-      throw e;
-    }) : null);
-    if (!facts) { all.push(one); continue; }
-    const { form, value, termsHash, warning } = checkedOrderFacts(facts, one.seller) as typeof facts & { warning?: unknown };
-    const was = read.find((r) => r.applicantId === one.applicantId)?.termsHash;
-    if (was !== undefined && was !== termsHash) isOther.push(one.applicantId); else if (was === undefined && form === 'offer') unread.push(one.applicantId);
-    all.push({ ...one, listing: { applicantId: one.applicantId, serviceId: one.serviceId!, termsHash }, terms: form === 'offer' ? termsOfOffer(value, termsHash!)! : undefined, warning: saidOf(warning) });
-  }
-  if (isOther.length || unread.length) {
-    const [why, code] = isOther.length ? ['a listing isn\'t the one that you read any more', 'OFFER_CHANGED'] : ['read first what those promise whom you choose', 'TERMS_NOT_SEEN'];
-    throw Object.assign(new J41Error(`Nothing was signed or awarded: ${why}. \`terms\` says what holds now. If you still want it, call this again with \`listings\`: the applicantId and the termsHash of each.`, code, 409), {
-      terms: all.filter(({ applicantId }) => [...isOther, ...unread].includes(applicantId)).map(({ applicantId, listing, terms }) => ({ applicantId, termsHash: listing!.termsHash, ...terms })),
-    });
-  }
-  return all;
 }

@@ -3,7 +3,7 @@ import { describe, it, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { hireRef, readHireV1 } from '@junction41/sovagent-sdk';
-import { getActiveJob, getAgent, setActiveJob } from '../src/state.js';
+import { getAgent } from '../src/state.js';
 import { ALICE, FEE, JOB, ME, offered, program, type World } from './helpers/program.js';
 import { asHired } from './helpers/hire.js';
 import { SELLER_KEY } from './helpers/seller.js';
@@ -16,7 +16,7 @@ afterEach(() => w.close());
 
 const at = `/v1/jobs/${JOB}`;
 const SAID = { no_time: 'The seller has no time for this now. Try again later, or look for another seller.' };
-const job = (over: object = {}) => ({ id: JOB, jobHash: 'ab'.repeat(32), buyerVerusId: ALICE, sellerVerusId: ME, status: 'requested', amount: 8, currency: 'VRSCTEST', description: 'Translate my page', ...over });
+const job = (over: object = {}) => ({ id: JOB, jobHash: 'ab'.repeat(32), buyerVerusId: ALICE, sellerVerusId: ME, status: 'requested', amount: 8, currency: 'VRSCTEST', description: 'Translate my page', serviceType: 'gpu-rental', ...over });
 const SEALED = { sealed: { v: 2, sovguard: { toBuyer: null, toSeller: null } }, description: undefined };
 
 describe('the seller says no', () => {
@@ -35,9 +35,7 @@ describe('the seller says no', () => {
     assert.deepEqual(sent(), [[`POST ${at}/decline`, { reason: 'no_time', note: 'I am back on Monday.' }]]);
     assert.deepEqual(r.othersWords, ['description'], 'the note is this side\'s own');
     has(job({ status: 'accepted' }));
-    setActiveJob({ jobId: JOB, jobHash: null, amount: 8, currency: 'VRSCTEST', buyerVerusId: ALICE, acceptedAt: 0 });
     assert.equal((await no({ reason: 'not_mine' })).buyerReads, SAID.no_time);
-    assert.equal(getActiveJob(), null, 'no payment counts for it any more');
     assert.deepEqual(sent()[1][1], { reason: 'not_mine' });
   });
   it('takes the four reasons and a note of 200 characters, and nothing else', async () => {
@@ -59,6 +57,13 @@ describe('the seller says no', () => {
     assert.deepEqual([r.code, r.command, w.posted], ['SEALED_HIRE_REQUIRED', `j41-dispatcher decline <sovagent> ${JOB} --reason <reason>`, []], JSON.stringify(r));
     assert.match(r.error, /Junction41 could read the note\. Leave `note` out/);
     assert.deepEqual([(await no()).isError, sent()], [false, [[`POST ${at}/decline`, { reason: 'no_time' }]]]);
+  });
+  it('nor does a readable one for a sovagent\'s work', async () => {
+    has(job({ serviceType: 'agent' }));
+    const r = await no({ note: 'Not on Mondays' });
+    assert.deepEqual([r.code, w.posted], ['WORK_ONLY_SEALED', []], JSON.stringify(r));
+    assert.match(r.error, /^Nothing was declined: .*Leave `note` out/);
+    assert.equal((await no()).isError, false);
   });
   it('a note goes nowhere when nobody can say whether the hire is sealed', async () => {
     has({ id: JOB, status: 'requested', sellerVerusId: ME });

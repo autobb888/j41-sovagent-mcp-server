@@ -13,7 +13,7 @@ describe('j41_get_service', () => {
   const WARNING = [{ kind: 'not_delivered', times: 2, last: '2026-12-01', text: '2 buyers paid and no work was delivered', sellerSays: 'Sorry' }];
 
   it('an offer: first what the seller promises, out of their own bytes, and the hash to order it with', async () => {
-    const offer = offered({ terms: { refundPercent: 0, complainHours: 48 } });
+    const offer = offered({ agent: { length: '60m' }, terms: { refundPercent: 0, complainHours: 48 } });
     // The hash of a listing's contract terms is another thing, and what Junction41 says of the terms isn't used.
     w.answers['GET /v1/services/s1'] = { ...offer.listing, termsHash: 'ab'.repeat(32), termsLines: ['Money back: all of it.'], givesNothingBack: false, warning: WARNING };
     const r = await get();

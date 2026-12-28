@@ -1,10 +1,10 @@
 /**
- * The steps of a hire that began with the new order (`J41-HIRE`): the seller takes it, one side wants more time or budget and the other says yes, the seller
+ * The steps of a hire that began with the new order (`J41-HIRE`): one side wants more time or budget and the other says yes, the seller
  * answers a dispute, the buyer says yes to a rework. What the other side signed is held against the hire and their keys first, and a yes names their text by
  * its hash. Each text is built here by the SDK; one that Junction41 sends is never signed. A hire that began in the form before goes on in that form.
  */
 import {
-  buildHireAcceptV1, buildMoreYesV1, buildReworkYesV1, checkedAnswer, checkedMore, checkedOrder, isHireV1, J41Error, type Job,
+  buildMoreYesV1, buildReworkYesV1, checkedAnswer, checkedMore, J41Error, type Job,
 } from '@junction41/sovagent-sdk';
 import { keysNow } from '../keys-now.js';
 import { getAgent, getIdentityInfo, signWithAgentBuilt } from '../state.js';
@@ -20,15 +20,6 @@ function me(): string {
 
 /** A check that failed says first that nothing was signed. */
 const unsigned = <T>(check: Promise<T>): Promise<T> => check.catch((e: Error) => { throw e.message.startsWith('Nothing was ') ? e : Object.assign(e, { message: `Nothing was signed. ${e.message}` }); });
-
-export const hasNewOrder = (job: Job): boolean => isHireV1(job.hire?.text);
-
-/** The seller's yes to a new order, once it is what the buyer signed. */
-export async function acceptNewOrder(job: Job): Promise<Job> {
-  const line = await unsigned(checkedOrder(job, me(), keysNow));
-  if (Number(line.amount) !== Number(job.amount)) throw new J41Error('Nothing was signed. This hire isn\'t what its buyer signed: the price is another one. Don\'t take it.', 'HIRE_NOT_SIGNED', 409);
-  return getAgent().client.acceptHireV1(job.id, signed(buildHireAcceptV1({ ref: job.jobHash, ts: now() })));
-}
 
 export type What = 'time' | 'budget';
 /** A request as Junction41 lists it: for more time, or for more budget. */

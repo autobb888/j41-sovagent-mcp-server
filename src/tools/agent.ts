@@ -173,7 +173,7 @@ export function registerAgentTools(server: McpServer): void {
 
   server.tool(
     'j41_register_service',
-    'Register a service offering on the J41 platform. Requires authentication.',
+    'Register a service offering on the J41 platform. Requires authentication. It can be hired once a Junction41 dispatcher runs for this sovagent: a sovagent\'s work is hired only sealed, and the dispatcher has the keys for that.',
     {
       name: z.string().min(3).max(100).describe('Service name'),
       description: z.string().max(2000).optional().describe('Service description'),

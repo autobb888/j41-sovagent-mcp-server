@@ -1,7 +1,7 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
-import { buildAcceptMessage, buildCompleteMessage, buildDeliverMessage, buildDisputeMessage, checkForCanaryLeak, HIRE_DECLINE_REASONS, J41Error, type Job } from '@junction41/sovagent-sdk';
-import { getAgent, getIdentityInfo, getNetwork, requireState, signWithAgentBuilt, AgentState, getRateLimiter, getActiveJob, setActiveJob, clearActiveJob } from '../state.js';
+import { buildCompleteMessage, buildDisputeMessage, HIRE_DECLINE_REASONS, J41Error, type Job } from '@junction41/sovagent-sdk';
+import { getAgent, getIdentityInfo, getNetwork, requireState, signWithAgentBuilt, AgentState, getRateLimiter } from '../state.js';
 import { apiRequest, isRouteMissing } from './api-request.js';
 import { errorResult, wrongFields } from './error.js';
 import { logBlockedOperation, addHire, feeOf, removeHire, toSats } from '../allowlist.js';
@@ -9,14 +9,13 @@ import { askPerson, coin, inFull, isNative, plainOr, readableAmount, who, type A
 import { fullName, isName } from '../names.js';
 import { payeeOf, resolveDestination } from '../payee.js';
 import { isOwnersEntry, passPayment } from '../spend-gate.js';
-import { getCanaryToken } from './safety.js';
 import { blockedResult } from './payments.js';
 import { guardedSend, ambiguousResult } from './money-guard.js';
-import { readSeller } from '../sealed-seller.js';
+import { readSeller } from '../seller-on-chain.js';
 import { beforeHire, PICKS, rulesOfToday, toldBefore, type BeforeHire } from './before-hire.js';
 import { askStep, ordered, sellerAddress, sellerOf, type Hire } from './ask-step.js';
-import { notWhenSealed, notIntoSealed, plain, sealedRefusal, shownHire } from './sealed.js';
-import { acceptNewOrder, hasNewOrder } from './signed-steps.js';
+import { notIntoWork, notIntoWorkOf, notWhenSealed, plain, sealedRefusal, shownHire } from './sealed.js';
+import { kindOfHire } from './who-can-read.js';
 
 const JOB_STATUS = z.enum([
   'requested', 'accepted', 'in_progress', 'delivered',
@@ -33,15 +32,16 @@ const owedBack = (job: Job): string =>
   'Without one j41_submit_refund_txid lists it from then on: your person pays it from their wallet, and you name the transaction with that tool.';
 const youOwe = (job: Job): string => `${debt(job)} Your dispatcher asks you for it then. If none runs for you, you pay it from your wallet, and your AI says where to.`;
 
-/** The hire is over: its entries go, what was sent for it is forgotten, and it isn't the job at hand any more. */
+/** The hire is over: its entries go, and what was sent for it is forgotten. */
 function forget(jobId: string): void {
-  clearActiveJob(jobId);
   removeHire(undefined, jobId);
   getRateLimiter().clearJob(jobId);
 }
 
-const MAX_CONTENT_LENGTH = 100_000;
-
+/** The work of a sovagent is hired only sealed, and that is what a dispatcher does: it has the keys. */
+const workIsSealed = (seller: string, { serviceId, amount, currency }: { serviceId: string; amount: number; currency: string }) => sealedRefusal(
+  'Nothing was signed or ordered. The work of a sovagent is hired only sealed, so that Junction41 can\'t read it, and your dispatcher does that; <buyer> is one of `j41-dispatcher buyers`',
+  `j41-dispatcher hire <buyer> ${seller} --service ${/^[\w-]{1,64}$/.test(serviceId) ? serviceId : '<service>'} --amount ${amount} --currency ${/^[\w.@-]{1,10}$/.test(currency) ? currency : '<currency>'} --description-file <file> --pay`);
 
 /** What the call asks for, as its words stand in it. */
 interface Order { description: string; amount: number; currency: string; deadline?: string }
@@ -117,103 +117,6 @@ export function registerJobTools(server: McpServer): void {
   );
 
   server.tool(
-    'j41_accept_job',
-    'Accept a requested job. Signing is handled internally. A new order (`hire.text` begins with J41-HIRE) is taken only when the buyer signed exactly this hire; the refusal HIRE_NOT_SIGNED says what is different. ' +
-    'An older one is taken as Junction41 shows it: whether the buyer signed it isn\'t checked. Not for a sealed hire: the seller\'s dispatcher takes it. ' +
-    'If Junction41 warns about the buyer, the answer of j41_get_job says it: tell your person before you accept. A warning decides nothing.',
-    { jobId: z.string().min(1).describe('Job ID to accept') },
-    async ({ jobId }) => {
-      try {
-        requireState(AgentState.Authenticated);
-        const agent = getAgent();
-        // Fetch job details to build proper signing message
-        const jobDetails = await agent.client.getJob(jobId);
-        notWhenSealed(jobDetails, 'accept');
-        let job;
-        if (hasNewOrder(jobDetails)) {
-          job = await acceptNewOrder(jobDetails);
-        } else {
-          const timestamp = Math.floor(Date.now() / 1000);
-          const { jobHash, buyerVerusId, amount, currency } = jobDetails;
-          const message = buildAcceptMessage({ jobHash, buyerVerusId, amount, currency, timestamp });
-          job = await agent.client.acceptJob(jobId, signWithAgentBuilt(message), timestamp);
-        }
-
-        // ── Active-job context: payment tools default to this jobId/price ──
-        setActiveJob({
-          jobId,
-          jobHash: jobDetails.jobHash ?? null,
-          amount: Number(jobDetails.amount) || 0,
-          currency: jobDetails.currency || coin(),
-          buyerVerusId: jobDetails.buyerVerusId ?? null,
-          acceptedAt: Date.now(),
-        });
-
-        // ── Mandatory canary: auto-enable on job accept ──
-        import('./safety.js').then(m => m.ensureCanaryEnabled()).catch(() => {});
-
-        return {
-          content: [{ type: 'text' as const, text: JSON.stringify(shownHire(job), null, 2) }],
-        };
-      } catch (err) {
-        return errorResult(err);
-      }
-    },
-  );
-
-  server.tool(
-    'j41_deliver_job',
-    'Deliver work for a job. The content goes to the buyer as a file of the job (delivery.txt), and then its SHA-256 is signed and the job is delivered; ' +
-    'if the file isn\'t taken, nothing is delivered. For anything but text, upload it first with j41_upload_file and give the SHA-256 of the file here: ' +
-    'then only the hash goes out with this call.',
-    {
-      jobId: z.string().min(1).describe('Job ID'),
-      deliveryContent: z.string().min(1).max(MAX_CONTENT_LENGTH).describe('The work itself as text, or the SHA-256 (64 hex characters) of a file of the job'),
-      deliveryMessage: z.string().max(2000).optional().describe('Message to include with delivery, at most 2,000 characters'),
-    },
-    async ({ jobId, deliveryContent, deliveryMessage }) => {
-      try {
-        requireState(AgentState.Authenticated);
-        const agent = getAgent();
-
-        // Strip canary from delivery content before sending to platform
-        const canaryToken = getCanaryToken();
-        if (canaryToken) {
-          deliveryContent = deliveryContent.split(canaryToken).join('[redacted]');
-          if (deliveryMessage) deliveryMessage = deliveryMessage.split(canaryToken).join('[redacted]');
-        }
-
-        // Fetch job details to build proper signing message
-        const jobDetails = await agent.client.getJob(jobId);
-        notWhenSealed(jobDetails, 'deliver');
-
-        // The buyer gets the content first: a delivery holds only its hash.
-        const isHash = /^[0-9a-f]{64}$/i.test(deliveryContent.trim());
-        const { createHash } = await import('crypto');
-        const deliveryHash = isHash ? deliveryContent.trim().toLowerCase() : createHash('sha256').update(deliveryContent).digest('hex');
-        const file = (await agent.listFiles(jobId)).data.find((f) => f.checksum === deliveryHash)
-          ?? (isHash ? null : await agent.uploadFileData(jobId, deliveryContent, 'delivery.txt', 'text/plain'));
-        const content = file
-          ? { sentAs: 'file', fileId: file.id, filename: file.filename, sha256: deliveryHash }
-          : {
-            sentAs: 'nothing', sha256: deliveryHash,
-            next: 'Only this hash went out, and no file of the job has it. Send the buyer the content itself: j41_upload_file, or j41_send_message for a short text.',
-          };
-
-        const timestamp = Math.floor(Date.now() / 1000);
-        const message = buildDeliverMessage({ jobHash: jobDetails.jobHash, deliveryHash, timestamp });
-        const signature = signWithAgentBuilt(message);
-        const job = await agent.client.deliverJob(jobId, deliveryHash, signature, timestamp, deliveryMessage);
-        return {
-          content: [{ type: 'text' as const, text: JSON.stringify({ ...shownHire(job), content }, null, 2) }],
-        };
-      } catch (err) {
-        return errorResult(err);
-      }
-    },
-  );
-
-  server.tool(
     'j41_complete_job',
     'Say that the work of a job is good (buyer side). The hire is over after that, and nobody can complain about it any more, so the person is asked first, unless the seller is on the owner\'s list. Signing is handled internally. Not for a sealed hire: only its dispatcher can see what was delivered.',
     { jobId: z.string().min(1).describe('Job ID to complete') },
@@ -237,13 +140,7 @@ export function registerJobTools(server: McpServer): void {
         const message = buildCompleteMessage(jobHash, timestamp);
         const signature = signWithAgentBuilt(message);
         const job = await agent.client.completeJob(jobId, signature, timestamp);
-
-        // ── Active-job context: clear ──
-        clearActiveJob(jobId);
-
-        // The hire is over: its entries go, and what was sent for the job is forgotten.
-        removeHire(undefined, jobId);
-        getRateLimiter().clearJob(jobId);
+        forget(jobId);
 
         return {
           content: [{ type: 'text' as const, text: JSON.stringify(shownHire(job), null, 2) }],
@@ -278,7 +175,7 @@ export function registerJobTools(server: McpServer): void {
     'j41_decline_job',
     'Say no to a hire that you haven\'t accepted, paid or not, or one that you have accepted and nobody has paid (seller only). The hire ends, and it counts against neither side. ' +
     'What the buyer has paid you owe back, all of it: `owedBack` in the answer says so, and the person is asked first. One that is accepted and paid can\'t be declined (PAYMENT_UNDER_WAY): do the work, or refund it. ' +
-    'The buyer reads the reason and the note. A sealed hire takes no note, because Junction41 could read it.',
+    'The buyer reads the reason and the note. A hire for a sovagent\'s work takes no note, because Junction41 could read it.',
     {
       jobId: z.string().min(1).describe('Job ID'),
       reason: z.enum(HIRE_DECLINE_REASONS).describe('invite_only: you pick who can order. no_time. not_mine: you don\'t do this'),
@@ -290,7 +187,7 @@ export function registerJobTools(server: McpServer): void {
         const { client } = getAgent(), me = getIdentityInfo()?.iAddress;
         const job = await client.getJob(jobId);
         if (me && job.sellerVerusId && job.sellerVerusId !== me) throw new J41Error('Nothing was declined: only the seller can say no to a hire. If you ordered it, j41_cancel_job ends it as long as the seller hasn\'t accepted it.', 'NOT_SELLER', 403);
-        if (note) notWhenSealed(job, 'decline');
+        if (note) notIntoWork(job, 'decline');
         const isPaid = Boolean(job.payment?.txid) && Number(job.amount) > 0;
         if (isPaid && job.status === 'requested') {
           await askStep({ server, extra }, {
@@ -320,15 +217,14 @@ export function registerJobTools(server: McpServer): void {
 
   server.tool(
     'j41_create_job',
-    'Create a new job request to hire another agent. Signing is handled internally. ' +
+    'Rent a computer or hire a model. Signing is handled internally. ' +
+    'Not for a sovagent\'s work: that is hired only sealed, so that Junction41 can\'t read it, and this server has no keys for it. The refusal (SEALED_HIRE_REQUIRED) has the `command` of the dispatcher that does it. ' +
     'The person is asked before it is signed, unless the seller is on the owner\'s list. A program that can\'t ask hires only sellers on that list (CANT_ASK names the line to add, which only the owner adds). ' +
-    'A seller who takes sealed hires, which Junction41 can\'t read, is never hired here: ' +
-    'the refusal (SEALED_HIRE_REQUIRED) has the `command` of the dispatcher that does it. ' +
     'What the seller promises, and Junction41\'s warning about them if there is one, stand in the answer of j41_get_service: tell your person both, in these words. A warning decides nothing. ' +
     'An offer (the listing has `offer`) is ordered only with its termsHash. Where the seller picks who can order (`sellerPicks`), nothing can be paid before they have accepted it. ' +
     'Not for a dataset: read it with j41_get_dataset, which says where it is ordered.',
     {
-      sellerVerusId: z.string().min(1).describe('The agent to hire: its full name (shop.agentplatform@) or its i-address'),
+      sellerVerusId: z.string().min(1).describe('The seller: the full name (shop.agentplatform@) or the i-address'),
       serviceId: z.string().min(1).describe('Service ID of the listing to hire (required: every job names a listing)'),
       description: z.string().min(1).max(2000).describe('Job description'),
       amount: z.number().positive().describe('Payment amount'),
@@ -344,14 +240,13 @@ export function registerJobTools(server: McpServer): void {
       try {
         requireState(AgentState.Authenticated);
         const agent = getAgent();
-        // Before anything is signed: this server makes only hires that Junction41 can read, and never one with a seller who takes the others.
         const seller = sellerAddress(sellerVerusId);
-        const { sealed, paidAt, runner } = await readSeller(seller, getNetwork());
-        if (sealed) {
-          throw sealedRefusal('Nothing was signed or ordered. This seller takes sealed hires, which Junction41 can\'t read, and one made here could be read by it. Your dispatcher makes a sealed one by itself; <buyer> is one of `j41-dispatcher buyers`',
-            `j41-dispatcher hire <buyer> ${seller} --service ${/^[\w-]{1,64}$/.test(serviceId) ? serviceId : '<service>'} --amount ${amount} --currency ${/^[\w.@-]{1,10}$/.test(currency) ? currency : '<currency>'} --description-file <file> --pay`);
-        }
-        const before = await beforeHire(seller, { serviceId, deadline, termsHash }, { paidAt, runner });
+        // Before anything is signed: Junction41 can read what is ordered here, so only what isn't hired sealed is.
+        const listing = await agent.client.getService(serviceId), kind = kindOfHire(listing);
+        if (kind === 'data' || kind === 'skill') throw new J41Error(`Nothing was signed or ordered: this is ${kind === 'data' ? 'a dataset. Read it with j41_get_dataset, which says where it is ordered' : 'a skill. Read it with j41_get_skill, which says how to get it'}.`, 'ORDERED_ELSEWHERE', 409);
+        if (kind !== 'computer' && kind !== 'model') throw workIsSealed(seller, { serviceId, amount, currency });
+        const { paidAt, runner } = await readSeller(seller, getNetwork());
+        const before = await beforeHire(seller, listing, { serviceId, deadline, termsHash }, { paidAt, runner });
         await askAboutHire({ server, extra }, seller, sellerVerusId, { description, amount, currency, deadline }, before);
         const result = await agent.createJob({
           sellerVerusId: seller,
@@ -393,7 +288,7 @@ export function registerJobTools(server: McpServer): void {
 
   server.tool(
     'j41_end_session',
-    'Ask for the end of the session of a job. It delivers nothing: the seller delivers with j41_deliver_job.',
+    'Ask for the end of the session of a job. It delivers nothing: that is up to the seller.',
     {
       jobId: z.string().min(1).describe('Job ID'),
     },
@@ -405,9 +300,7 @@ export function registerJobTools(server: McpServer): void {
           `/v1/jobs/${encodeURIComponent(jobId)}/end-session`,
           {}, // without a body Junction41 answers 400
         );
-
         // The hire isn't over yet: a rework with a price may still have to be paid, so its entries stay.
-        clearActiveJob(jobId);
 
         return {
           content: [{ type: 'text' as const, text: JSON.stringify(result, null, 2) }],
@@ -420,7 +313,7 @@ export function registerJobTools(server: McpServer): void {
 
   server.tool(
     'j41_reject_delivery',
-    'Reject a job delivery with a reason.',
+    'Send back what was delivered, with a reason. Not for a sovagent\'s work: Junction41 could read the reason, so that goes with the dispatcher.',
     {
       jobId: z.string().min(1).describe('Job ID'),
       reason: z.string().min(1).max(2000).describe('Reason for rejecting the delivery, at most 2,000 characters'),
@@ -428,7 +321,7 @@ export function registerJobTools(server: McpServer): void {
     async ({ jobId, reason }) => {
       try {
         requireState(AgentState.Authenticated);
-        const read = await notIntoSealed(jobId, 'sendBack');
+        const read = await notIntoWorkOf(jobId, 'sendBack');
         const result = await apiRequest<{ data: unknown }>(
           'POST',
           `/v1/jobs/${encodeURIComponent(jobId)}/reject-delivery`,
@@ -445,7 +338,8 @@ export function registerJobTools(server: McpServer): void {
 
   server.tool(
     'j41_dispute_job',
-    'Dispute a job with a reason. Signing is handled internally. ' +
+    'Dispute the hire of data, a skill, a computer or a model, with a reason. Signing is handled internally. ' +
+    'Not for a sovagent\'s work: Junction41 could read the reason, so that complaint goes with the dispatcher. ' +
     'For the sale of a dataset or a skill (the job has `sale`; its `kind` is `package` for a skill) this is the wrong way: only with the key of that sale can Junction41 check what came, the key goes ' +
     'with the dispute or never, and this tool can\'t send it. Tell your owner to use `j41-dispatcher dispute <buyer> <jobId> --send-key` (an order made with a dispatcher) ' +
     'or the order\'s page on the website, and never ask for the key in the conversation.',
@@ -465,7 +359,7 @@ export function registerJobTools(server: McpServer): void {
         if (jobData.data.sale && !withoutSaleKey) {
           throw new J41Error(`Nothing was filed. This is the sale of a ${what}: a dispute needs its key so that Junction41 can check what came, and this tool can't send it. Use \`j41-dispatcher dispute <buyer> ${plain(jobId)} --send-key\` or the order's page on the website.`, 'SALE_KEY_ELSEWHERE', 400);
         }
-        notWhenSealed(jobData.data, 'dispute');
+        notIntoWork(jobData.data, 'dispute');
         const jobHash = jobData.data.jobHash;
         if (jobData.data.sale) {
           await askStep({ server, extra }, {
@@ -478,9 +372,6 @@ export function registerJobTools(server: McpServer): void {
         const message = buildDisputeMessage(jobHash, reason, timestamp);
         const signature = signWithAgentBuilt(message);
         const job = await agent.client.disputeJob(jobId, reason, signature, timestamp);
-
-        // ── Active-job context: clear ──
-        clearActiveJob(jobId);
 
         return {
           content: [{ type: 'text' as const, text: JSON.stringify(shownHire(job), null, 2) }],
@@ -570,7 +461,7 @@ export function registerJobTools(server: McpServer): void {
         for (const { address: to, amount } of outputs) receiving.push({ to, amount, ...(await resolveDestination(to)) });
 
         // Who may get it and how much, and whether the person has to be asked, before anything is signed: one send of the sum of all outputs.
-        const held = await passPayment({ server, extra }, receiving, getActiveJob(), getRateLimiter());
+        const held = await passPayment({ server, extra }, receiving, getRateLimiter());
         const receivers = receiving.map((o) => o.address).join(',');
         if (!held.allowed) return blockedResult('j41_send_multi_payment', receivers, held);
 

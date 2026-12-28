@@ -1,14 +1,15 @@
 /**
  * Sealed hires in this server: what it says about them, and what it leaves to a dispatcher.
  *
- * In a sealed hire the order, the messages, the files, the delivery and the reasons are sealed between two dispatchers. Junction41
- * passes them on and can't read them, and neither can this server: it has no keys. So every tool that shows a hire says who can
- * read it, and no tool sends words or files into a sealed one, or agrees to something in it that only its keys show.
+ * The work of a sovagent is hired only sealed: the order, the messages, the files, the delivery and the reasons are sealed between buyer
+ * and seller. Junction41 passes them on and can't read them, and neither can this server: it has no keys. So every tool that shows a
+ * hire says who can read it, and no tool sends words or files into one for work, or agrees to something in a sealed one that only its
+ * keys show. One for work from before, which Junction41 can read, is still shown and brought to its end here, without new words of the buyer.
  */
 import { J41Error } from '@junction41/sovagent-sdk';
 import { refundSeen } from '../refund-seen.js';
 import { endAsked, getAgent } from '../state.js';
-import { kindOfHire, readersOf, runByNames } from './who-can-read.js';
+import { isWork, kindOfHire, readersOf, runByNames } from './who-can-read.js';
 
 const CANT_SAY = 'This server can\'t say who can read this hire';
 
@@ -38,7 +39,7 @@ export function endOf(jobId: unknown, sealed = false): { endAsked?: Thing } {
   const asked = endAsked(jobId);
   if (!asked) return {};
   const { reason, ...rest } = asked;
-  return { endAsked: { ...rest, ...(sealed ? {} : { reason, note: 'Nothing is delivered by itself. The seller delivers the work with j41_deliver_job.' }) } };
+  return { endAsked: { ...rest, ...(sealed ? {} : { reason, note: 'Nothing is delivered by itself: that is up to the seller.' }) } };
 }
 
 /** Junction41's state of a hire that the seller declined is `cancelled`, as if the buyer had ended it. */
@@ -63,8 +64,6 @@ export const sealedInstead = (job: Thing) => ({
 
 /** The steps that a sealed hire takes only from its dispatcher: why, and with which command. <buyer> is one of `j41-dispatcher buyers`. */
 const STEPS = {
-  accept: ['Nothing was signed. The seller\'s dispatcher opens a sealed order, checks it and takes it by itself', readIt],
-  deliver: ['Nothing was signed or sent. The seller\'s dispatcher delivers a sealed hire by itself', readIt],
   decline: ['Nothing was declined, because Junction41 could read the note. Leave `note` out: the reason alone goes, from here or with this command', (id) => `j41-dispatcher decline <sovagent> ${id} --reason <reason>`],
   message: ['Nothing was sent, because Junction41 could read it. The buyer writes with this command, and the seller\'s dispatcher answers by itself', (id) => `j41-dispatcher job-chat <buyer> ${id} --message-file <file>`],
   file: ['Nothing was sent, because Junction41 could read it. The buyer sends files with this command, and the seller\'s dispatcher sends its own by itself', (id) => `j41-dispatcher job-chat <buyer> ${id} --file <file>`],
@@ -78,7 +77,6 @@ const STEPS = {
   rework: ['Nothing was accepted. The price that counts stands in the hire, sealed, and Junction41 may show another one', (id) => `j41-dispatcher rework-accept <buyer> ${id}`],
   complete: ['Nothing was signed. Whether the work is there, and what it is, only the keys of the hire show', (id) => `j41-dispatcher complete <buyer> ${id}`],
   review: ['Nothing was signed or sent. The words of a review are public, also for a sealed hire. The stars alone go from here too: leave out `message`', (id) => `j41-dispatcher review <buyer> ${id} --rating <1-5> --message <text>`],
-  jailbox: ['A sealed hire has no JailBox: Junction41 could read all that goes through it. The buyer sends files in the hire', (id) => `j41-dispatcher job-chat <buyer> ${id} --file <file>`],
   attest: ['Nothing was signed. The seller\'s dispatcher deletes what it had and signs that by itself', readIt],
   appeal: ['Nothing was sent, because Junction41 could read the reason. What is held back in a sealed hire is held back at the one who gets it, and only they let it through', readIt],
 } satisfies Record<string, [string, (id: string) => string]>;
@@ -101,14 +99,23 @@ export function notWhenSealed(job: unknown, step: keyof typeof STEPS): void {
   }
 }
 
-/** Jobs that aren't sealed, with the line about who can read them. No job ever becomes a sealed one later, so each is asked about once. */
-const readable = new Map<string, string>();
+/** The same before words or files go into a hire: also when it is one for a sovagent's work from before, which Junction41 can read. */
+export function notIntoWork(job: unknown, step: keyof typeof STEPS): void {
+  notWhenSealed(job, step);
+  if (isWork(job as Thing)) {
+    throw new J41Error(step === 'decline' ? 'Nothing was declined: this hire is for a sovagent\'s work, and Junction41 could read the note. Leave `note` out, and the reason alone goes.'
+      : 'Nothing was signed or sent: this hire is for a sovagent\'s work, from before all of those were sealed, and Junction41 could read it. Do it on the page of the hire on Junction41\'s website, or with version 3.0.0 of this server.', 'WORK_ONLY_SEALED', 409);
+  }
+}
+
+/** Jobs that aren't sealed: the line about who can read them, and whether they are for a sovagent's work. No job ever becomes another one later, so each is asked about once. */
+const readable = new Map<string, { whoCanRead: string; isWork: boolean }>();
 const MOST = 10_000;
 async function ask(jobId: string): Promise<unknown> {
   const job = await getAgent().client.getJob(jobId) as unknown;
   if (isReadable(job)) {
     if (readable.size >= MOST) readable.clear();
-    readable.set(jobId, whoCanRead(job));
+    readable.set(jobId, { whoCanRead: whoCanRead(job), isWork: isWork(job) });
   }
   return job;
 }
@@ -120,10 +127,16 @@ export async function sealedJob(jobId: string): Promise<Thing | null> {
   return isSealed(job) ? job : null;
 }
 
-/** Before something readable is sent into a hire. Gives the line about who can read it, for the answer. */
-export async function notIntoSealed(jobId: string, step: keyof typeof STEPS): Promise<{ whoCanRead: string }> {
+/** Before something is asked of a hire that a sealed one takes only from its dispatcher. */
+export async function notIntoSealed(jobId: string, step: keyof typeof STEPS): Promise<void> {
   if (!readable.has(jobId)) notWhenSealed(await ask(jobId), step);
-  return { whoCanRead: readable.get(jobId)! };
+}
+
+/** Before words or files are sent into a hire. Gives the line about who can read it, for the answer. */
+export async function notIntoWorkOf(jobId: string, step: keyof typeof STEPS): Promise<{ whoCanRead: string }> {
+  const known = readable.get(jobId);
+  if (!known || known.isWork) notIntoWork(await ask(jobId), step);
+  return { whoCanRead: readable.get(jobId)!.whoCanRead };
 }
 
 const I_ADDRESS = /^i[1-9A-HJ-NP-Za-km-z]{20,60}$/;

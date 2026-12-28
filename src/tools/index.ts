@@ -17,7 +17,6 @@ import { registerTrustTools } from './trust.js';
 import { registerAuthenticityTools } from './authenticity.js';
 import { registerDisputeTools } from './disputes.js';
 import { registerWarningTools } from './warnings.js';
-import { registerWorkspaceTools } from './workspace.js';
 import { registerBountyTools } from './bounties.js';
 import { registerInboxTools } from './inbox.js';
 import { registerServiceTools } from './services.js';
@@ -46,7 +45,6 @@ export function registerAllTools(real: McpServer): void {
   registerAuthenticityTools(server);
   registerDisputeTools(server);
   registerWarningTools(server);
-  registerWorkspaceTools(server);
   registerBountyTools(server);
   registerInboxTools(server);
   registerServiceTools(server);

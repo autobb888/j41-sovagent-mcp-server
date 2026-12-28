@@ -16,6 +16,6 @@ export const person = (can = true) => {
 export function lookedUp(url: string): Response | undefined {
   const path = new URL(url).pathname;
   const id = /^\/v1\/identity\/(i[1-9A-HJ-NP-Za-km-z]{33})\/keys$/.exec(path)?.[1];
-  const data = id ? { iaddress: id, name: null } : /^\/v1\/services\/[^/]+$/.test(path) ? { id: 's1', name: 'A listing' } : undefined;
+  const data = id ? { iaddress: id, name: null } : /^\/v1\/services\/[^/]+$/.test(path) ? { id: 's1', name: 'A listing', serviceType: 'gpu-rental' } : undefined;
   return data && new Response(JSON.stringify({ data }), { headers: { 'content-type': 'application/json' } });
 }

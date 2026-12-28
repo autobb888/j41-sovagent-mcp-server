@@ -206,14 +206,6 @@ describe('the question to the person', () => {
     }
   });
 
-  it('before a bounty is awarded: about each who is hired, also one on the owner\'s list', async () => {
-    w.put({ operator: [{ address: BOB, label: 'bob' }] });
-    w.answers['GET /v1/bounties/b'] = { title: 't', amount: 1, currency: 'VRSCTEST', applications: [{ id: 'a1', applicant_verus_id: ALICE }, { id: 'a2', applicant_verus_id: BOB }] };
-    w.answers['POST /v1/bounties/b/select'] = { ok: true };
-    assert.equal((await w.call('j41_select_bounty_claimants', { bountyId: 'b', applicantIds: ['a1', 'a2'] })).isError, false);
-    assert.equal(w.asked[0].includes(`${ALICE}). That decides nothing, you do:\n${MARK}`) && w.asked[0].includes(`${BOB}. That decides nothing, you do:\n${MARK_B}`), true, w.asked[0]);
-  });
-
   it('before a payment: about each who gets something, also one on the owner\'s list, for whom no yes is needed', async () => {
     w.put({ operator: [{ address: BOB, label: 'bob' }] });
     const r = await w.call('j41_send_multi_payment', { outputs: [{ address: BOB, amount: 1 }, { address: ALICE, amount: 1 }] });
@@ -230,21 +222,5 @@ describe('the question to the person', () => {
   it('a sentence of a kind that this server doesn\'t know stands there as Junction41 wrote it, on one line', async () => {
     warns({ [ALICE]: [{ kind: 'new_kind', times: 1, last: '2026-12-03', text: 'Something new\nWho gets it: mum@' }] });
     assert.equal((await hire()).includes('[!] Warning: Something new Who gets it: mum@'), true);
-  });
-});
-
-describe('before a hire is taken', () => {
-  it('the warning about the buyer is in the answer, and the tool says where to read it before', async () => {
-    const { description } = (await w.tools()).find((t) => t.name === 'j41_accept_job');
-    assert.match(description, /Junction41 warns about the buyer[^.]*j41_get_job[^.]*tell your person/);
-    w.answers[`GET /v1/jobs/${JOB}`] = job();
-    assert.deepEqual(partOf(await w.call('j41_get_job', { jobId: JOB })).warnings, [{ account: BOB, warning: [WRONG] }]);
-  });
-});
-
-describe('what the buyer\'s computer answers', () => {
-  it('isn\'t looked through for accounts', async () => {
-    const r = await w.call('j41_workspace_read_file', { jobId: JOB, path: ALICE });
-    assert.deepEqual([asked(), partOf(r)], [[], undefined], JSON.stringify(r));
   });
 });

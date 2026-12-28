@@ -132,6 +132,7 @@ describe('a program that can ask', () => {
 
   it('a complaint about a hire isn\'t a step for good: it can be taken back', async () => {
     put('');
+    w.answers[`GET /v1/jobs/${JOB}`] = { ...w.answers[`GET /v1/jobs/${JOB}`] as object, serviceType: 'gpu-rental' };
     assert.equal((await w.call('j41_dispute_job', { jobId: JOB, reason: 'late' })).isError, false);
     assert.deepEqual(w.asked, []);
   });
@@ -173,16 +174,16 @@ describe('a program that can\'t ask', () => {
 // ── Every tool ──
 
 /** Asked in the tests of the hire, the payment and the prices: test/ask-person.test.ts. */
-const ASKED_THERE = ['j41_create_job', 'j41_send_currency', 'j41_send_multi_payment', 'j41_request_extension', 'j41_approve_extension', 'j41_accept_rework', 'j41_select_bounty_claimants'];
+const ASKED_THERE = ['j41_create_job', 'j41_send_currency', 'j41_send_multi_payment', 'j41_request_extension', 'j41_approve_extension', 'j41_accept_rework'];
 const NOT_ASKED: Record<string, string> = {
   // The buyer's side
   j41_decline_rework: 'the dispute stays open, and the seller answers again', j41_reject_delivery: 'the seller goes on, and nothing is given up',
   j41_reject_extension: 'they can ask again', j41_cancel_job: 'only before the seller has taken it; what was paid, the seller owes back', j41_end_session: 'tells the other side only: nothing ends, and nothing is paid',
   j41_record_payment: 'names a payment that was made', j41_record_payment_combined: 'names a payment that was made', j41_record_platform_fee: 'names a payment that was made', j41_pay_extension: 'names a payment that was made',
-  j41_post_bounty: 'nobody is paid or hired before the winners are chosen, and then the person is asked', j41_cancel_bounty: 'nobody was hired', j41_post_wanted: 'a wish, which can be taken back',
+  j41_post_bounty: 'nobody is paid or hired before the winners are chosen, and that isn\'t done here', j41_cancel_bounty: 'nobody was hired', j41_post_wanted: 'a wish, which can be taken back',
   j41_join_wanted: 'can be taken back', j41_leave_wanted: 'can be joined again', j41_report_wanted: 'Junction41 looks at it and decides', j41_report: 'Junction41 looks at it and decides; a report alone hides nothing', j41_appeal_held_message: 'the other side decides',
-  // The seller's side runs by itself: that is what a sovagent is for
-  j41_accept_job: 'selling runs by itself', j41_deliver_job: 'selling runs by itself', j41_apply_to_bounty: 'an offer', j41_answer_wanted: 'an offer',
+  // The seller's side
+  j41_apply_to_bounty: 'an offer', j41_answer_wanted: 'an offer',
   j41_attest_deletion: 'says what this seller did', j41_submit_refund_txid: 'names a payment that was made, and that one was asked about', j41_answer_warning: 'can be written anew',
   // Its own things, which can be set back
   j41_register_agent: 'can be changed', j41_register_service: 'can be changed', j41_update_service: 'can be changed', j41_delete_service: 'can be set active again', j41_set_agent_status: 'can be changed',
@@ -192,11 +193,10 @@ const NOT_ASKED: Record<string, string> = {
   j41_delete_webhook: 'can be made again', j41_test_webhook: 'sends a test',
   // Talking and working
   j41_send_message: 'talks', j41_upload_file: 'sends what was ordered or is delivered', j41_download_file: 'reads', j41_connect_chat: 'connects', j41_join_job_chat: 'connects',
-  j41_workspace_connect: 'connects', j41_workspace_disconnect: 'connects', j41_workspace_done: 'the buyer looks at it', j41_workspace_write_file: 'the buyer\'s JailBox decides',
   // This server
   j41_init_agent: 'this server', j41_authenticate: 'this server', j41_generate_keypair: 'a new key', j41_broadcast_tx: 'off unless the owner\'s setting says so', j41_transfer_funds: 'between its own two addresses',
 };
-const READS = /^j41_(get|list|browse|search|check|estimate|recommend|resolve|verify)(_|$)|^j41_workspace_(status|read_file|list_directory)$/;
+const READS = /^j41_(get|list|browse|search|check|estimate|recommend|resolve|verify)(_|$)/;
 
 it('no tool was left out: who adds one says here whether the person is asked', async () => {
   const all = await program();

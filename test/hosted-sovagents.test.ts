@@ -4,7 +4,7 @@ import { describe, it, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildDisputeAnswerV1, buildHireV1, generateKeypair, hireFee, hireRef, keyAddress, readHireV1, signMessage, wordsHash, writeListingHost } from '@junction41/sovagent-sdk';
 import { iAddressOf } from '../src/names.js';
-import { readSeller } from '../src/sealed-seller.js';
+import { readSeller } from '../src/seller-on-chain.js';
 import { SELLER_KEY } from './helpers/seller.js';
 import { ALICE, BOB, FEE, JOB, ME, now, offered, program, signedByThem, type World } from './helpers/program.js';
 
@@ -64,8 +64,8 @@ describe('a hire of a sovagent that is run for its owner', () => {
 
   it('without a node to ask nobody is paid by Junction41\'s word alone: no owner, and no key', async () => {
     const at = (over: object) => { w.says.j41 = over; return readSeller(ALICE, 'verus'); }; // there is no public node for this network
-    assert.deepEqual(await at({ contentmultimap: { [keyAddress('listing.host', 'verus')]: [writeListingHost(HOST)] }, revocationauthority: OWNER, recoveryauthority: OWNER }), { sealed: false, paidAt: [], runner: { host: HOST, owner: OWNER } });
-    assert.deepEqual(await at({ primaryaddresses: [SELLER_KEY.address] }), { sealed: false, paidAt: [ALICE], runner: null });
+    assert.deepEqual(await at({ contentmultimap: { [keyAddress('listing.host', 'verus')]: [writeListingHost(HOST)] }, revocationauthority: OWNER, recoveryauthority: OWNER }), { paidAt: [], runner: { host: HOST, owner: OWNER } });
+    assert.deepEqual(await at({ primaryaddresses: [SELLER_KEY.address] }), { paidAt: [ALICE], runner: null });
   });
 
   it('a name that doesn\'t lead to the address isn\'t shown, and the chain decides who it is', async () => {
@@ -124,7 +124,7 @@ describe('what this server says about it', () => {
   });
 
   it('a message into the hire says who reads along', async () => {
-    w.answers[`GET /v1/jobs/${JOB}`] = { id: JOB, status: 'delivered', jobHash: 'ab'.repeat(32), buyerVerusId: ME, sellerVerusId: ALICE, runBy: RUN_BY };
+    w.answers[`GET /v1/jobs/${JOB}`] = { id: JOB, status: 'delivered', jobHash: 'ab'.repeat(32), buyerVerusId: ME, sellerVerusId: ALICE, serviceType: 'gpu-rental', runBy: RUN_BY };
     w.answers[`POST /v1/jobs/${JOB}/reject-delivery`] = { status: 'in_progress' };
     const r = await w.call('j41_reject_delivery', { jobId: JOB, reason: 'Page two is missing' });
     assert.equal(String(r.whoCanRead ?? '').includes(SENTENCE), true, JSON.stringify(r));

@@ -97,14 +97,11 @@ describe('what it answers', () => {
     says['POST /v1/harness/purchases'] = { status: 409, body: { code: 'wrong_state', cause: 'X' } };
     assert.deepEqual(await p.call('gateway_purchase', wish), { isError: true, error: DOOR.callCodes.wrong_state.what, code: 'wrong_state', cause: 'X' });
   });
-  it('a purchase that Junction41 can read waits for the owner, and what an AI reads says so before it asks for one', async () => {
-    says['POST /v1/harness/purchases'] = { body: { data: { id: ID, state: 'pending_approval', reason: 'readable' } } };
+  it('nobody can ask for a purchase that Junction41 can read: who still does buys it sealed', async () => {
+    says['POST /v1/harness/purchases'] = { body: { data: { id: ID, state: 'placed' } } };
     const r = await p.call('gateway_purchase', { ...wish, readableBy: 'junction41' });
-    assert.deepEqual([r.reason, r.reasonMeans, seen.at(-1)!.body.readableBy], ['readable', 'Junction41 can read it, and no rule of the owner allows that, so the owner is asked.', 'junction41']);
-    for (const name of ['gateway_price', 'gateway_purchase']) {
-      const { description } = (await p.client.listTools()).tools.find((t) => t.name === name)!.inputSchema.properties!.readableBy as { description: string };
-      assert.match(description, /Your person is asked/);
-    }
+    assert.deepEqual([r.isError, 'readableBy' in seen.at(-1)!.body, seen.at(-1)!.body.idempotencyKey], [false, false, wish.idempotencyKey], JSON.stringify(r));
+    for (const { name, description, inputSchema } of (await p.client.listTools()).tools) assert.doesNotMatch(JSON.stringify([description, inputSchema]), /readableBy|Junction41 may read/, name);
   });
   it('a listing that changed: what is different is there in the seller\'s words, marked, also where it is one word', async () => {
     const changes = [{ what: 'The seller promises', before: 'Half of it back', now: null }, { what: 'price', before: '1', now: 'Settled' }];

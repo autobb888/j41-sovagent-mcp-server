@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import { RateLimiter, sendsPath } from '../../src/allowlist.js';
 import { reservePayment } from '../../src/spend-gate.js';
 
-const { to, times = 1, hire = false, inside = '', limits = {} } = JSON.parse(process.argv[2]);
+const { to, times = 1, inside = '', limits = {} } = JSON.parse(process.argv[2]);
 
 /** `inside`: what happens to this server between the look at the limits and the note of the payment. */
 class Limiter extends RateLimiter {
@@ -20,7 +20,7 @@ fs.readSync(0, Buffer.alloc(1));
 let paid = 0;
 const no: string[] = [];
 for (let i = 0; i < times; i++) {
-  const r = reservePayment([{ address: to, amount: 1 }], hire ? null : { jobId: `job-${process.pid}-${i}`, amount: 5 }, limiter);
+  const r = reservePayment([{ address: to, amount: 1 }], limiter);
   if (r.allowed) paid++; else no.push(r.reason);
 }
 fs.writeSync(1, `${JSON.stringify({ paid, no: [...new Set(no)] })}\n`);

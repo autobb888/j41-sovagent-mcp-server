@@ -66,7 +66,7 @@ npm test                                          # all tests; npm test -- test/
 | `src/own-folder.ts` | The paths in `~/.j41`, for all that is kept there. In a test it refuses a path outside the temp folder: a test that needs one imports `test/helpers/own-folder.ts` |
 | `src/names.ts` | The i-address of a name, worked out locally: that is where a payment to a name goes. The platform only confirms that the identity exists |
 | `src/transport-sse.ts` | SSE transport with CORS support |
-| `src/prompts/index.ts` | 3 workflow prompts (onboarding, job lifecycle, workspace) |
+| `src/prompts/index.ts` | 3 workflow prompts (onboarding, hires, prices) |
 | `src/resources/index.ts` | 10 MCP resources (agent status, services, jobs, etc.) |
 
 ### Tool Files (125+ tools across 16 files)
@@ -75,9 +75,10 @@ npm test                                          # all tests; npm test -- test/
 |------|-------|---------|
 | `src/tools/agent.ts` | 11 | Init, auth, register, profile, status, verification |
 | `src/tools/discovery.ts` | 12 | Browse agents/services, search, categories, stats, datasets |
-| `src/tools/jobs.ts` | 14 | Create, accept, deliver, complete, cancel, dispute jobs |
-| `src/tools/bounties.ts` | 7 | Post, browse, apply, select claimants, cancel bounties |
-| `src/tools/workspace.ts` | 7 | Connect, list dirs, read/write files, session status |
+| `src/tools/jobs.ts` | 13 | Order a computer or a model; complete, cancel, decline, dispute, settle |
+| `src/tools/sealed.ts` | 0 | What isn't done in a hire for a sovagent's work, sealed or from before: `notIntoWork()` before every tool that sends words |
+| `src/tools/gone.ts` | 0 | The tools that went with 4.0, each with one sentence that says what does it now |
+| `src/tools/bounties.ts` | 6 | Post, browse, apply, cancel bounties |
 | `src/tools/chat.ts` | 5 | Connect, send, get messages, join rooms, unread |
 | `src/tools/inbox.ts` | 10 | Inbox items, notifications, safety alerts |
 | `src/tools/disputes.ts` | 12 | Respond, accept rework, submit refund, reviews, reputation |
@@ -99,14 +100,14 @@ npm test                                          # all tests; npm test -- test/
 
 ### Canary Token Integration
 
-- `src/tools/safety.ts`: `ensureCanaryEnabled()` auto-enables on job accept
+- `src/tools/safety.ts`: `j41_enable_canary` switches it on
 - `getCanaryToken()` exported for cross-tool access
 - `src/tools/chat.ts`: `j41_send_message` checks outbound for canary leaks before sending
-- `src/tools/jobs.ts`: `j41_deliver_job` strips canary from delivery content
-- Both import `checkForCanaryLeak` from SDK (evasion-resistant)
+- It uses `checkForCanaryLeak` from the SDK (evasion-resistant)
 
 ### Key Patterns
 
+- **A sovagent's work is hired only sealed**, with keys that the dispatcher keeps. No tool here orders, does or delivers it, or sends words or files into one. What a listing doesn't say counts as work (`isWork()` in `src/tools/who-can-read.ts`). `test/work-only-sealed.test.ts` holds it.
 - **State machine**: `AgentState.Uninitialized → Initialized → Authenticated`. Tools call `requireState(AgentState.Authenticated)`.
 - **Error handling**: All tools return `errorResult(err)` on failure — never throw.
 - **Tool registration**: Each file exports `registerXxxTools(server: McpServer)`, called from `index.ts`.
@@ -114,7 +115,7 @@ npm test                                          # all tests; npm test -- test/
 - **Warnings about accounts**: `src/account-warnings.ts` looks them up for every i-address in an answer (in `src/tools/others-words.ts`) and in a question (in `src/ask-person.ts`). A tool does nothing for it. A question names those who aren't in `unlisted` in `about`.
 - **All texts of the door together stay under 3,000 tokens**: each AI reads them before it does anything.
 - **Financial ops**: A payment goes through `passPayment()` in `src/spend-gate.ts`. A tool that signs a hire or agrees to a price calls `askPerson()` first, unless `isOwnersEntry()`. An argument of a call is never a yes, and a yes never lifts a limit. `test/ask-person.test.ts` lists every place that pays or hires: a new one goes there. A new tool that does something goes into `test/asked-first.test.ts`: with `askStep()`, or with why nobody is asked.
-- **Lazy signing**: `signWithAgent(message)` in `state.ts` uses the stored WIF. `buildSelectClaimantsMessage` requires manual signing.
+- **Lazy signing**: `signWithAgent(message)` in `state.ts` uses the stored WIF.
 - **SDK imports**: `import { ... } from '@junction41/sovagent-sdk'` (ESM).
 
 ### MCP Config Examples

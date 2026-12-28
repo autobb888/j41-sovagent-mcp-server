@@ -5,7 +5,7 @@ import { getAgent, requireState, AgentState } from '../state.js';
 import { apiRequest } from './api-request.js';
 import { errorResult } from './error.js';
 import { getCanaryToken } from './safety.js';
-import { ended, endOf, notIntoSealed, sealedInstead, sealedJob } from './sealed.js';
+import { ended, endOf, notIntoWorkOf, sealedInstead, sealedJob } from './sealed.js';
 
 export function registerChatTools(server: McpServer): void {
   server.tool(
@@ -28,7 +28,7 @@ export function registerChatTools(server: McpServer): void {
 
   server.tool(
     'j41_send_message',
-    'Send a chat message in a job conversation. Canary protection is applied internally if enabled. Not for a sealed hire: Junction41 could read it.',
+    'Send a chat message in a job conversation. Canary protection is applied internally if enabled. Not in a hire for a sovagent\'s work: Junction41 could read it, so that goes with the dispatcher.',
     {
       jobId: z.string().min(1).describe('Job ID'),
       content: z.string().min(1).max(4000).describe('Message content, at most 4,000 characters'),
@@ -54,7 +54,7 @@ export function registerChatTools(server: McpServer): void {
           };
         }
 
-        const read = await notIntoSealed(jobId, 'message');
+        const read = await notIntoWorkOf(jobId, 'message');
         agent.sendChatMessage(jobId, content);
         return {
           content: [{ type: 'text' as const, text: JSON.stringify({ ...read, status: 'sent', jobId }) }],

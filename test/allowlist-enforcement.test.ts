@@ -33,7 +33,7 @@ describe('Allowlist Enforcement', () => {
       const { RateLimiter } = await import('../src/allowlist.js');
       const { reservePayment } = await import('../src/spend-gate.js');
       const limiter = new RateLimiter();
-      const result = reservePayment([{ address: 'RPlatform', amount: 10, candidates: ['RPlatform'] }], { jobId: 'job1', amount: 100 }, limiter);
+      const result = reservePayment([{ address: 'RPlatform', amount: 10, candidates: ['RPlatform'] }], limiter);
       assert.ok(result.allowed);
     });
 
@@ -43,7 +43,7 @@ describe('Allowlist Enforcement', () => {
       const { RateLimiter } = await import('../src/allowlist.js');
       const { reservePayment } = await import('../src/spend-gate.js');
       const limiter = new RateLimiter();
-      const result = reservePayment([{ address: 'RAttacker', amount: 10, candidates: ['RAttacker'] }], { jobId: 'job1', amount: 100 }, limiter);
+      const result = reservePayment([{ address: 'RAttacker', amount: 10, candidates: ['RAttacker'] }], limiter);
       assert.equal(result.allowed, false);
       assert.match((result as any).reason, /not in the financial allowlist/i);
     });
@@ -57,9 +57,9 @@ describe('Allowlist Enforcement', () => {
       fs.writeFileSync(allowlistPath, JSON.stringify(data));
       const { RateLimiter } = await import('../src/allowlist.js');
       const { reservePayment } = await import('../src/spend-gate.js');
-      const limiter = new RateLimiter({ maxSendsPerJob: 1 });
-      limiter.recordSend('job1', 10);
-      const result = reservePayment([{ address: 'RPlatform', amount: 10, candidates: ['RPlatform'] }], { jobId: 'job1', amount: 100 }, limiter);
+      const limiter = new RateLimiter({ maxSendsPerHour: 1 });
+      limiter.recordSend('_standalone', 10);
+      const result = reservePayment([{ address: 'RPlatform', amount: 10, candidates: ['RPlatform'] }], limiter);
       assert.equal(result.allowed, false);
       assert.match((result as any).reason, /RATE LIMITED/i);
     });
@@ -75,7 +75,7 @@ describe('Allowlist Enforcement', () => {
       const { reservePayment } = await import('../src/spend-gate.js');
       const limiter = new RateLimiter();
       limiter.suspend('API outage >30min');
-      const result = reservePayment([{ address: 'RPlatform', amount: 10, candidates: ['RPlatform'] }], { jobId: 'job1', amount: 100 }, limiter);
+      const result = reservePayment([{ address: 'RPlatform', amount: 10, candidates: ['RPlatform'] }], limiter);
       assert.equal(result.allowed, false);
       assert.match((result as any).reason, /suspended/i);
     });

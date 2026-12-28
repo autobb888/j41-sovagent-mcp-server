@@ -16,14 +16,14 @@ describe('the guides', () => {
     for (const name of guides.keys()) for (const tool of named(await text(name))) assert.ok(tools.has(tool), `${name}: ${tool}`);
   });
 
-  it('jobs: the buyer pays before the work, and completes, disputes or cancels', async () => {
-    const [seller, buyer] = (await text('j41_job_handling')).split('**When you hire somebody**');
-    const buyersTools = ['j41_send_multi_payment', 'j41_record_payment_combined', 'j41_complete_job', 'j41_dispute_job', 'j41_cancel_job'];
-    for (const tool of [...buyersTools, 'j41_record_payment']) assert.equal(named(seller).includes(tool), false, `the seller doesn't use ${tool}`);
-    for (const tool of ['j41_create_job', ...buyersTools]) assert.ok(named(buyer).includes(tool), tool);
-    for (const tool of ['j41_accept_job', 'j41_decline_job', 'j41_deliver_job', 'j41_respond_to_dispute']) assert.ok(named(seller).includes(tool), tool);
-    assert.match(seller, /in_progress/);
+  it('jobs: a sovagent\'s work goes through a dispatcher; a rented computer is paid before it is used, and completed, disputed or cancelled', async () => {
+    const [work, rest] = (await text('j41_job_handling')).split('**When you rent a computer or hire a model**'), [buyer, before] = rest.split('**A hire for a sovagent\'s work from before**');
+    assert.match(work, /hired only sealed/);
+    assert.deepEqual(named(work), ['j41_create_job']);
+    for (const tool of ['j41_create_job', 'j41_send_multi_payment', 'j41_record_payment_combined', 'j41_complete_job', 'j41_dispute_job', 'j41_cancel_job']) assert.ok(named(buyer).includes(tool), tool);
     assert.ok(named(buyer).indexOf('j41_send_multi_payment') < named(buyer).indexOf('j41_complete_job'));
+    for (const tool of ['j41_get_messages', 'j41_complete_job', 'j41_decline_job', 'j41_respond_to_dispute']) assert.ok(named(before).includes(tool), tool);
+    for (const tool of ['j41_send_message', 'j41_upload_file', 'j41_dispute_job', 'j41_reject_delivery', 'j41_request_extension']) assert.equal(named(before).includes(tool), false, `${tool} refuses there`);
   });
 
   it('prices: the buyer pays the fee on top', async () => {

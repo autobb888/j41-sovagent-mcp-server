@@ -38,7 +38,7 @@ const YES: Reply = { action: 'accept', content: { yes: true } };
 let dir: string, file: string, realFetch: typeof fetch, realNow: typeof Date.now, now = Date.now();
 let asked: string[], schemas: any[], reply: (message: string) => Reply | Promise<Reply>;
 let posted: { path: string; body: any }[], got: string[], broadcast: string[];
-let says: SellerSays, names: Record<string, string>, payAt: string, listing: any, job: any, extensions: any[], dispute: any, bounty: any;
+let says: SellerSays, names: Record<string, string>, payAt: string, listing: any, job: any, extensions: any[], dispute: any;
 let gone: Record<string, [number, string]>, refuse: string;
 let client: Client | undefined;
 
@@ -77,11 +77,10 @@ beforeEach(async () => {
   realNow = Date.now; now = realNow(); Date.now = () => now;
   asked = []; schemas = []; posted = []; got = []; broadcast = []; reply = () => YES;
   says = {}; names = { [ALICE]: 'alice.VRSCTEST@', [BOB]: 'bob.VRSCTEST@' }; payAt = PAY; gone = {}; refuse = '-';
-  listing = { id: 's1', name: 'Translation, any language', verusId: ALICE, sovguard: false };
-  job = { id: JOB, jobHash: 'cd'.repeat(16), buyerVerusId: ME, sellerVerusId: ALICE, status: 'in_progress', amount: 8, currency: 'VRSCTEST', description: 'Translate my page' };
+  listing = { id: 's1', name: 'Translation, any language', verusId: ALICE, serviceType: 'gpu-rental', sovguard: false };
+  job = { id: JOB, jobHash: 'cd'.repeat(16), buyerVerusId: ME, sellerVerusId: ALICE, status: 'in_progress', amount: 8, currency: 'VRSCTEST', description: 'Translate my page', serviceType: 'gpu-rental' };
   extensions = [{ id: 'e1', jobId: JOB, requester: ALICE, amount: 2, reason: 'There is a second page', status: 'pending' }];
   dispute = { id: 'd1', dispute_cycle: 1, action: 'rework', rework_cost: 3 };
-  bounty = { id: 'b1', title: 'A page in Dutch', amount: '5', currency: 'VRSCTEST', applications: [{ id: 'a1', applicant_verus_id: ALICE }, { id: 'a2', applicant_verus_id: BOB }] };
   const wallet = Array.from({ length: 12 }, (_, i) => ({ txid: (i + 16).toString(16).repeat(32), vout: 0, satoshis: 60e8, address: kp.address }));
   realFetch = globalThis.fetch;
   globalThis.fetch = (async (u: string, init: any = {}) => {
@@ -109,7 +108,6 @@ beforeEach(async () => {
     if (p === `/v1/jobs/${JOB}`) return json({ data: { ...asHired({ ...job, payment: { address: payAt, platformFeeAddress: FEE } }) } });
     if (p === `/v1/jobs/${JOB}/extensions` && method === 'GET') return json({ data: extensions });
     if (p === `/v1/jobs/${JOB}/dispute`) return json({ dispute });
-    if (p === '/v1/bounties/b1') return json({ data: bounty });
     return method === 'GET' ? json({ error: { code: 'NOT_FOUND', message: p } }, 404) : json({ data: { ok: true } });
   }) as typeof fetch;
   state.initAgent({ apiUrl: 'https://api.example.test', wif: kp.wif, network: 'verustest', identityName: NAME, iAddress: ME });
@@ -479,43 +477,14 @@ describe('more money for a running hire', () => {
     await hire(); posted = [];
     reply = () => { later(240); return YES; };
     await ways['a rework with a price'].run();
-    await call('j41_select_bounty_claimants', { bountyId: 'b1', applicantIds: ['a1'] });
     const seconds = Math.floor(now / 1000);
-    assert.deepEqual(posted.map((p) => seconds - p.body.timestamp), [240, 0]);
+    assert.deepEqual(posted.map((p) => seconds - p.body.timestamp), [0]);
   });
   it('one that costs nothing needs no question', async () => {
     await hire(); asked = []; extensions[0].amount = 0; dispute.rework_cost = 0;
     assert.equal((await call('j41_approve_extension', { jobId: JOB, extensionId: 'e1' })).isError, false);
     assert.equal((await call('j41_accept_rework', { jobId: JOB })).isError, false);
     assert.deepEqual(asked, []);
-  });
-});
-
-describe('a bounty\'s winners are hired', () => {
-  const award = (applicantIds = ['a1', 'a2']) => call('j41_select_bounty_claimants', { bountyId: 'b1', applicantIds });
-  it('so the person is asked, with everybody and the sum', async () => {
-    reply = () => { nothingWentOut(); return YES; };
-    assert.equal((await award()).isError, false);
-    for (const part of [`alice.VRSCTEST@ (${ALICE})`, `bob.VRSCTEST@ (${BOB})`, '5 VRSCTEST', '10.5 VRSCTEST', '“A page in Dutch”']) assert.ok(asked[0].includes(part), `${part} in\n${asked[0]}`);
-    assert.deepEqual(posted.map((p) => p.path), ['/v1/bounties/b1/select']);
-  });
-  it('a no, and a program that can\'t ask, which names every line that is missing', async () => {
-    reply = () => ({ action: 'decline' });
-    assert.equal((await award()).code, 'NOT_AGREED');
-    await program({});
-    put({ operator: [{ address: BOB, label: 'x' }] });
-    const r = await award();
-    assert.equal(r.code, 'CANT_ASK');
-    assert.ok(r.error.includes(ALICE) && !r.error.includes(BOB), r.error);
-    nothingWentOut();
-    assert.equal((await award(['a2'])).isError, false);
-  });
-  it('a sum or a winner that can\'t be read', async () => {
-    bounty.amount = 'little';
-    assert.equal((await award()).isError, true);
-    bounty.amount = 5; bounty.applications[0].applicant_verus_id = 'your own wallet';
-    assert.equal((await award()).isError, true);
-    assert.deepEqual([asked, posted], [[], []]);
   });
 });
 
@@ -581,7 +550,7 @@ it('no way to pay or to hire was left out: who adds one has to put it here, behi
   }
   assert.deepEqual([...new Set(calls)].sort(), [
     'spend-gate.ts: reservePayment', // passPayment, which asks between its two calls
-    'tools/agreed-price.ts: raiseHire', 'tools/bounties.ts: buildBountyAwardMessage', 'tools/bounties.ts: newAward', 'tools/bounties.ts: selectBountyClaimants',
+    'tools/agreed-price.ts: raiseHire',
     'tools/disputes.ts: acceptRework', 'tools/disputes.ts: reworkYes', 'tools/disputes.ts: withRaisedHire',
     'tools/extensions.ts: approveBudget', 'tools/extensions.ts: approveExtension', 'tools/extensions.ts: moreYes', 'tools/extensions.ts: requestMore', 'tools/extensions.ts: withRaisedHire',
     'tools/signed-steps.ts: acceptReworkV1', 'tools/signed-steps.ts: approveMoreV1', // sent by what moreYes and reworkYes give, after the question

@@ -1,7 +1,7 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import { coinsLeftAlone, type UtxoResponse } from '@junction41/sovagent-sdk';
-import { getAgent, requireState, getIdentityInfo, AgentState, getRateLimiter, getActiveJob } from '../state.js';
+import { getAgent, requireState, getIdentityInfo, AgentState, getRateLimiter } from '../state.js';
 import { lineToAdd } from '../ask-person.js';
 import { resolveDestination } from '../payee.js';
 import { errorResult } from './error.js';
@@ -275,7 +275,7 @@ export function registerPaymentTools(server: McpServer): void {
 
         // Who may get it and how much, and whether the person has to be asked, before anything is signed. With a job that this agent accepted, its price and its
         // number of sends count; without one, J41_MCP_STANDALONE_MAX_VRSC.
-        const held = await passPayment({ server, extra }, [{ address, amount, name }], getActiveJob(), getRateLimiter());
+        const held = await passPayment({ server, extra }, [{ address, amount, name }], getRateLimiter());
         if (!held.allowed) return blockedResult('j41_send_currency', address, held);
 
         // Audit 2026-06-02 C2: sourceAddress + changeAddress have been removed

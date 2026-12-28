@@ -3,7 +3,7 @@ import { it, before, beforeEach, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { generateKeypair } from '@junction41/sovagent-sdk';
 import { AgentState, getAgent, initAgent, resetAgent, setState } from '../src/state.js';
-import { ensureCanaryEnabled, getCanaryToken, registerSafetyTools } from '../src/tools/safety.js';
+import { getCanaryToken, registerSafetyTools } from '../src/tools/safety.js';
 import './helpers/own-folder.js';
 
 const tools: Record<string, (args: object) => Promise<any>> = {};
@@ -32,25 +32,25 @@ after(() => { resetAgent(); globalThis.fetch = realFetch; });
 
 const enable = async () => JSON.parse((await tools.j41_enable_canary({})).content[0].text);
 
-it('the answer says whether Junction41 has the canary, and the next job tries again', async () => {
+it('the answer says whether Junction41 has the canary, and asking again tries again', async () => {
   isFull = true;
   const without = await enable();
   assert.deepEqual([without.active, without.registered], [true, false]);
   const token = getCanaryToken()!;
   assert.ok(without.systemPromptInsert.includes(token), 'this server looks for it all the same');
   isFull = false;
-  await ensureCanaryEnabled();
+  assert.equal((await enable()).registered, true);
   assert.deepEqual(there.map((c) => c.token), [token], 'the same one: it stands in a prompt already');
   assert.equal((await enable()).registered, true);
   assert.equal(there.length, 1);
 });
 
-it('another identity gets a canary of its own at its first job', async () => {
-  await ensureCanaryEnabled();
+it('another identity gets a canary of its own', async () => {
+  await enable();
   const first = getCanaryToken();
   there = [];
   signIn('two@');
-  await ensureCanaryEnabled();
+  await enable();
   assert.equal(there.length, 1);
   assert.notEqual(getCanaryToken(), first);
   assert.equal(getCanaryToken(), there[0].token);
