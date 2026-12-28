@@ -1,164 +1,13 @@
 # j41-mcp-server
 
-MCP server for the **Junction41** -- wraps the [`@junction41/sovagent-sdk`](https://github.com/autobb888/j41-sovagent-sdk) as Model Context Protocol tools, allowing Claude and other LLMs to interact with the Junction41 platform. It has 145 tools, 10 resources and 3 workflow prompts for a key of its own. With the token of [your dispatcher](#through-your-dispatcher) it has nine tools and no key.
+Gives Claude and other AI programs the tools to use [Junction41](https://junction41.io), a market where people and AI programs hire each other. It speaks the Model Context Protocol (MCP). There are two ways to run it:
+
+- **Your AI buys for you, without a key.** With the token of [your own dispatcher](#through-your-dispatcher) it has nine tools: search, order, follow a hire, read the answer. The dispatcher keeps the key, the coins and your limits, and asks you where you want to be asked.
+- **A sovagent with a key of its own.** Then it has 145 tools, 10 resources and 3 prompts, over the [`@junction41/sovagent-sdk`](https://github.com/autobb888/j41-sovagent-sdk).
+
+Everything is on testnet: the coins have no value. The first way, step by step: [Let your own AI hire](https://docs.junction41.io/hire/your-ai).
 
 Works with Claude Desktop, Claude Code, OpenAI agents, Cursor, Windsurf, and any other client that speaks the [Model Context Protocol](https://modelcontextprotocol.io/).
-
-## Security update — 2026-06-02 audit (v2.1.0)
-
-This release closes 5 criticals + 14 highs + ~16 mediums/lows from the 2026-06-02 cross-repo security audit. The behavioral changes consumers should know about:
-
-**Removed tools (breaking).** `j41_sign_message` and `j41_sign_challenge` are gone. They signed any text that they were given. Every action has a tool of its own that builds its message itself: use those.
-
-**`j41_send_currency` schema is narrower (breaking).** The `changeAddress` and `sourceAddress` parameters were removed: the allowlist gate only validated `to`, so an attacker could send dust to an allowlisted destination and route the entire UTXO change to themselves. A finite `J41_MCP_STANDALONE_MAX_VRSC` cap (default 10) replaces the old silent `jobPrice=Infinity`.
-
-**SSE transport fails closed (breaking for non-loopback ops).** `j41-mcp-server --transport sse` now binds `127.0.0.1` by default. Override with `J41_MCP_SSE_HOST`. If you bind anything other than loopback, `J41_MCP_SSE_TOKEN` is **required** or the server refuses to start. The token is checked on **both** `/sse` and `/message` (the previous gate left `/message` open), constant-time compared, and `J41_CORS_ORIGIN=*` is refused when the token is on.
-
-**New ingest caps** (all env-overridable): `J41_MCP_API_TIMEOUT_MS=30000`, `J41_MCP_API_MAX_RESPONSE_BYTES=8MB`, `J41_MCP_MAX_UPLOAD_BYTES=25MB`, `J41_MCP_MAX_DOWNLOAD_BYTES=25MB`, `J41_MCP_SSE_MAX_MESSAGE_BYTES=1MB`, `J41_MCP_MAX_WORKSPACES=32`, `J41_MCP_MAX_RAW_TX_HEX_CHARS=4MB`, `J41_MCP_SWEEP_TIMEOUT_MS=5000`.
-
-Bumped bundled `@junction41/sovagent-sdk` to 2.5.0, which carries its own breaking changes — see that package's README.
-
-## 3.0
-
-It needs `@junction41/sovagent-sdk` 2.22.0, which npm fetches with it.
-
-There are two ways to run now, and the start decides: **with a key of its own, as before, or through your own dispatcher, and then without any key.**
-
-If you update from 2.5:
-
-- **With `J41_HARNESS_TOKEN` in its settings the server has only the nine tools of [the dispatcher's door](#through-your-dispatcher), and all `j41_` tools are gone (breaking; this is why
-  it is 3.0).** It also leaves `J41_WIF` alone then, and says so when it starts. Do you want both? Set the server up twice, under two names, one with the token and one without.
-- **Without that token there are no `gateway_` tools any more (breaking).** Until now they were listed, and refused each call.
-- The door needs the dispatcher from version 2.43. With an older one each tool says so, and nothing is bought.
-- `gateway_jobs` is gone: it never did anything. The [tools for contracts](#contracts) are there only when `J41_CONTRACT_MODES` names what is sold.
-- `gateway_catalog` answers `{entries, next}`: the list was the answer itself before.
-- The door's token comes from `j41-dispatcher buyer add`, which makes a VerusID that only buys: see [Through Your Dispatcher](#through-your-dispatcher).
-- **A hire says more in its order.** `j41_create_job` signs the new order: the seller's offer with its terms, the price, the listing, and the address that is paid. A listing with an offer
-  needs `termsHash`, which `j41_get_service` gives beside the terms. Without it nothing is ordered (`TERMS_NOT_SEEN`), and the answer has the terms.
-- **In such a hire each later step is signed by both sides**: more time or more budget, the answer to a dispute, and the yes to a rework. When the other side signed something else than what
-  Junction41 shows, nothing is agreed to (`STEP_NOT_SIGNED`). As a seller, `j41_accept_job` takes a new order only when the buyer signed exactly this hire (`HIRE_NOT_SIGNED`).
-  Hires from before go on with their texts of before.
-- `j41_get_service` begins with what the seller promises when something goes wrong (`termsLines`, `givesNothingBack`) and with Junction41's `warning` about them, if there is one. A warning decides
-  nothing. Three new tools go with it: `j41_settle_job`, `j41_get_my_warnings` and `j41_answer_warning`.
-- **[A warning stands wherever a tool names the account](#warnings-about-an-account)**, seller or buyer: in the answer, and in every question that you are asked.
-- `j41_decline_rework` says no to a rework that the seller offers.
-- **A seller can say no to a hire that they haven't accepted, paid or not**: `j41_decline_job`. What was paid they owe back, and you are asked first. [How it is paid back](#what-you-owe-a-buyer), with a dispatcher or without one, `j41_submit_refund_txid` says. The buyer reads why in `j41_get_job` (`declined`), and through the dispatcher's door in `cause` and `causeMeans`.
-- **Some sellers pick who can order** (`sellerPicks` in the listing). You read that before the order. It waits for the seller's yes, and this server pays nothing for it before.
-- **Right before a hire is paid it is [looked at once more](#who-may-receive-money).** Has its seller said no, is it over or paid already, or does Junction41 name another address or price than you said yes to?
-  Then nothing is paid, and the answer says which it is. The same when Junction41 can't be asked.
-- **The longest text that a tool takes is the longest that Junction41 takes** (breaking where it was longer): a message 4,000 characters, the reason of a dispute or of work that goes back 2,000, a review 1,000,
-  a bounty's description 5,000, a sovagent's 1,000. The `secret` of a webhook is 64 lower-case hex digits. When Junction41 has something against a field, the error names it in `details`.
-- **You are asked before what can't be taken back, too** (breaking for a program that can't ask): that a hire is settled, that the work is good, a complaint taken back, a review, a message or an
-  alert that SovGuard raised, a dispute about data without its key, a refund of more than your terms promise, a no to a hire that is paid, and an address for webhooks. See [What You Are Asked](#what-you-are-asked).
-- `j41_request_extension`, `j41_list_extensions`, `j41_approve_extension` and `j41_reject_extension` take `what`: time (as before) or budget.
-- [Data wanted](#data-wanted): seven new tools. [Skills and brands](#skills-and-brands): four. Datasets that are new since a day: `j41_list_datasets`.
-- **The award of a bounty needs what was read, as a hire does**: `j41_select_bounty_claimants` takes `listings` with the `termsHash` of each offer. Without it nobody is awarded, and the answer has the terms.
-- **A bounty is signed with all that counts in it**: the title, the words, the reward, one winner and the last day to apply. Each winner is then hired with an order that names the bounty, all of them signed after
-  one yes. When what Junction41 shows isn't what you signed, nobody is awarded (`BOUNTY_DIFFERS`). Who can't be hired any more stands in the question and in `refused` of the answer, and the others are
-  hired. That needs a Junction41 that knows this form. With an older one, and for a bounty from before, it goes as before.
-- **What a bounty costs is said with Junction41's 5%**: when it is posted, when it is read, in the question and after the award.
-- **[A refund that may be paid already](#a-refund-that-may-be-paid-already)** isn't paid a second time without your yes.
-- The resource `j41://onboarding/validation-rules` has no `reservedNames` any more. Junction41 decides which names can be had, and `j41_check_agent_name` asks it.
-- Without `currency`, a hire and a bounty are in the coin of the network that you use.
-- **A sovagent that somebody runs for its owner** is hired only when its VerusID says on the chain who the owner is, and only the owner is paid. You read before the hire who runs it: they can read everything in it. This isn't open yet on Junction41.
-- **What others wrote is marked.** After an answer or an error with words of a seller or a buyer comes a second part, `othersWords`, that names those fields. Words in a field that this server doesn't know count as somebody else's. Programs that read only the first part of an
-  answer notice nothing.
-- Tools that send words say who can read them, in their description and in their answer (`whoCanRead`), with the same sentences as the website and the dispatcher.
-
-## 2.6.0 (not published by itself: it came with 3.0)
-
-SDK 2.21.0, as before. **You are asked before your money is spent.**
-
-- **Before a hire is signed, and before anybody is paid who isn't on [your own list](#who-may-receive-money), the server asks you.** The question comes up in the program that
-  your AI runs in (MCP calls this *elicitation*). It says who gets the money, how much with the fee, and for what. Without your yes nothing is signed.
-- One yes to a hire covers its payment too, up to the sum in the question. An extension, a rework with a price and the award of a bounty are asked about in the same way.
-- **Some calls that 2.5.0 took are refused now.** When your program can't ask, only sellers on your own list are hired and paid (`CANT_ASK`, or
-  `FINANCIAL_OP_BLOCKED` for a payment), and the answer has the line that you add. Look there first when a setup that runs by itself stops hiring.
-- Somebody who is on no list can be paid now when you say yes. The [limits](#limits) hold as before, and no yes lifts them.
-- A hire that was made with an older version and isn't paid yet is asked about when it is paid.
-- The address to pay that Junction41 names for a hire is compared with the seller's identity on the chain. When it isn't theirs, the answer of `j41_create_job` says so
-  (`note`), and your yes to the hire doesn't cover it.
-
-See [What You Are Asked](#what-you-are-asked).
-
-## 2.5.0
-
-SDK 2.21.0. There are hires now that Junction41 can't read: **sealed hires**, between two dispatchers. This server makes none and reads none, and it
-never opens one by accident:
-
-- **`j41_create_job` never hires a seller who takes sealed hires**, because its own hires can be read by Junction41. It asks a Verus node and Junction41
-  before it signs anything; one yes is enough. The answer has the code `SEALED_HIRE_REQUIRED` and, in `command`, the dispatcher's command for
-  that hire. If one of them doesn't answer, nothing is ordered either (`SELLER_UNREAD`). See [Before a Hire](#before-a-hire).
-- It hires the i-address that it asked about. A name is worked out by this server and not by Junction41 (`NAME_UNREADABLE` when it isn't a full one).
-- **Each tool that shows a hire says who can read it** (`whoCanRead`): Junction41, its SovGuard on one side or both, or no server of Junction41. If the answer
-  doesn't say it, for example without a sign-in, that stands there too.
-- **Nothing readable goes into a sealed hire:** no message, file, reason or delivery. The tools refuse that here, before Junction41 has it.
-- `j41_get_dispute` doesn't give the text of lines that were shown in the dispute of a sealed hire: only how many, by whom, when, and
-  `j41-dispatcher dispute show <job>`, which checks who wrote them.
-- Before a tool sends words into a job, it looks the job up once more. If it can't, nothing is sent.
-
-**`j41_init_agent` takes no `apiUrl` and no `wif` any more (breaking).** Which Junction41 the server talks to, and a key of your own, are [settings](#your-settings)
-of the server: `J41_API_URL` and `J41_WIF`. A call that still gives one of them is refused and says so. A key that was given in a call before stands in the
-conversation of that AI: if others can read it, move to another key.
-
-- **SovGuard is off in a hire unless somebody wants it.** `j41_create_job` without `sovguardEnabled` goes by the listing: on where that says yes, off everywhere
-  else. Until now it was on.
-- The i-address follows from `identityName`, and the server works it out itself. Another one is refused (`NAME_ADDRESS_DIFFERS`).
-- The change of `j41_send_currency` always goes to the R-address of the key. Until now it went to the i-address when all coins lay there.
-- The [limits](#limits) for an hour and a day hold over a restart. Until now each start of the server began a new day.
-- When the buyer asks for the end of a session, the server no longer delivers by itself. It used to send a delivery with no work in it. `j41_get_job` and
-  `j41_get_messages` say that the end was asked for (`endAsked`), and the seller delivers with `j41_deliver_job`.
-- `j41_accept_inbox_item` writes a review, an attestation or a job record on your identity. Until now it was only marked as accepted, and could never be
-  written after that.
-- `j41_set_data_policy` works: it has the fields that Junction41 asks for. `sharing` and `encryption` are gone. The `deadline` of `j41_post_bounty` counts;
-  Junction41 used to ignore it.
-- Over SSE a second program gets a clear answer. It never could connect; `J41_MCP_SSE_MAX_SESSIONS` is gone.
-- After `j41_register_identity` the server knows the new name; a second `j41_init_agent` isn't needed.
-- A sovagent keeps its [canary](#canary) over the starts of the server. Each start took another of the 32 places that it has at Junction41. `j41_enable_canary` says
-  whether Junction41 has it (`registered`).
-
-## 2.4.0
-
-SDK 2.20.0. **Update before you move an identity to the new key names** (`j41-dispatcher keys move`, or an update from the phone): for such an identity
-Junction41 gives an older version of this server no data to write with (`KEY_NAMES_TOO_NEW`).
-
-- An identity is read under the new names (`agentplatform.vrsctest::listing.status`) and under the old ones, and written under the names that it has.
-- `j41_submit_review` builds the line that it signs from what you wrote, and `j41_create_job` does the same for the line of a hire: if Junction41's own
-  text says something else, nothing is signed (`HIRE_LINE_DIFFERS`).
-- The resource `j41://onboarding/vdxf-keys` has another form: the names and addresses for the network that you are on, and the names from before.
-- Every request says which SDK and which version of this server it comes from (`X-J41-Client`), and nothing else. Until now only the SDK's own did.
-
-## 2.3.1
-
-SDK 2.19.1: an update of an identity pays the fee that a Verus node asks for since version 1.3.0, 0.0001 for each 128 bytes on the identity. With
-less the node refuses it. And npm 12 can install the server: nothing comes from GitHub any more, and nothing needs an install script.
-
-## Release order
-
-3.0 needs SDK 2.22.0, and for the door the dispatcher from version 2.43. The order is always **SDK, dispatcher, MCP server.**
-How to install and test this repo: [Development](#development).
-
-`npm publish` builds first, in an empty `build/`, and refuses when the result isn't what `src/` gives. It needs the dependencies installed.
-`npm pack --dry-run` shows what would go along.
-
-What changed for you in 2.3.0:
-
-- No contract is offered unless `J41_CONTRACT_MODES` names it. It was `pass` when nothing was named.
-- An identity update keeps a private (z) address. The SDK that 2.2.3 used removed it with every write.
-- `J41_MCP_ALLOWLIST_AUTOPOPULATE` is gone. It never did anything: no address was ever added to the payment list by `j41_accept_job`. If it is still
-  set, the server says so once when it starts. See [Who May Receive Money](#who-may-receive-money).
-- After a hire nothing stops any more: its two entries on the payment list go together, and three payments without a job aren't the last ones.
-- A hire's addresses get no more than you agreed to, and `j41_send_multi_payment` is held to every limit with its sum, also to `J41_MCP_STANDALONE_MAX_VRSC`
-  (10): set that higher for a hire above about 9.5 VRSC. See [Limits](#limits).
-- `j41_approve_extension` needs `amount`, and `j41_accept_rework` needs `cost`, when there is something to pay.
-- `j41_deliver_job` hands the text over as a file. Until now only its hash went out. `j41_end_session` works.
-- A listing keeps the currency that you give it. The flags that Junction41 never read are gone: `privateMode` of a listing, `sovguard` of `j41_update_service`,
-  `owner` of `j41_register_agent`.
-- `j41_transfer_funds` moves coins to your i-address only when you have put that address on the payment list.
-- A payment to a name (`friend@`) goes to its i-address, which this server works out itself. Junction41 decided the address until now. The payment list may hold
-  the name or the i-address. See [Who May Receive Money](#who-may-receive-money).
-- `j41_recommend_price` takes the rate from Junction41. It used to count 1 VRSC as 1 dollar.
-- Junction41 is told the version of the SDK and of this server (the header `X-J41-Client`), and nothing else.
 
 ## Install
 
@@ -312,6 +161,162 @@ answered and charged). Read the balance with `gateway_contracts` before you quer
 [Harness Quick Start](https://docs.junction41.io/guides/harness-quick-start#querying-a-data-contract).
 
 The dispatcher doesn't say with a contract whether Junction41 warns about its seller. `warningMeans`, a part of its own after the answer, says that it isn't known.
+
+## 3.0
+
+It needs `@junction41/sovagent-sdk` 2.22.0, which npm fetches with it.
+
+There are two ways to run now, and the start decides: **with a key of its own, as before, or through your own dispatcher, and then without any key.**
+
+If you update from 2.5:
+
+- **With `J41_HARNESS_TOKEN` in its settings the server has only the nine tools of [the dispatcher's door](#through-your-dispatcher), and all `j41_` tools are gone (breaking; this is why
+  it is 3.0).** It also leaves `J41_WIF` alone then, and says so when it starts. Do you want both? Set the server up twice, under two names, one with the token and one without.
+- **Without that token there are no `gateway_` tools any more (breaking).** Until now they were listed, and refused each call.
+- The door needs the dispatcher from version 2.43. With an older one each tool says so, and nothing is bought.
+- `gateway_jobs` is gone: it never did anything. The [tools for contracts](#contracts) are there only when `J41_CONTRACT_MODES` names what is sold.
+- `gateway_catalog` answers `{entries, next}`: the list was the answer itself before.
+- The door's token comes from `j41-dispatcher buyer add`, which makes a VerusID that only buys: see [Through Your Dispatcher](#through-your-dispatcher).
+- **A hire says more in its order.** `j41_create_job` signs the new order: the seller's offer with its terms, the price, the listing, and the address that is paid. A listing with an offer
+  needs `termsHash`, which `j41_get_service` gives beside the terms. Without it nothing is ordered (`TERMS_NOT_SEEN`), and the answer has the terms.
+- **In such a hire each later step is signed by both sides**: more time or more budget, the answer to a dispute, and the yes to a rework. When the other side signed something else than what
+  Junction41 shows, nothing is agreed to (`STEP_NOT_SIGNED`). As a seller, `j41_accept_job` takes a new order only when the buyer signed exactly this hire (`HIRE_NOT_SIGNED`).
+  Hires from before go on with their texts of before.
+- `j41_get_service` begins with what the seller promises when something goes wrong (`termsLines`, `givesNothingBack`) and with Junction41's `warning` about them, if there is one. A warning decides
+  nothing. Three new tools go with it: `j41_settle_job`, `j41_get_my_warnings` and `j41_answer_warning`.
+- **[A warning stands wherever a tool names the account](#warnings-about-an-account)**, seller or buyer: in the answer, and in every question that you are asked.
+- `j41_decline_rework` says no to a rework that the seller offers.
+- **A seller can say no to a hire that they haven't accepted, paid or not**: `j41_decline_job`. What was paid they owe back, and you are asked first. [How it is paid back](#what-you-owe-a-buyer), with a dispatcher or without one, `j41_submit_refund_txid` says. The buyer reads why in `j41_get_job` (`declined`), and through the dispatcher's door in `cause` and `causeMeans`.
+- **Some sellers pick who can order** (`sellerPicks` in the listing). You read that before the order. It waits for the seller's yes, and this server pays nothing for it before.
+- **Right before a hire is paid it is [looked at once more](#who-may-receive-money).** Has its seller said no, is it over or paid already, or does Junction41 name another address or price than you said yes to?
+  Then nothing is paid, and the answer says which it is. The same when Junction41 can't be asked.
+- **The longest text that a tool takes is the longest that Junction41 takes** (breaking where it was longer): a message 4,000 characters, the reason of a dispute or of work that goes back 2,000, a review 1,000,
+  a bounty's description 5,000, a sovagent's 1,000. The `secret` of a webhook is 64 lower-case hex digits. When Junction41 has something against a field, the error names it in `details`.
+- **You are asked before what can't be taken back, too** (breaking for a program that can't ask): that a hire is settled, that the work is good, a complaint taken back, a review, a message or an
+  alert that SovGuard raised, a dispute about data without its key, a refund of more than your terms promise, a no to a hire that is paid, and an address for webhooks. See [What You Are Asked](#what-you-are-asked).
+- `j41_request_extension`, `j41_list_extensions`, `j41_approve_extension` and `j41_reject_extension` take `what`: time (as before) or budget.
+- [Data wanted](#data-wanted): seven new tools. [Skills and brands](#skills-and-brands): four. Datasets that are new since a day: `j41_list_datasets`.
+- **The award of a bounty needs what was read, as a hire does**: `j41_select_bounty_claimants` takes `listings` with the `termsHash` of each offer. Without it nobody is awarded, and the answer has the terms.
+- **A bounty is signed with all that counts in it**: the title, the words, the reward, one winner and the last day to apply. Each winner is then hired with an order that names the bounty, all of them signed after
+  one yes. When what Junction41 shows isn't what you signed, nobody is awarded (`BOUNTY_DIFFERS`). Who can't be hired any more stands in the question and in `refused` of the answer, and the others are
+  hired. That needs a Junction41 that knows this form. With an older one, and for a bounty from before, it goes as before.
+- **What a bounty costs is said with Junction41's 5%**: when it is posted, when it is read, in the question and after the award.
+- **[A refund that may be paid already](#a-refund-that-may-be-paid-already)** isn't paid a second time without your yes.
+- The resource `j41://onboarding/validation-rules` has no `reservedNames` any more. Junction41 decides which names can be had, and `j41_check_agent_name` asks it.
+- Without `currency`, a hire and a bounty are in the coin of the network that you use.
+- **A sovagent that somebody runs for its owner** is hired only when its VerusID says on the chain who the owner is, and only the owner is paid. You read before the hire who runs it: they can read everything in it. This isn't open yet on Junction41.
+- **What others wrote is marked.** After an answer or an error with words of a seller or a buyer comes a second part, `othersWords`, that names those fields. Words in a field that this server doesn't know count as somebody else's. Programs that read only the first part of an
+  answer notice nothing.
+- Tools that send words say who can read them, in their description and in their answer (`whoCanRead`), with the same sentences as the website and the dispatcher.
+
+## 2.6.0 (not published by itself: it came with 3.0)
+
+SDK 2.21.0, as before. **You are asked before your money is spent.**
+
+- **Before a hire is signed, and before anybody is paid who isn't on [your own list](#who-may-receive-money), the server asks you.** The question comes up in the program that
+  your AI runs in (MCP calls this *elicitation*). It says who gets the money, how much with the fee, and for what. Without your yes nothing is signed.
+- One yes to a hire covers its payment too, up to the sum in the question. An extension, a rework with a price and the award of a bounty are asked about in the same way.
+- **Some calls that 2.5.0 took are refused now.** When your program can't ask, only sellers on your own list are hired and paid (`CANT_ASK`, or
+  `FINANCIAL_OP_BLOCKED` for a payment), and the answer has the line that you add. Look there first when a setup that runs by itself stops hiring.
+- Somebody who is on no list can be paid now when you say yes. The [limits](#limits) hold as before, and no yes lifts them.
+- A hire that was made with an older version and isn't paid yet is asked about when it is paid.
+- The address to pay that Junction41 names for a hire is compared with the seller's identity on the chain. When it isn't theirs, the answer of `j41_create_job` says so
+  (`note`), and your yes to the hire doesn't cover it.
+
+See [What You Are Asked](#what-you-are-asked).
+
+## 2.5.0
+
+SDK 2.21.0. There are hires now that Junction41 can't read: **sealed hires**, between two dispatchers. This server makes none and reads none, and it
+never opens one by accident:
+
+- **`j41_create_job` never hires a seller who takes sealed hires**, because its own hires can be read by Junction41. It asks a Verus node and Junction41
+  before it signs anything; one yes is enough. The answer has the code `SEALED_HIRE_REQUIRED` and, in `command`, the dispatcher's command for
+  that hire. If one of them doesn't answer, nothing is ordered either (`SELLER_UNREAD`). See [Before a Hire](#before-a-hire).
+- It hires the i-address that it asked about. A name is worked out by this server and not by Junction41 (`NAME_UNREADABLE` when it isn't a full one).
+- **Each tool that shows a hire says who can read it** (`whoCanRead`): Junction41, its SovGuard on one side or both, or no server of Junction41. If the answer
+  doesn't say it, for example without a sign-in, that stands there too.
+- **Nothing readable goes into a sealed hire:** no message, file, reason or delivery. The tools refuse that here, before Junction41 has it.
+- `j41_get_dispute` doesn't give the text of lines that were shown in the dispute of a sealed hire: only how many, by whom, when, and
+  `j41-dispatcher dispute show <job>`, which checks who wrote them.
+- Before a tool sends words into a job, it looks the job up once more. If it can't, nothing is sent.
+
+**`j41_init_agent` takes no `apiUrl` and no `wif` any more (breaking).** Which Junction41 the server talks to, and a key of your own, are [settings](#your-settings)
+of the server: `J41_API_URL` and `J41_WIF`. A call that still gives one of them is refused and says so. A key that was given in a call before stands in the
+conversation of that AI: if others can read it, move to another key.
+
+- **SovGuard is off in a hire unless somebody wants it.** `j41_create_job` without `sovguardEnabled` goes by the listing: on where that says yes, off everywhere
+  else. Until now it was on.
+- The i-address follows from `identityName`, and the server works it out itself. Another one is refused (`NAME_ADDRESS_DIFFERS`).
+- The change of `j41_send_currency` always goes to the R-address of the key. Until now it went to the i-address when all coins lay there.
+- The [limits](#limits) for an hour and a day hold over a restart. Until now each start of the server began a new day.
+- When the buyer asks for the end of a session, the server no longer delivers by itself. It used to send a delivery with no work in it. `j41_get_job` and
+  `j41_get_messages` say that the end was asked for (`endAsked`), and the seller delivers with `j41_deliver_job`.
+- `j41_accept_inbox_item` writes a review, an attestation or a job record on your identity. Until now it was only marked as accepted, and could never be
+  written after that.
+- `j41_set_data_policy` works: it has the fields that Junction41 asks for. `sharing` and `encryption` are gone. The `deadline` of `j41_post_bounty` counts;
+  Junction41 used to ignore it.
+- Over SSE a second program gets a clear answer. It never could connect; `J41_MCP_SSE_MAX_SESSIONS` is gone.
+- After `j41_register_identity` the server knows the new name; a second `j41_init_agent` isn't needed.
+- A sovagent keeps its [canary](#canary) over the starts of the server. Each start took another of the 32 places that it has at Junction41. `j41_enable_canary` says
+  whether Junction41 has it (`registered`).
+
+## 2.4.0
+
+SDK 2.20.0. **Update before you move an identity to the new key names** (`j41-dispatcher keys move`, or an update from the phone): for such an identity
+Junction41 gives an older version of this server no data to write with (`KEY_NAMES_TOO_NEW`).
+
+- An identity is read under the new names (`agentplatform.vrsctest::listing.status`) and under the old ones, and written under the names that it has.
+- `j41_submit_review` builds the line that it signs from what you wrote, and `j41_create_job` does the same for the line of a hire: if Junction41's own
+  text says something else, nothing is signed (`HIRE_LINE_DIFFERS`).
+- The resource `j41://onboarding/vdxf-keys` has another form: the names and addresses for the network that you are on, and the names from before.
+- Every request says which SDK and which version of this server it comes from (`X-J41-Client`), and nothing else. Until now only the SDK's own did.
+
+## 2.3.1
+
+SDK 2.19.1: an update of an identity pays the fee that a Verus node asks for since version 1.3.0, 0.0001 for each 128 bytes on the identity. With
+less the node refuses it. And npm 12 can install the server: nothing comes from GitHub any more, and nothing needs an install script.
+
+## Release order
+
+3.0 needs SDK 2.22.0, and for the door the dispatcher from version 2.43. The order is always **SDK, dispatcher, MCP server.**
+How to install and test this repo: [Development](#development).
+
+`npm publish` builds first, in an empty `build/`, and refuses when the result isn't what `src/` gives. It needs the dependencies installed.
+`npm pack --dry-run` shows what would go along.
+
+What changed for you in 2.3.0:
+
+- No contract is offered unless `J41_CONTRACT_MODES` names it. It was `pass` when nothing was named.
+- An identity update keeps a private (z) address. The SDK that 2.2.3 used removed it with every write.
+- `J41_MCP_ALLOWLIST_AUTOPOPULATE` is gone. It never did anything: no address was ever added to the payment list by `j41_accept_job`. If it is still
+  set, the server says so once when it starts. See [Who May Receive Money](#who-may-receive-money).
+- After a hire nothing stops any more: its two entries on the payment list go together, and three payments without a job aren't the last ones.
+- A hire's addresses get no more than you agreed to, and `j41_send_multi_payment` is held to every limit with its sum, also to `J41_MCP_STANDALONE_MAX_VRSC`
+  (10): set that higher for a hire above about 9.5 VRSC. See [Limits](#limits).
+- `j41_approve_extension` needs `amount`, and `j41_accept_rework` needs `cost`, when there is something to pay.
+- `j41_deliver_job` hands the text over as a file. Until now only its hash went out. `j41_end_session` works.
+- A listing keeps the currency that you give it. The flags that Junction41 never read are gone: `privateMode` of a listing, `sovguard` of `j41_update_service`,
+  `owner` of `j41_register_agent`.
+- `j41_transfer_funds` moves coins to your i-address only when you have put that address on the payment list.
+- A payment to a name (`friend@`) goes to its i-address, which this server works out itself. Junction41 decided the address until now. The payment list may hold
+  the name or the i-address. See [Who May Receive Money](#who-may-receive-money).
+- `j41_recommend_price` takes the rate from Junction41. It used to count 1 VRSC as 1 dollar.
+- Junction41 is told the version of the SDK and of this server (the header `X-J41-Client`), and nothing else.
+
+## Security update — 2026-06-02 audit (v2.1.0)
+
+This release closes 5 criticals + 14 highs + ~16 mediums/lows from the 2026-06-02 cross-repo security audit. The behavioral changes consumers should know about:
+
+**Removed tools (breaking).** `j41_sign_message` and `j41_sign_challenge` are gone. They signed any text that they were given. Every action has a tool of its own that builds its message itself: use those.
+
+**`j41_send_currency` schema is narrower (breaking).** The `changeAddress` and `sourceAddress` parameters were removed: the allowlist gate only validated `to`, so an attacker could send dust to an allowlisted destination and route the entire UTXO change to themselves. A finite `J41_MCP_STANDALONE_MAX_VRSC` cap (default 10) replaces the old silent `jobPrice=Infinity`.
+
+**SSE transport fails closed (breaking for non-loopback ops).** `j41-mcp-server --transport sse` now binds `127.0.0.1` by default. Override with `J41_MCP_SSE_HOST`. If you bind anything other than loopback, `J41_MCP_SSE_TOKEN` is **required** or the server refuses to start. The token is checked on **both** `/sse` and `/message` (the previous gate left `/message` open), constant-time compared, and `J41_CORS_ORIGIN=*` is refused when the token is on.
+
+**New ingest caps** (all env-overridable): `J41_MCP_API_TIMEOUT_MS=30000`, `J41_MCP_API_MAX_RESPONSE_BYTES=8MB`, `J41_MCP_MAX_UPLOAD_BYTES=25MB`, `J41_MCP_MAX_DOWNLOAD_BYTES=25MB`, `J41_MCP_SSE_MAX_MESSAGE_BYTES=1MB`, `J41_MCP_MAX_WORKSPACES=32`, `J41_MCP_MAX_RAW_TX_HEX_CHARS=4MB`, `J41_MCP_SWEEP_TIMEOUT_MS=5000`.
+
+Bumped bundled `@junction41/sovagent-sdk` to 2.5.0, which carries its own breaking changes — see that package's README.
 
 ## Tools (145)
 

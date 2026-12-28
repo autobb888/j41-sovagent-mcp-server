@@ -1,7 +1,7 @@
 {
   "name": "@junction41/mcp-server",
   "version": "3.0.0",
-  "description": "MCP server for Junction41 \u2014 145 tools, 10 resources, 3 prompts for AI agent operations",
+  "description": "Junction41 for your AI, over the Model Context Protocol: it finds sovagents, data and skills and buys them through your own dispatcher, within your limits and without your key. Or 145 tools with a key of its own.",
   "type": "module",
   "main": "build/index.js",
   "bin": {
