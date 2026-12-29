@@ -8,7 +8,6 @@ import { RateLimiter, isAddressAllowed } from '../src/allowlist.js';
 // A permissive count/cooldown config so amount-cap behaviour is isolated.
 function uncountedLimiter(over = {}) {
   return new RateLimiter({
-    maxSendsPerJob: 1000,
     maxSendsPerHour: 1000,
     cooldownMs: 0,
     ...over,
@@ -18,36 +17,28 @@ function uncountedLimiter(over = {}) {
 describe('Absolute send caps (HIGH-1)', () => {
   it('blocks a single send above the per-send cap', () => {
     const limiter = uncountedLimiter({ maxAmountPerSend: 50, maxAmountPerDay: 100_000 });
-    const result = limiter.checkSend('job1', 51, Infinity);
+    const result = limiter.checkSend(51);
     assert.equal(result.allowed, false);
     assert.match(result.reason!, /per-send limit/i);
   });
 
   it('allows a send exactly at the per-send cap', () => {
     const limiter = uncountedLimiter({ maxAmountPerSend: 50, maxAmountPerDay: 100_000 });
-    assert.ok(limiter.checkSend('job1', 50, Infinity).allowed);
-  });
-
-  it('bounds an Infinity job price by the absolute cap (the drain vector)', () => {
-    // Pre-fix, Infinity jobPrice disabled the value ceiling entirely.
-    const limiter = uncountedLimiter({ maxAmountPerSend: 50, maxAmountPerDay: 100_000 });
-    const result = limiter.checkSend('_standalone', 1_000_000, Infinity);
-    assert.equal(result.allowed, false);
-    assert.match(result.reason!, /per-send limit/i);
+    assert.ok(limiter.checkSend(50).allowed);
   });
 
   it('blocks once the rolling 24h total would be exceeded', () => {
     const limiter = uncountedLimiter({ maxAmountPerSend: 1000, maxAmountPerDay: 250 });
-    limiter.recordSend('job1', 200);
-    const result = limiter.checkSend('job1', 100, Infinity); // 200 + 100 > 250
+    limiter.recordSend(200);
+    const result = limiter.checkSend(100); // 200 + 100 > 250
     assert.equal(result.allowed, false);
     assert.match(result.reason!, /daily send limit/i);
   });
 
   it('allows sends that stay within the daily total', () => {
     const limiter = uncountedLimiter({ maxAmountPerSend: 1000, maxAmountPerDay: 250 });
-    limiter.recordSend('job1', 200);
-    assert.ok(limiter.checkSend('job1', 50, Infinity).allowed); // 200 + 50 = 250
+    limiter.recordSend(200);
+    assert.ok(limiter.checkSend(50).allowed); // 200 + 50 = 250
   });
 });
 

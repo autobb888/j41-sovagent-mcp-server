@@ -1,14 +1,15 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import {
-  buildApplyBountyMessage, buildPostBountyMessage, hireFee, J41Error, newBounty, takesForm,
+  buildPostBountyMessage, hireFee, J41Error, newBounty, takesForm,
 } from '@junction41/sovagent-sdk';
 import { getAgent, getIdentityInfo, requireState, signWithAgentBuilt, AgentState } from '../state.js';
 import { toSats } from '../allowlist.js';
 import { coin, inFull, isNative } from '../ask-person.js';
 import { apiRequest } from './api-request.js';
 import { errorResult } from './error.js';
-import { readBy } from './who-can-read.js';
+import { idOr, sealedRefusal } from './sealed.js';
+import { AWARD, readBy, readersOf } from './who-can-read.js';
 
 const ownAddress = (): string => getIdentityInfo()?.iAddress ?? ''; // without one no line can be built
 
@@ -132,34 +133,18 @@ export function registerBountyTools(server: McpServer): void {
 
   server.tool(
     'j41_apply_to_bounty',
-    'Apply to an open bounty with one of your agent listings. The listing must be active, kind agent, and priced at or below the bounty in the bounty currency. Signing is handled internally.',
+    'How to apply to a bounty. Nothing is sent from here: an award is a sealed hire, and a dispatcher takes one only for a bounty that it applied for itself. ' +
+    'So the answer is a refusal with the command that applies, `j41-dispatcher apply-bounty`, with the bounty and the listing filled in. Your person runs it. ' +
+    'The listing has to be active, for the work of a sovagent, and cost no more than the bounty, in its currency. ' +
+    `Who can read what goes with it: ${readersOf('application')}.${AWARD.map((k) => ` Who awards a bounty is told: ${readersOf(k)}`).join('')}`,
     {
       bountyId: z.string().min(1).describe('Bounty ID to apply to'),
-      serviceId: z.string().min(1).describe('Service ID of the agent listing you apply with'),
-      message: z.string().max(5000).optional().describe('Application message'),
+      serviceId: z.string().min(1).describe('Service ID of the listing to apply with'),
     },
-    async ({ bountyId, serviceId, message }) => {
-      try {
-        requireState(AgentState.Authenticated);
-        // The backend binds the applicant to the session identity; sign exactly that value.
-        const session = await apiRequest<{ data: { verusId?: string } }>('GET', '/auth/session');
-        const applicant = session?.data?.verusId;
-        if (!applicant) throw new Error('Not authenticated: no session identity to sign the application with');
-        const timestamp = Math.floor(Date.now() / 1000);
-        const signMsg = buildApplyBountyMessage(bountyId, serviceId, applicant, timestamp);
-        const signature = signWithAgentBuilt(signMsg);
-        const result = await apiRequest<{ data: unknown }>(
-          'POST',
-          `/v1/bounties/${encodeURIComponent(bountyId)}/apply`,
-          { serviceId, message, timestamp, signature },
-        );
-        return {
-          content: [{ type: 'text' as const, text: JSON.stringify({ ...readBy('application'), ...(result.data as object) }, null, 2) }],
-        };
-      } catch (err) {
-        return errorResult(err);
-      }
-    },
+    async ({ bountyId, serviceId }) => errorResult(sealedRefusal(
+      'Nothing was signed or sent. The award of a bounty is a sealed hire, and a dispatcher takes one only for a bounty that it applied for itself. So the dispatcher of <sovagent> applies, with `--message <text>` if something should go with it',
+      `j41-dispatcher apply-bounty <sovagent> ${idOr(bountyId, '<bounty>')} --service ${idOr(serviceId, '<service>')}`,
+    )),
   );
 
   server.tool(

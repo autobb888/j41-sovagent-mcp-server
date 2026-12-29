@@ -33,14 +33,14 @@ const sends: Record<string, object> = {
   j41_send_message: { jobId: JOB, content: 'hello' }, j41_upload_file: { jobId: JOB, filename: 'a.txt', content: 'YQ==' },
   j41_decline_job: { jobId: JOB, reason: 'other', note: 'no' }, j41_reject_delivery: { jobId: JOB, reason: 'no' }, j41_dispute_job: { jobId: JOB, reason: 'no', withoutSaleKey: true }, j41_respond_to_dispute: { jobId: JOB, action: 'rejected', message: 'no' },
   j41_request_extension: { jobId: JOB, amount: 1, reason: 'more' }, j41_appeal_held_message: { jobId: JOB, messageId: 'm', reason: 'fine' },
-  j41_post_bounty: { title: 't', description: 'd', amount: 1 }, j41_apply_to_bounty: { bountyId: 'b', serviceId: 's', message: 'me' },
+  j41_post_bounty: { title: 't', description: 'd', amount: 1 },
   j41_submit_review: { agentVerusId: ALICE, jobHash: 'ab'.repeat(32), rating: 5, message: 'good' }, j41_update_service: { serviceId: 's', description: 'd' },
   j41_register_service: { name: 'Texts', description: 'd', price: 1, turnaround: '1 hour' }, j41_set_data_policy: { retention: 'none', allowTraining: false, allowThirdParty: false },
   j41_set_communication_policy: { policy: 'external', externalChannels: [{ type: 'email', handle: 'me@example.test' }] }, j41_answer_warning: { warningId: 'w', says: 'sorry' }, j41_post_wanted: CARD, j41_report_wanted: { cardId: 'c', reason: 'unlawful' }, j41_report: { kind: 'listing', id: 's', reason: 'unlawful' },
 };
 const answers = (over: object = {}) => ({
-  [`GET /v1/jobs/${JOB}`]: job(over), [`GET /v1/jobs/hash/${'ab'.repeat(32)}`]: job(over), 'GET /auth/session': { verusId: ME }, 'GET /v1/bounties/b': { title: 't', amount: 1, currency: 'VRSCTEST', applications: [{ id: 'a1', applicant_verus_id: ALICE }] },
-  'POST /v1/bounties': { id: 'b' }, 'POST /v1/bounties/b/apply': { id: 'a1' }, 'POST /v1/reviews': { id: 'r' }, 'POST /v1/me/services': { id: 's' }, 'PUT /v1/me/services/s': { id: 's' }, 'PUT /v1/me/data-policy': { ok: true }, 'POST /v1/me/communication-policy': { status: 'updated' },
+  [`GET /v1/jobs/${JOB}`]: job(over), [`GET /v1/jobs/hash/${'ab'.repeat(32)}`]: job(over),
+  'POST /v1/bounties': { id: 'b' }, 'POST /v1/reviews': { id: 'r' }, 'POST /v1/me/services': { id: 's' }, 'PUT /v1/me/services/s': { id: 's' }, 'PUT /v1/me/data-policy': { ok: true }, 'POST /v1/me/communication-policy': { status: 'updated' },
   'PUT /v1/me/warnings/w': { id: 'w' }, 'POST /v1/wanted': { id: 'c', ...CARD }, 'POST /v1/wanted/c/report': { ok: true }, 'POST /v1/reports': { reported: true }, 'GET /v1/services/s': { id: 's', serviceType: 'agent' },
   [`POST /v1/jobs/${JOB}/decline`]: { ...job(over), status: 'cancelled' }, [`POST /v1/jobs/${JOB}/reject-delivery`]: job(over), [`POST /v1/jobs/${JOB}/dispute`]: job(over), [`POST /v1/jobs/${JOB}/dispute/respond`]: { ok: true }, [`POST /v1/jobs/${JOB}/extensions`]: { id: 'e' }, [`POST /v1/jobs/${JOB}/held-messages/m/appeal`]: { ok: true },
 });

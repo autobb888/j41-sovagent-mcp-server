@@ -149,7 +149,7 @@ function reserve(outputs: PaymentOutput[], total: number, limiter: RateLimiter, 
   if (total > standaloneMax()) {
     return no(`BLOCKED: standalone send amount ${total} exceeds cap ${standaloneMax()} VRSC (set J41_MCP_STANDALONE_MAX_VRSC to raise)`);
   }
-  const limits = limiter.checkSend(STANDALONE, total, Infinity);
+  const limits = limiter.checkSend(total);
   if (!limits.allowed) return no(`RATE LIMITED: ${limits.reason}`);
   const missing = agreed ? [] : plan.seen.filter((s) => s.needsYes || doubtful.has(s.output.address));
   if (missing.length > 0) {
@@ -164,7 +164,7 @@ function reserve(outputs: PaymentOutput[], total: number, limiter: RateLimiter, 
     }
   });
   if (!note(1)) return no('BLOCKED: this payment can\'t be noted in financial-allowlist.json, so what was agreed for the hire couldn\'t be kept to. Nothing was sent.');
-  const record = limiter.recordSend(STANDALONE, total);
+  const record = limiter.recordSend(total);
   if (!record) {
     note(-1);
     return no('BLOCKED: this payment can\'t be noted in mcp-sends.json, so the limits for the hour and the day couldn\'t be kept to. Nothing was sent.');

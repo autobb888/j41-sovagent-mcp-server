@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { generateKeypair } from '@junction41/sovagent-sdk';
-import { RateLimiter, STANDALONE, sendsPath } from '../src/allowlist.js';
+import { STANDALONE, sendsPath } from '../src/allowlist.js';
 import * as state from '../src/state.js';
 import { registerPaymentTools } from '../src/tools/payments.js';
 import { noSales } from './helpers/no-sales.js';
@@ -55,7 +55,7 @@ describe('the limits after a restart', () => {
   it('so do the hour and the pause', async () => {
     before(...Array.from({ length: 10 }, (_, i) => ({ ago: HOUR / 2 - i, amount: 1 })));
     assert.match((await pay(1)).error, /hourly/i);
-    before({ ago: 5_000, amount: 1 });
+    before({ ago: 2 * HOUR, amount: 1 }, { ago: 5_000, amount: 1 });
     assert.match((await pay(1)).error, /cooldown/i);
     assert.equal(sent, 0);
   });
@@ -85,13 +85,23 @@ describe('the limits after a restart', () => {
     assert.equal(sent, 0);
   });
 
-  it('the number of sends for a job holds too, until the job is over', () => {
-    const one = new RateLimiter({ cooldownMs: 0 }, sendsPath);
-    for (let i = 0; i < 3; i++) one.recordSend('job-1', 1);
-    const next = new RateLimiter({ cooldownMs: 0 }, sendsPath);
-    assert.match(next.checkSend('job-1', 1, 100).reason!, /per job/i);
-    next.clearJob('job-1');
-    assert.ok(next.checkSend('job-1', 1, 100).allowed);
-    assert.equal(inFile().length, 3, 'the hour and the day still count them');
+  it('a send that an earlier version noted for a job counts as every other, for a day', async () => {
+    const forJob = (ago: number, amount: number, over = {}) => ({ timestamp: Date.now() - ago, amount, jobId: 'job-1', ...over });
+    const noted = (...sends: object[]) => fs.writeFileSync(sendsPath(), JSON.stringify({ sends }));
+    noted(forJob(23 * HOUR, 245, { over: true }));
+    assert.match((await pay(6)).error, /daily/i);
+    noted(...Array.from({ length: 10 }, () => forJob(HOUR / 2, 1)));
+    assert.match((await pay(1)).error, /hourly/i);
+    noted(forJob(5_000, 1));
+    assert.match((await pay(1)).error, /cooldown/i);
+    assert.equal(sent, 0);
+    noted(forJob(25 * HOUR, 250), forJob(2 * HOUR, 3));
+    assert.ok((await pay(6)).txid);
+    assert.deepEqual(inFile().map((s: any) => s.amount), [3, 6]);
+  });
+
+  it('a file of this version can be read by the one before, which asks for a job in each line', async () => {
+    assert.ok((await pay(1)).txid);
+    assert.deepEqual(inFile().map((s: any) => [Object.keys(s).sort(), s.jobId]), [[['amount', 'jobId', 'timestamp'], '_standalone']]);
   });
 });

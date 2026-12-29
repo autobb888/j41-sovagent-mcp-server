@@ -81,6 +81,9 @@ const STEPS = {
   appeal: ['Nothing was sent, because Junction41 could read the reason. What is held back in a sealed hire is held back at the one who gets it, and only they let it through', readIt],
 } satisfies Record<string, [string, (id: string) => string]>;
 
+/** An id for a command that somebody copies into a terminal. Anything else leaves its place open. */
+export const idOr = (id: string, open: string): string => (/^\w[\w-]{0,63}$/.test(id) ? id : open);
+
 /** Something readable for a sealed hire, or the readable way to one: Junction41's own code for it, and the command that does it. */
 export const sealedRefusal = (why: string, command: string) =>
   Object.assign(new J41Error(`${why}: ${command}`, 'SEALED_HIRE_REQUIRED', 409), { command });

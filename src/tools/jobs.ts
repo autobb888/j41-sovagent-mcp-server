@@ -14,7 +14,7 @@ import { guardedSend, ambiguousResult } from './money-guard.js';
 import { readSeller } from '../seller-on-chain.js';
 import { beforeHire, PICKS, rulesOfToday, toldBefore, type BeforeHire } from './before-hire.js';
 import { askStep, ordered, sellerAddress, sellerOf, type Hire } from './ask-step.js';
-import { notIntoWork, notIntoWorkOf, notWhenSealed, plain, sealedRefusal, shownHire } from './sealed.js';
+import { idOr, notIntoWork, notIntoWorkOf, notWhenSealed, plain, sealedRefusal, shownHire } from './sealed.js';
 import { kindOfHire } from './who-can-read.js';
 
 const JOB_STATUS = z.enum([
@@ -32,16 +32,10 @@ const owedBack = (job: Job): string =>
   'Without one j41_submit_refund_txid lists it from then on: your person pays it from their wallet, and you name the transaction with that tool.';
 const youOwe = (job: Job): string => `${debt(job)} Your dispatcher asks you for it then. If none runs for you, you pay it from your wallet, and your AI says where to.`;
 
-/** The hire is over: its entries go, and what was sent for it is forgotten. */
-function forget(jobId: string): void {
-  removeHire(undefined, jobId);
-  getRateLimiter().clearJob(jobId);
-}
-
 /** The work of a sovagent is hired only sealed, and that is what a dispatcher does: it has the keys. */
 const workIsSealed = (seller: string, { serviceId, amount, currency }: { serviceId: string; amount: number; currency: string }) => sealedRefusal(
   'Nothing was signed or ordered. The work of a sovagent is hired only sealed, so that Junction41 can\'t read it, and your dispatcher does that; <buyer> is one of `j41-dispatcher buyers`',
-  `j41-dispatcher hire <buyer> ${seller} --service ${/^[\w-]{1,64}$/.test(serviceId) ? serviceId : '<service>'} --amount ${amount} --currency ${/^[\w.@-]{1,10}$/.test(currency) ? currency : '<currency>'} --description-file <file> --pay`);
+  `j41-dispatcher hire <buyer> ${seller} --service ${idOr(serviceId, '<service>')} --amount ${amount} --currency ${/^[\w.@-]{1,10}$/.test(currency) ? currency : '<currency>'} --description-file <file> --pay`);
 
 /** What the call asks for, as its words stand in it. */
 interface Order { description: string; amount: number; currency: string; deadline?: string }
@@ -140,7 +134,7 @@ export function registerJobTools(server: McpServer): void {
         const message = buildCompleteMessage(jobHash, timestamp);
         const signature = signWithAgentBuilt(message);
         const job = await agent.client.completeJob(jobId, signature, timestamp);
-        forget(jobId);
+        removeHire(undefined, jobId);
 
         return {
           content: [{ type: 'text' as const, text: JSON.stringify(shownHire(job), null, 2) }],
@@ -160,7 +154,7 @@ export function registerJobTools(server: McpServer): void {
         requireState(AgentState.Authenticated);
         const agent = getAgent();
         const job = await agent.client.cancelJob(jobId);
-        forget(jobId);
+        removeHire(undefined, jobId);
 
         return {
           content: [{ type: 'text' as const, text: JSON.stringify(shownHire(job), null, 2) }],
@@ -202,7 +196,7 @@ export function registerJobTools(server: McpServer): void {
           const isOlder = isRouteMissing(e) || (e instanceof J41Error && e.code === 'VALIDATION_ERROR' && wrongFields(e).some(({ field }) => field === 'reason'));
           throw isOlder ? new J41Error('Nothing was declined: this Junction41 can\'t take a no to this order yet.', 'DECLINE_NOT_THERE', 409) : e;
         });
-        forget(jobId);
+        removeHire(undefined, jobId);
         // Junction41 can have found a payment only now.
         const refund = (after.payment as { sellerRefund?: { status?: string } | null } | undefined)?.sellerRefund, isOwed = refund ? refund.status !== 'refunded' : isPaid;
         const { declined, ...ended } = shownHire(after);

@@ -133,7 +133,7 @@ describe('words of others are marked', () => {
   it('what a tool writes about its own side isn\'t called somebody else\'s', () => {
     // Each of these answers with nothing but this side's own, or with Junction41's sentences under a name that others fill elsewhere.
     assert.deepEqual(Object.keys(OURS_HERE).sort(), [
-      'j41_answer_warning', 'j41_apply_to_bounty', 'j41_enable_canary', 'j41_generate_keypair', 'j41_get_my_services', 'j41_get_my_trust', 'j41_get_my_warnings', 'j41_get_service_categories', 'j41_list_webhooks', 'j41_post_bounty',
+      'j41_answer_warning', 'j41_enable_canary', 'j41_generate_keypair', 'j41_get_my_services', 'j41_get_my_trust', 'j41_get_my_warnings', 'j41_get_service_categories', 'j41_list_webhooks', 'j41_post_bounty',
       'j41_recommend_price', 'j41_register_service', 'j41_register_webhook', 'j41_request_extension', 'j41_send_message', 'j41_set_communication_policy', 'j41_set_data_policy', 'j41_submit_review', 'j41_update_service',
       'j41_update_webhook', 'j41_upload_file', 'j41_withdraw_dispute',
     ]);

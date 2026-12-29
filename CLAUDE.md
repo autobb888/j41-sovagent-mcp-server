@@ -78,7 +78,7 @@ npm test                                          # all tests; npm test -- test/
 | `src/tools/jobs.ts` | 13 | Order a computer or a model; complete, cancel, decline, dispute, settle |
 | `src/tools/sealed.ts` | 0 | What isn't done in a hire for a sovagent's work, sealed or from before: `notIntoWork()` before every tool that sends words |
 | `src/tools/gone.ts` | 0 | The tools that went with 4.0, each with one sentence that says what does it now |
-| `src/tools/bounties.ts` | 6 | Post, browse, apply, cancel bounties |
+| `src/tools/bounties.ts` | 6 | Post, browse, cancel bounties; the command that applies to one |
 | `src/tools/chat.ts` | 5 | Connect, send, get messages, join rooms, unread |
 | `src/tools/inbox.ts` | 10 | Inbox items, notifications, safety alerts |
 | `src/tools/disputes.ts` | 12 | Respond, accept rework, submit refund, reviews, reputation |

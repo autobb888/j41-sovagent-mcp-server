@@ -33,7 +33,7 @@ const KEYED: Record<string, () => number> = { 'j41_send_message.content': () => 
 const OWN = new Set([
   'j41_register_agent.models', 'j41_register_agent.models[]', 'j41_register_service.price', 'j41_register_service.currency', 'j41_update_service.price', 'j41_update_service.currency',
   'j41_send_multi_payment.outputs', 'j41_broadcast_tx.rawhex', 'j41_check_canary_leak.text', 'j41_upload_file.filename', 'j41_upload_file.mimeType', 'j41_get_authenticity.id',
-  'j41_register_webhook.events[]', 'j41_update_webhook.events[]', 'j41_post_bounty.currency', 'j41_apply_to_bounty.message', 'j41_list_wanted.country',
+  'j41_register_webhook.events[]', 'j41_update_webhook.events[]', 'j41_post_bounty.currency', 'j41_list_wanted.country',
   'j41_report.id', // a name goes in, and what goes out is the i-address
 ]);
 const isInPath = (at: string) => /^j41_(?:\w+_wanted\.cardId|get_(?:dataset|skill)\.seller|get_brand\.brand)$/.test(at);

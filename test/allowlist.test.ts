@@ -105,40 +105,19 @@ describe('Allowlist', () => {
   });
 
   describe('RateLimiter', () => {
-    it('should allow sends within per-job limit', async () => {
+    it('should allow a send within the limits', async () => {
       const { RateLimiter } = await import('../src/allowlist.js');
       const limiter = new RateLimiter();
-      const result = limiter.checkSend('job1', 10, 100);
+      const result = limiter.checkSend(10);
       assert.ok(result.allowed);
-    });
-
-    it('should block after max sends per job', async () => {
-      const { RateLimiter } = await import('../src/allowlist.js');
-      const limiter = new RateLimiter({ maxSendsPerJob: 3 });
-      limiter.recordSend('job1', 10);
-      limiter.recordSend('job1', 10);
-      limiter.recordSend('job1', 10);
-      const result = limiter.checkSend('job1', 10, 100);
-      assert.equal(result.allowed, false);
-      assert.match(result.reason!, /max sends per job/i);
-    });
-
-    it('should block when total value exceeds job price + 10%', async () => {
-      const { RateLimiter } = await import('../src/allowlist.js');
-      const limiter = new RateLimiter({ maxSendsPerJob: 10 });
-      limiter.recordSend('job1', 100);
-      // Job price is 100, max is 110 (100 + 10%). Already sent 100, trying 20 more.
-      const result = limiter.checkSend('job1', 20, 100);
-      assert.equal(result.allowed, false);
-      assert.match(result.reason!, /total value/i);
     });
 
     it('should block when hourly global limit exceeded', async () => {
       const { RateLimiter } = await import('../src/allowlist.js');
       const limiter = new RateLimiter({ maxSendsPerHour: 2 });
-      limiter.recordSend('job1', 10);
-      limiter.recordSend('job2', 10);
-      const result = limiter.checkSend('job3', 10, 100);
+      limiter.recordSend(10);
+      limiter.recordSend(10);
+      const result = limiter.checkSend(10);
       assert.equal(result.allowed, false);
       assert.match(result.reason!, /hourly/i);
     });
@@ -146,26 +125,17 @@ describe('Allowlist', () => {
     it('should block within cooldown window', async () => {
       const { RateLimiter } = await import('../src/allowlist.js');
       const limiter = new RateLimiter({ cooldownMs: 30_000 });
-      limiter.recordSend('job1', 10);
-      const result = limiter.checkSend('job1', 10, 100);
+      limiter.recordSend(10);
+      const result = limiter.checkSend(10);
       assert.equal(result.allowed, false);
       assert.match(result.reason!, /cooldown/i);
-    });
-
-    it('should clear state for a job', async () => {
-      const { RateLimiter } = await import('../src/allowlist.js');
-      const limiter = new RateLimiter({ maxSendsPerJob: 1 });
-      limiter.recordSend('job1', 10);
-      limiter.clearJob('job1');
-      const result = limiter.checkSend('job1', 10, 100);
-      assert.ok(result.allowed);
     });
 
     it('should block when globally suspended', async () => {
       const { RateLimiter } = await import('../src/allowlist.js');
       const limiter = new RateLimiter();
       limiter.suspend('sweep failure');
-      const result = limiter.checkSend('job1', 10, 100);
+      const result = limiter.checkSend(10);
       assert.equal(result.allowed, false);
       assert.match(result.reason!, /suspended/i);
     });
@@ -175,7 +145,7 @@ describe('Allowlist', () => {
       const limiter = new RateLimiter();
       limiter.suspend('sweep failure');
       limiter.resume();
-      const result = limiter.checkSend('job1', 10, 100);
+      const result = limiter.checkSend(10);
       assert.ok(result.allowed);
     });
   });

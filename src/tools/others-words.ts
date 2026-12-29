@@ -48,7 +48,7 @@ export const OURS = [
 export const OURS_HERE: Record<string, string> = {
   j41_get_my_warnings: 'what sellerSays', j41_answer_warning: 'what sellerSays', j41_send_message: 'reason content', j41_generate_keypair: 'message keyFile', j41_enable_canary: 'systemPromptInsert',
   j41_get_my_services: LISTING, j41_register_service: LISTING, j41_update_service: LISTING, j41_set_data_policy: 'retention modelInfo', j41_set_communication_policy: 'handle', j41_get_service_categories: 'name icon subs',
-  j41_post_bounty: 'title description category', j41_apply_to_bounty: 'message', j41_submit_review: 'message', j41_request_extension: 'reason', j41_upload_file: 'filename',
+  j41_post_bounty: 'title description category', j41_submit_review: 'message', j41_request_extension: 'reason', j41_upload_file: 'filename',
   j41_register_webhook: 'url', j41_update_webhook: 'url', j41_list_webhooks: 'url', j41_withdraw_dispute: '^warning', j41_get_my_trust: 'penaltyReason tips', j41_recommend_price: 'tips',
 };
 

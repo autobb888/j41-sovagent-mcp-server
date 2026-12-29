@@ -50,10 +50,9 @@ export interface FinancialAllowlist {
 }
 
 export interface RateLimitConfig {
-  maxSendsPerJob: number;
   maxSendsPerHour: number;
   cooldownMs: number;
-  /** Absolute hard cap on a single send (VRSC), independent of job context. */
+  /** Absolute hard cap on a single send (VRSC). */
   maxAmountPerSend: number;
   /** Absolute hard cap on total sends over a rolling 24h window (VRSC). */
   maxAmountPerDay: number;
@@ -67,12 +66,11 @@ export interface RateLimitResult {
 export interface SendRecord {
   timestamp: number;
   amount: number;
+  /** Always the same word. It stays because version 3.0 reads this file too, and stops at a line without it. */
   jobId: string;
-  /** The job is over: it counts for the hour and the day only. */
-  over?: true;
 }
 
-/** The job of a payment that belongs to none: there is no number of sends after which it is over. */
+/** What stands for the job in the file of the sends and in the log: every payment is held against the same limits. */
 export const STANDALONE = '_standalone';
 
 // ── Constants ──
@@ -90,12 +88,10 @@ function envAmount(name: string, fallback: number): number {
 }
 
 const DEFAULT_RATE_LIMITS: RateLimitConfig = {
-  maxSendsPerJob: 3,
   maxSendsPerHour: 10,
   cooldownMs: 30_000, // 30 seconds
-  // Absolute fund-drain ceilings. These bound EVERY send regardless of job
-  // context, so a missing/Infinity per-job price can never authorize an
-  // unbounded transfer. Operators tune via env for higher-value workloads.
+  // Absolute fund-drain ceilings. These bound EVERY send. Operators tune via
+  // env for higher-value workloads.
   maxAmountPerSend: envAmount('J41_MAX_SEND_AMOUNT', 50),
   maxAmountPerDay: envAmount('J41_MAX_DAILY_AMOUNT', 250),
 };
@@ -221,13 +217,10 @@ export class RateLimiter {
     }
   }
 
-  /**
-   * Reads, changes and writes in one go. What no limit asks for any more is left out: after a day, and for a job that isn't
-   * over after a month (no hire lasts that long).
-   */
+  /** Reads, changes and writes in one go. What no limit asks for any more is left out: that is after a day. */
   private change(how: (sends: SendRecord[]) => SendRecord[]): boolean {
     const now = Date.now();
-    const keep = (sends: SendRecord[]) => how(sends).filter((s) => s.timestamp > now - (s.over || s.jobId === STANDALONE ? DAY_MS : 30 * DAY_MS));
+    const keep = (sends: SendRecord[]) => how(sends).filter((s) => s.timestamp > now - DAY_MS);
     if (!this.file) { this.memory = keep(this.memory); return true; }
     const p = this.file();
     const failed = (why: string) => { console.error(`[allowlist] Cannot write ${p}: ${why}`); return false; };
@@ -268,11 +261,9 @@ export class RateLimiter {
 
   /**
    * Check if a send is allowed. Does NOT record it: see recordSend().
-   * @param jobId - The job this send is associated with
    * @param amount - Amount to send
-   * @param jobPrice - The job's agreed price (for max value calculation)
    */
-  checkSend(jobId: string, amount: number, jobPrice: number): RateLimitResult {
+  checkSend(amount: number): RateLimitResult {
     // Global suspension check
     if (this.suspended) {
       return { allowed: false, reason: `Financial operations suspended: ${this.suspendedReason}` };
@@ -280,8 +271,7 @@ export class RateLimiter {
 
     const now = Date.now();
 
-    // 0. Absolute ceilings — enforced regardless of job context so a missing
-    //    or Infinity per-job price can never authorize an unbounded transfer.
+    // 1. Absolute ceilings
     if (amount > this.config.maxAmountPerSend) {
       return {
         allowed: false,
@@ -302,32 +292,16 @@ export class RateLimiter {
       };
     }
 
-    // 1. Per-job send count. Without a job there is nothing that ends, so nothing to count: the hour, the day and the pause hold.
-    const jobHistory = sends.filter((r) => r.jobId === jobId && !r.over);
-    if (jobId !== STANDALONE && jobHistory.length >= this.config.maxSendsPerJob) {
-      return { allowed: false, reason: `Max sends per job exceeded (${this.config.maxSendsPerJob})` };
-    }
-
-    // 2. Per-job total value (job price + 10%)
-    const maxValue = jobPrice * 1.1;
-    const totalSent = jobHistory.reduce((sum, r) => sum + r.amount, 0);
-    if (totalSent + amount > maxValue) {
-      return {
-        allowed: false,
-        reason: `Total value would exceed job price + 10% (sent: ${totalSent}, attempted: ${amount}, max: ${maxValue.toFixed(4)})`,
-      };
-    }
-
-    // 3. Global hourly limit
+    // 2. Hourly limit
     const oneHourAgo = now - 3_600_000;
     const recentGlobal = sends.filter((r) => r.timestamp > oneHourAgo);
     if (recentGlobal.length >= this.config.maxSendsPerHour) {
       return { allowed: false, reason: `Hourly global send limit exceeded (${this.config.maxSendsPerHour})` };
     }
 
-    // 4. Cooldown between sends
-    if (jobHistory.length > 0) {
-      const lastSend = jobHistory[jobHistory.length - 1];
+    // 3. Cooldown between sends
+    const lastSend = sends.at(-1);
+    if (lastSend) {
       const elapsed = now - lastSend.timestamp;
       if (elapsed < this.config.cooldownMs) {
         const remaining = Math.ceil((this.config.cooldownMs - elapsed) / 1000);
@@ -342,22 +316,17 @@ export class RateLimiter {
    * Record a send. Call it before anything is signed, and undoSend() when nothing went out: two payments at the same time
    * are then held against each other. null: it can't be noted, so nothing may be sent.
    */
-  recordSend(jobId: string, amount: number): SendRecord | null {
-    const record: SendRecord = { timestamp: Date.now(), amount, jobId };
+  recordSend(amount: number): SendRecord | null {
+    const record: SendRecord = { timestamp: Date.now(), amount, jobId: STANDALONE };
     return this.change((sends) => [...sends, record]) ? record : null;
   }
 
   /** Take back a send of which it is certain that nothing went out. */
   undoSend(record: SendRecord): void {
     this.change((sends) => {
-      const at = sends.findIndex((s) => s.timestamp === record.timestamp && s.amount === record.amount && s.jobId === record.jobId);
+      const at = sends.findIndex((s) => s.timestamp === record.timestamp && s.amount === record.amount);
       return sends.filter((_, i) => i !== at);
     });
-  }
-
-  /** The job is over: its number of sends and its price no longer count. The hour and the day do. */
-  clearJob(jobId: string): void {
-    this.change((sends) => sends.map((s) => (s.jobId === jobId ? { ...s, over: true as const } : s)));
   }
 }
 
@@ -582,7 +551,6 @@ export async function sweepActiveJobs(
     }
     if (over) {
       removeHire(filePath, jobId);
-      rateLimiter.clearJob(jobId);
       console.error(`[allowlist-sweep] Removed job ${jobId} (${over})`);
     }
   }

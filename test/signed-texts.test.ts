@@ -17,7 +17,6 @@ const TEXTS: [tool: string, args: object, job: object, sends: string, text: (bod
   ['j41_withdraw_dispute', { jobId: JOB }, bought, `POST /v1/jobs/${JOB}/dispute/withdraw`, ({ timestamp }) => `J41-DISPUTE-WITHDRAW|Job:${HASH}|Ts:${timestamp}`],
   ['j41_set_agent_status', { agentId: 'a1', status: 'inactive' }, hire, 'POST /v1/agents/a1/status', ({ timestamp, nonce }) => `J41-STATUS|Agent:${ME}|Status:inactive|Ts:${timestamp}|Nonce:${nonce}`],
   ['j41_post_bounty', { title: ' Find bugs ', description: 'd', amount: 0.12345, currency: 'VRSCTEST' }, hire, 'POST /v1/bounties', ({ timestamp }) => `J41-BOUNTY|Post: Find bugs |Amount:0.1235|Currency:VRSCTEST|Ts:${timestamp}|I commit to funding this bounty.`],
-  ['j41_apply_to_bounty', { bountyId: 'b', serviceId: 's1' }, hire, 'POST /v1/bounties/b/apply', ({ timestamp }) => `J41-BOUNTY-APPLY|Bounty:b|Service:s1|Applicant:${ME}|Ts:${timestamp}|I apply to claim this bounty with this listing.`],
 ];
 
 describe('what is signed in the form of before', () => {
@@ -29,8 +28,8 @@ describe('what is signed in the form of before', () => {
   for (const [tool, args, job, sends, text] of TEXTS) {
     it(tool, async () => {
       w.answers = {
-        [`GET /v1/jobs/${JOB}`]: job, [`GET /v1/jobs/${JOB}/files`]: [], [`GET /v1/jobs/${JOB}/dispute`]: () => ({ status: 200, body: { dispute: { id: 'd1', reason: 'x' } } }), 'GET /auth/session': { verusId: ME },
-        'GET /v1/bounties/b': { title: 't', amount: 1, currency: 'VRSCTEST', applications: [{ id: 'a1', applicant_verus_id: ALICE }] }, [sends]: { ok: true },
+        [`GET /v1/jobs/${JOB}`]: job, [`GET /v1/jobs/${JOB}/files`]: [], [`GET /v1/jobs/${JOB}/dispute`]: () => ({ status: 200, body: { dispute: { id: 'd1', reason: 'x' } } }),
+        [sends]: { ok: true },
       };
       const r = await w.call(tool, args);
       assert.equal(r.isError, false, JSON.stringify(r));

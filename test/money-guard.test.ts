@@ -157,7 +157,7 @@ describe('j41_send_currency through its handler: a 502 broadcast is ambiguous an
     assert.equal(body.txid, txidOfRawhex(posted[0]));
     assert.match(body.instruction, /Do NOT send this payment again/);
     // counted: the standalone bucket is now in its cooldown
-    const gate = stateMod.getRateLimiter().checkSend('_standalone', 1, Infinity);
+    const gate = stateMod.getRateLimiter().checkSend(1);
     assert.equal(gate.allowed, false);
     assert.match(gate.reason, /Cooldown/);
   });
@@ -166,7 +166,7 @@ describe('j41_send_currency through its handler: a 502 broadcast is ambiguous an
     stateMod.getRateLimiter().resume();
     // the ambiguous send above was counted: the same caller trying again is inside its cooldown
     posted.length = 0;
-    const before = stateMod.getRateLimiter().checkSend('_standalone', 1, Infinity);
+    const before = stateMod.getRateLimiter().checkSend(1);
     assert.equal(before.allowed, false); // still in the first send's cooldown
     const out = await tools.get('j41_send_multi_payment').handler({ outputs: [{ address: dest, amount: 1 }] });
     // the gate refuses during the cooldown: a resend is blocked by the counted ambiguous send

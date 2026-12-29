@@ -328,7 +328,7 @@ describe('a payment to somebody who isn\'t on the list', () => {
     assert.deepEqual([asked, broadcast], [[], []]);
   });
   it('and a limit that is reached while the question is open holds against the yes', async () => {
-    reply = () => { state.getRateLimiter().recordSend('_standalone', 1); return YES; };
+    reply = () => { state.getRateLimiter().recordSend(1); return YES; };
     const r = await send(STRANGER, 1);
     assert.equal(r.code, 'FINANCIAL_OP_BLOCKED');
     assert.match(r.error, /cooldown/i);

@@ -69,12 +69,12 @@ describe('j41_send_multi_payment and j41_transfer_funds through their handlers',
 
   it('j41_send_multi_payment: a reset after sending is ambiguous with the local txid, and counted', async () => {
     const limiter = stateMod.getRateLimiter();
-    const fresh = limiter.checkSend('_standalone', 1, Infinity);
+    const fresh = limiter.checkSend(1);
     const out = await tools.get('j41_send_multi_payment').handler({ outputs: [{ address: dest, amount: 1 }] });
     const body = JSON.parse(out.content[0].text);
     assert.equal(body.code, 'BROADCAST_AMBIGUOUS', out.content[0].text);
     assert.equal(body.txid, txidOfRawhex(posted[0]));
-    if (fresh.allowed) assert.equal(limiter.checkSend('_standalone', 1, Infinity).allowed, false, 'counted (cooldown now active)');
+    if (fresh.allowed) assert.equal(limiter.checkSend(1).allowed, false, 'counted (cooldown now active)');
   });
 
   it('j41_transfer_funds: ambiguous too (own addresses, not counted)', async () => {

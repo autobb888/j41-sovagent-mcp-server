@@ -263,12 +263,12 @@ describe('j41_transfer_funds', () => {
 });
 
 describe('when a hire is over', () => {
-  for (const [tool, method] of [['j41_complete_job', 'completeJob'], ['j41_cancel_job', 'cancelJob']]) {
+  for (const [tool, method, args] of [['j41_complete_job', 'completeJob'], ['j41_cancel_job', 'cancelJob'], ['j41_decline_job', 'declineJob', { reason: 'no_time' }]] as [string, string, object?][]) {
     it(`${tool} takes both entries away`, async () => {
       await hire(2);
       jobs[JOB] = { jobHash: HASH, buyerVerusId: 'iMe', status: 'delivered' };
       (state.getAgent() as any).client[method] = async () => ({ ok: true });
-      await call(tool, { jobId: JOB });
+      await call(tool, { jobId: JOB, ...args });
       assert.deepEqual(list().active_jobs, []);
     });
   }

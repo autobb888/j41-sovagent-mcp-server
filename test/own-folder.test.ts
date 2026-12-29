@@ -25,7 +25,7 @@ const WRITES = `
   does(() => list.loadAllowlist(process.env.HOME + '/.j41/financial-allowlist.json'));
   does(() => list.addHire(undefined, 'job', { seller: 'R', amount: 1 }));
   does(() => list.addHire(process.env.HOME + '/.j41/financial-allowlist.json', 'job', { seller: 'R', amount: 1 }));
-  does(() => new list.RateLimiter({}, list.sendsPath).recordSend('job', 1));
+  does(() => new list.RateLimiter({}, list.sendsPath).recordSend(1));
   does(() => reservePayment([{ address: 'R', amount: 1 }], new list.RateLimiter({}, list.sendsPath)));
   does(() => keepKey({ ...generateKeypair('verustest'), network: 'verustest' }));
   console.log('SAID ' + JSON.stringify(said));

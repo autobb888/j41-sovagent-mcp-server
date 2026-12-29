@@ -2,7 +2,9 @@
 // was (`paymentAmbiguities`). Every tool that says that the refund is open names that transaction first, and nothing is paid to this buyer without a question.
 import { describe, it, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { getAgent, getRateLimiter } from '../src/state.js';
+import fs from 'node:fs';
+import { sendsPath } from '../src/allowlist.js';
+import { getAgent } from '../src/state.js';
 import { asHired } from './helpers/hire.js';
 import { ALICE, BOB, FEE, JOB, ME, program, type World } from './helpers/program.js';
 
@@ -91,7 +93,7 @@ describe('what the tools say', () => {
 
 describe('a payment to that buyer', () => {
   let paid: unknown[];
-  const pay = (to = ALICE, amount = 4) => { getRateLimiter().clearJob('_standalone'); return w.call('j41_send_multi_payment', { outputs: [{ address: to, amount }] }); };
+  const pay = (to = ALICE, amount = 4) => { fs.rmSync(sendsPath(), { force: true }); return w.call('j41_send_multi_payment', { outputs: [{ address: to, amount }] }); };
   const sales = (...all: object[]) => { w.answers['GET /v1/me/jobs'] = () => ({ body: { data: all } }); };
   const listed = (...all: string[]) => w.put({ operator: all.map((address) => ({ address, label: 'x' })) });
   beforeEach(() => {

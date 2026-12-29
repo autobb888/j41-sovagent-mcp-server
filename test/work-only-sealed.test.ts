@@ -8,7 +8,7 @@ import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { hireRef, readHireV1 } from '@junction41/sovagent-sdk';
+import { hireRef, READERS_KINDS, readHireV1, whoCanRead, type ReadersKind } from '@junction41/sovagent-sdk';
 import { getAgent } from '../src/state.js';
 import { GONE } from '../src/tools/gone.js';
 import { ALICE, FEE, JOB, ME, offered, program, type World } from './helpers/program.js';
@@ -143,6 +143,37 @@ describe('an order', () => {
       process.env.J41_CHAIN_RPC_PASSWORD = 'hunter22';
       assert.doesNotMatch(JSON.stringify(await refused('SELLER_UNREAD')), /hunter22/);
     });
+  });
+});
+
+describe('an application for a bounty', () => {
+  const apply = (over: object = {}) => w.call('j41_apply_to_bounty', { bountyId: 'b-1', serviceId: 's1', ...over });
+
+  it('isn\'t sent: the refusal has the command of the dispatcher, with the bounty and the listing in it', async () => {
+    Object.assign(w.answers, { 'GET /auth/session': { verusId: ME }, 'POST /v1/bounties/b-1/apply': { id: 'a1' } });
+    const r = await apply({ message: 'my secret' });
+    assert.deepEqual([r.isError, r.code, r.command], [true, 'SEALED_HIRE_REQUIRED', 'j41-dispatcher apply-bounty <sovagent> b-1 --service s1'], JSON.stringify(r));
+    assert.match(r.error, /^Nothing was signed or sent\. .*only for a bounty that it applied for itself/);
+    assert.deepEqual([w.posted, w.asked, w.got.filter((g) => g.at !== 'GET /v1/warnings')], [[], [], []]);
+    assert.doesNotMatch(JSON.stringify(r), /my secret/);
+  });
+
+  it('the command has nothing in it that a terminal would run, or that isn\'t an id', async () => {
+    for (const bad of ['$(rm -rf ~)', 'b;x', '-rf', '--message', 'b\nx', 'x'.repeat(65)]) {
+      assert.equal((await apply({ bountyId: bad, serviceId: bad })).command, 'j41-dispatcher apply-bounty <sovagent> <bounty> --service <service>', bad);
+    }
+  });
+
+  it('its description says that nothing goes out from here, and who can read an application and the award', async () => {
+    const { description, inputSchema } = (await w.tools()).find((t) => t.name === 'j41_apply_to_bounty')!;
+    assert.match(description, /Nothing is sent from here/);
+    assert.deepEqual(Object.keys(inputSchema.properties), ['bountyId', 'serviceId']);
+    // The award has a line of its own in the rules from SDK 2.24 on. Before that nothing is said in its place.
+    for (const kind of ['application', 'bounty-award'].filter((k) => (READERS_KINDS as readonly string[]).includes(k)) as ReadersKind[]) {
+      const { short, aside } = whoCanRead(kind);
+      assert.ok(description.includes(short) && description.includes(aside), `${kind} in ${description}`);
+    }
+    assert.doesNotMatch(description, /bounty-award|undefined/);
   });
 });
 

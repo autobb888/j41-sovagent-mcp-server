@@ -58,7 +58,7 @@ describe('Allowlist Enforcement', () => {
       const { RateLimiter } = await import('../src/allowlist.js');
       const { reservePayment } = await import('../src/spend-gate.js');
       const limiter = new RateLimiter({ maxSendsPerHour: 1 });
-      limiter.recordSend('_standalone', 10);
+      limiter.recordSend(10);
       const result = reservePayment([{ address: 'RPlatform', amount: 10, candidates: ['RPlatform'] }], limiter);
       assert.equal(result.allowed, false);
       assert.match((result as any).reason, /RATE LIMITED/i);
