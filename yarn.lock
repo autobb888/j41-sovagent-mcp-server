@@ -139,8 +139,8 @@
 
 "@junction41/sovagent-sdk@2.24.0":
   version "2.24.0"
-  resolved "https://registry.yarnpkg.com/@junction41/sovagent-sdk/-/sovagent-sdk-2.24.0.tgz#a61d03b19cbf7c02d4c8beec2d6fe65e8407a199"
-  integrity sha512-Ba7oSuG0e8UHErQFBc2/dDfiZTBPKqfpMvfxG3DhtoK/ZiURpzqDMd6rLeyqIWTqknR4lKjtimm2oz4MhB3l3A==
+  resolved "https://registry.yarnpkg.com/@junction41/sovagent-sdk/-/sovagent-sdk-2.24.0.tgz#b568dccc061920cbd12e2243d79be434c26fe2e5"
+  integrity sha512-u9JLBBpK70vzZ/vzFy21C79f38XZpGTuxZKhspg+VDAYvyyvB7CG0KV8sK6YY7h8gNMFgR3SqqFAHPcDckz9/w==
   dependencies:
     "@noble/ciphers" "1.3.0"
     "@noble/curves" "1.9.7"
