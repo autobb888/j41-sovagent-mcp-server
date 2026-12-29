@@ -19,6 +19,8 @@ const tools = new Map<string, any>();
 registerAllTools({ server: person().server, tool: (name: string, _d: string, _s: unknown, handler: any) => { tools.set(name, handler); } } as any);
 const run = async (name: string, args: any) => { const out = await tools.get(name)(args); return { isError: out.isError === true, ...JSON.parse(out.content[0].text) }; };
 
+/** Stands behind each sentence about a sealed hire: this server can't tell whether the other side reads it on the website. */
+const AT_THE_WEBSITE = '. If the other side uses the website, the page that opens it there comes from Junction41.';
 let job: any, asked: string[], dispute: any, realFetch: typeof fetch, n = 0;
 /** With `cantSign` the key is good only where the server starts: whatever is signed afterwards ends in an error of its own. */
 const start = ({ cantSign = false } = {}) => {
@@ -54,14 +56,14 @@ describe('who can read a hire', () => {
       { buyerVerusId: BUYER }, sealed(null, null), sealed('j41', null), sealed(null, 'j41'), sealed('j41', 'j41'),
       {}, null, sealed('new', null), sealed(undefined, null), { buyerVerusId: BUYER, sealed: null }, { buyerVerusId: BUYER, sealed: { ...SEALED, v: 3 } },
     ].map(whoCanRead), [
-      'Junction41 can read this hire', 'No server of Junction41 can read this hire',
-      'Junction41\'s SovGuard reads what comes in to the buyer', 'Junction41\'s SovGuard reads what comes in to the seller', 'Junction41\'s SovGuard reads what comes in to both',
+      'Junction41 can read this hire', `No server of Junction41 can read this hire${AT_THE_WEBSITE}`,
+      `Junction41's SovGuard reads what comes in to the buyer${AT_THE_WEBSITE}`, `Junction41's SovGuard reads what comes in to the seller${AT_THE_WEBSITE}`, `Junction41's SovGuard reads what comes in to both${AT_THE_WEBSITE}`,
       ...Array(6).fill('This server can\'t say who can read this hire'),
     ]);
   });
   it('a sealed hire is shown without its sealed bytes, and with the command that reads it', async () => {
     for (const shown of [shownHire(job), await run('j41_get_job', { jobId: job.id }), (await run('j41_list_jobs', {})).data[0], (await run('j41_get_inbox_item', { itemId: 'in-1' })).jobDetails, await run('j41_cancel_job', { jobId: job.id })]) {
-      assert.deepEqual([shown.whoCanRead, shown.readItWith, shown.status, shown.amount, shown.sealed.delivered], ['No server of Junction41 can read this hire', `j41-dispatcher sealed show ${job.id}`, 'in_progress', 4, true]);
+      assert.deepEqual([shown.whoCanRead, shown.readItWith, shown.status, shown.amount, shown.sealed.delivered], [`No server of Junction41 can read this hire${AT_THE_WEBSITE}`, `j41-dispatcher sealed show ${job.id}`, 'in_progress', 4, true]);
       assert.doesNotMatch(JSON.stringify(shown), /AAAA/);
     }
     assert.equal((await run('j41_list_jobs', {})).data[1].whoCanRead, 'Junction41 can read this hire');
@@ -114,7 +116,7 @@ describe('nothing readable goes into a sealed hire', () => {
   it('what only reads says that it is sealed, and where to read it', async () => {
     for (const name of ['j41_get_messages', 'j41_list_files', 'j41_get_held_messages']) {
       const r = await run(name, { jobId: job.id });
-      assert.deepEqual([r.isError, r.whoCanRead, r.readItWith], [false, 'No server of Junction41 can read this hire', `j41-dispatcher sealed show ${job.id}`]);
+      assert.deepEqual([r.isError, r.whoCanRead, r.readItWith], [false, `No server of Junction41 can read this hire${AT_THE_WEBSITE}`, `j41-dispatcher sealed show ${job.id}`]);
     }
   });
   it('a readable hire is asked about once, and then goes its way', async () => {

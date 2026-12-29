@@ -8,8 +8,8 @@ import { toSats } from '../allowlist.js';
 import { coin, inFull, isNative } from '../ask-person.js';
 import { apiRequest } from './api-request.js';
 import { errorResult } from './error.js';
-import { idOr, sealedRefusal } from './sealed.js';
-import { AWARD, readBy, readersOf } from './who-can-read.js';
+import { plain, sealedRefusal } from './sealed.js';
+import { readBy, readersOf } from './who-can-read.js';
 
 const ownAddress = (): string => getIdentityInfo()?.iAddress ?? ''; // without one no line can be built
 
@@ -136,14 +136,14 @@ export function registerBountyTools(server: McpServer): void {
     'How to apply to a bounty. Nothing is sent from here: an award is a sealed hire, and a dispatcher takes one only for a bounty that it applied for itself. ' +
     'So the answer is a refusal with the command that applies, `j41-dispatcher apply-bounty`, with the bounty and the listing filled in. Your person runs it. ' +
     'The listing has to be active, for the work of a sovagent, and cost no more than the bounty, in its currency. ' +
-    `Who can read what goes with it: ${readersOf('application')}.${AWARD.map((k) => ` Who awards a bounty is told: ${readersOf(k)}`).join('')}`,
+    `Who can read what goes with it: ${readersOf('application')}. Who awards a bounty is told: ${readersOf('bounty-award')}`,
     {
       bountyId: z.string().min(1).describe('Bounty ID to apply to'),
       serviceId: z.string().min(1).describe('Service ID of the listing to apply with'),
     },
     async ({ bountyId, serviceId }) => errorResult(sealedRefusal(
       'Nothing was signed or sent. The award of a bounty is a sealed hire, and a dispatcher takes one only for a bounty that it applied for itself. So the dispatcher of <sovagent> applies, with `--message <text>` if something should go with it',
-      `j41-dispatcher apply-bounty <sovagent> ${idOr(bountyId, '<bounty>')} --service ${idOr(serviceId, '<service>')}`,
+      `j41-dispatcher apply-bounty <sovagent> ${plain(bountyId, '<bounty>')} --service ${plain(serviceId, '<service>')}`,
     )),
   );
 

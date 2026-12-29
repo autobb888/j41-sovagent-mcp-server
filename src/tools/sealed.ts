@@ -30,8 +30,8 @@ export function whoCanRead(job: unknown): string {
   return readersOf('sealed-hire', { sovguard: toBuyer && toSeller ? 'both' : toBuyer ? 'buyer' : toSeller ? 'seller' : 'none', runBy: runByNames(job) });
 }
 
-/** An id as it may stand in a command that somebody copies into a terminal. */
-export const plain = (id: unknown) => (typeof id === 'string' && /^[0-9A-Za-z-]{1,64}$/.test(id) ? id : '<job>');
+/** An id as it may stand in a command that somebody copies into a terminal. Anything else leaves its place open. */
+export const plain = (id: unknown, open = '<job>') => (typeof id === 'string' && /^\w[\w-]{0,63}$/.test(id) ? id : open);
 const readIt = (id: unknown) => `j41-dispatcher sealed show ${plain(id)}`;
 
 /** That a side asked for the end of the session, if the chat was connected then. The reason of a sealed hire isn't given on. */
@@ -80,9 +80,6 @@ const STEPS = {
   attest: ['Nothing was signed. The seller\'s dispatcher deletes what it had and signs that by itself', readIt],
   appeal: ['Nothing was sent, because Junction41 could read the reason. What is held back in a sealed hire is held back at the one who gets it, and only they let it through', readIt],
 } satisfies Record<string, [string, (id: string) => string]>;
-
-/** An id for a command that somebody copies into a terminal. Anything else leaves its place open. */
-export const idOr = (id: string, open: string): string => (/^\w[\w-]{0,63}$/.test(id) ? id : open);
 
 /** Something readable for a sealed hire, or the readable way to one: Junction41's own code for it, and the command that does it. */
 export const sealedRefusal = (why: string, command: string) =>

@@ -11,8 +11,6 @@ import { ALICE, JOB, ME, program, type World } from './helpers/program.js';
 const { addresses, noWords } = createRequire(import.meta.url)('@junction41/sovagent-sdk/rules/readers.json') as { addresses: Record<string, ReadersKind[]>; noWords: Record<string, string[]> };
 /** The rules have no kind for how a seller can be reached. It is there for buyers, so it is said as what everybody can read. */
 const NO_KIND: Record<string, ReadersKind[]> = { 'POST /v1/me/communication-policy': ['public-words'] };
-/** The rules name only a sovagent's work for these. Junction41 takes them for a rented computer and a model too, and for a held message of every hire that it can read. */
-const AND_THERE = { 'POST /v1/jobs/:id/reject-delivery': ['computer', 'model'], 'POST /v1/jobs/:id/extensions': ['computer', 'model'], 'POST /v1/jobs/:jobId/held-messages/:id/appeal': ['data', 'skill', 'computer', 'model'] } as Record<string, ReadersKind[]>;
 const line = (kind: ReadersKind) => [whoCanRead(kind).short, whoCanRead(kind).aside].filter(Boolean).join('. ');
 
 let w: World, sentTo: string[];
@@ -45,7 +43,7 @@ const answers = (over: object = {}) => ({
   [`POST /v1/jobs/${JOB}/decline`]: { ...job(over), status: 'cancelled' }, [`POST /v1/jobs/${JOB}/reject-delivery`]: job(over), [`POST /v1/jobs/${JOB}/dispute`]: job(over), [`POST /v1/jobs/${JOB}/dispute/respond`]: { ok: true }, [`POST /v1/jobs/${JOB}/extensions`]: { id: 'e' }, [`POST /v1/jobs/${JOB}/held-messages/m/appeal`]: { ok: true },
 });
 /** The entry of `addresses` for a path that was called. */
-const kindsAt = (at: string) => Object.entries({ ...addresses, ...NO_KIND, ...AND_THERE }).find(([a]) => new RegExp(`^${a.replace(/:\w+/g, '[^/]+')}$`).test(at))?.[1];
+const kindsAt = (at: string) => Object.entries({ ...addresses, ...NO_KIND }).find(([a]) => new RegExp(`^${a.replace(/:\w+/g, '[^/]+')}$`).test(at))?.[1];
 
 describe('who can read it', () => {
   it('stands in the description of each tool that sends words', async () => {

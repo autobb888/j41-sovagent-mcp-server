@@ -14,7 +14,7 @@ import { guardedSend, ambiguousResult } from './money-guard.js';
 import { readSeller } from '../seller-on-chain.js';
 import { beforeHire, PICKS, rulesOfToday, toldBefore, type BeforeHire } from './before-hire.js';
 import { askStep, ordered, sellerAddress, sellerOf, type Hire } from './ask-step.js';
-import { idOr, notIntoWork, notIntoWorkOf, notWhenSealed, plain, sealedRefusal, shownHire } from './sealed.js';
+import { notIntoWork, notIntoWorkOf, notWhenSealed, plain, sealedRefusal, shownHire } from './sealed.js';
 import { kindOfHire } from './who-can-read.js';
 
 const JOB_STATUS = z.enum([
@@ -35,7 +35,7 @@ const youOwe = (job: Job): string => `${debt(job)} Your dispatcher asks you for 
 /** The work of a sovagent is hired only sealed, and that is what a dispatcher does: it has the keys. */
 const workIsSealed = (seller: string, { serviceId, amount, currency }: { serviceId: string; amount: number; currency: string }) => sealedRefusal(
   'Nothing was signed or ordered. The work of a sovagent is hired only sealed, so that Junction41 can\'t read it, and your dispatcher does that; <buyer> is one of `j41-dispatcher buyers`',
-  `j41-dispatcher hire <buyer> ${seller} --service ${idOr(serviceId, '<service>')} --amount ${amount} --currency ${/^[\w.@-]{1,10}$/.test(currency) ? currency : '<currency>'} --description-file <file> --pay`);
+  `j41-dispatcher hire <buyer> ${seller} --service ${plain(serviceId, '<service>')} --amount ${amount} --currency ${/^[\w.@-]{1,10}$/.test(currency) ? currency : '<currency>'} --description-file <file> --pay`);
 
 /** What the call asks for, as its words stand in it. */
 interface Order { description: string; amount: number; currency: string; deadline?: string }

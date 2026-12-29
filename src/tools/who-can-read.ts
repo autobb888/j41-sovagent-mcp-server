@@ -1,5 +1,5 @@
 // Who can read what somebody writes, in the words of rules/readers.json, which every program of Junction41 shows. None are made up here.
-import { READERS_KINDS, whoCanRead as words, type ReadersKind, type RunByNames, type SovguardFor } from '@junction41/sovagent-sdk';
+import { whoCanRead as words, type ReadersKind, type RunByNames, type SovguardFor } from '@junction41/sovagent-sdk';
 import { isAddress } from '../names.js';
 import { payeeNamed } from '../payee.js';
 
@@ -19,9 +19,6 @@ export function runByNames(of: unknown): RunByNames | null {
 
 /** The same for an answer: `whoCanRead`, before the rest. */
 export const readBy = (kind: ReadersKind) => ({ whoCanRead: readersOf(kind) });
-
-/** The award of a bounty. It has a line of its own in the rules from SDK 2.24 on; with an older one nothing is said in its place. */
-export const AWARD = READERS_KINDS.filter((k) => (k as string) === 'bounty-award');
 
 /** What is hired in the open: a sovagent's work never is. */
 const RUNS: ReadersKind[] = ['computer', 'model'], OPEN: ReadersKind[] = ['data', 'skill', ...RUNS];

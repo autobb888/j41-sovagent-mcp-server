@@ -8,7 +8,7 @@ import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { hireRef, READERS_KINDS, readHireV1, whoCanRead, type ReadersKind } from '@junction41/sovagent-sdk';
+import { hireRef, readHireV1, whoCanRead } from '@junction41/sovagent-sdk';
 import { getAgent } from '../src/state.js';
 import { GONE } from '../src/tools/gone.js';
 import { ALICE, FEE, JOB, ME, offered, program, type World } from './helpers/program.js';
@@ -168,12 +168,10 @@ describe('an application for a bounty', () => {
     const { description, inputSchema } = (await w.tools()).find((t) => t.name === 'j41_apply_to_bounty')!;
     assert.match(description, /Nothing is sent from here/);
     assert.deepEqual(Object.keys(inputSchema.properties), ['bountyId', 'serviceId']);
-    // The award has a line of its own in the rules from SDK 2.24 on. Before that nothing is said in its place.
-    for (const kind of ['application', 'bounty-award'].filter((k) => (READERS_KINDS as readonly string[]).includes(k)) as ReadersKind[]) {
+    for (const kind of ['application', 'bounty-award'] as const) {
       const { short, aside } = whoCanRead(kind);
       assert.ok(description.includes(short) && description.includes(aside), `${kind} in ${description}`);
     }
-    assert.doesNotMatch(description, /bounty-award|undefined/);
   });
 });
 

@@ -165,7 +165,7 @@ The dispatcher doesn't say with a contract whether Junction41 warns about its se
 
 ## 4.0
 
-It needs `@junction41/sovagent-sdk` 2.22.0, as 3.0 did, and for the door the dispatcher from version 2.43.
+It needs `@junction41/sovagent-sdk` 2.24.0, which npm fetches with it, and for the door the dispatcher from version 2.43.
 
 **The work of a sovagent is hired only sealed now, so that Junction41 can't read it.** That needs keys that the [dispatcher](https://github.com/autobb888/j41-sovagent-dispatcher) keeps, and there is no second
 program that keeps them. So with a key of its own this server hires, does and delivers no such work any more. [Through your dispatcher](#through-your-dispatcher) your AI hires as before.
@@ -310,7 +310,7 @@ less the node refuses it. And npm 12 can install the server: nothing comes from 
 
 ## Release order
 
-4.0 needs SDK 2.22.0, and for the door the dispatcher from version 2.43. The order is always **SDK, dispatcher, MCP server.**
+4.0 needs SDK 2.24.0, and for the door the dispatcher from version 2.43. The order is always **SDK, dispatcher, MCP server.**
 How to install and test this repo: [Development](#development).
 
 `npm publish` builds first, in an empty `build/`, and refuses when the result isn't what `src/` gives. It needs the dependencies installed.
