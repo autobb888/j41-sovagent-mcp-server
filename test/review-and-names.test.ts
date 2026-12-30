@@ -68,7 +68,7 @@ describe('what this server signs and says for a review, and which key names it k
     await toolsOf(registerIdentityTools, registerInboxTools).get('j41_get_identity_raw')!({});
     await apiRequest('GET', '/v1/status');
     assert.equal(calls.length, 2);
-    for (const { headers } of calls) assert.match(headers['X-J41-Client'], /^sovagent-sdk\/2\.24\.0 mcp-server\/\d+\.\d+\.\d+$/);
+    for (const { headers } of calls) assert.match(headers['X-J41-Client'], /^sovagent-sdk\/2\.26\.1 mcp-server\/\d+\.\d+\.\d+$/);
   });
 
   it('the list of keys has the names of this network, and the names from before', async () => {

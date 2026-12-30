@@ -39,8 +39,8 @@ const short = (field: string) => field.replaceAll('[]', '').split('.').slice(-2)
 const REVIEWED = [
   'checked.says', 'cliCommand', 'command', 'declined.message', 'deeplink', 'dispute.resolver_hold_reason', 'dispute.rework_accept_refused_message', 'downloadUrl', 'error', 'evidence.label', 'evidenceAtRaise.label', 'flags.label', 'genericRequestDeeplink', 'goesWhen', 'hireBlockedReason', 'historyUrl',
   'holdReason', 'ifBad.text', 'legacyContests.systemNote', 'legId', 'meta.note', 'note', 'notices.message', 'notices.needs', 'overpaid.message', 'overpaid.sellerMessage', 'paidTwice.message', 'paymentAmbiguities.legs', 'paymentTag', 'paymentsSeen.leg', 'platformFeeReturnNote', 'qrDataUrl', 'qrString', 'refundsSeen.leg', 'refused.message', 'rulesUrl',
-  'ownerWarning.text', 'runBy.says', 'sameBrand.text', 'says.laterEditions', 'says.notLookedAt', 'sellerRefund.message', 'strandedExtensionPayments.message', 'strandedReactivationPayments.message', 'termsLines', 'transparency.note', 'trustInfo.warning', 'underpaid.message', 'underpaid.sellerMessage',
-  'updateCommand', 'verificationNote', 'warning.text', 'warnings.hint', 'warnings.label',
+  'ownerWarning.label', 'ownerWarning.text', 'runBy.says', 'sameBrand.text', 'says.laterEditions', 'says.notLookedAt', 'sellerRefund.message', 'strandedExtensionPayments.message', 'strandedReactivationPayments.message', 'termsLines', 'transparency.note', 'trustInfo.warning', 'underpaid.message', 'underpaid.sellerMessage',
+  'updateCommand', 'verificationNote', 'warning.label', 'warning.text', 'warnings.hint', 'warnings.label',
 ];
 
 let w: World;
