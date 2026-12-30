@@ -5,7 +5,7 @@ import type { ToolResult } from './others-words.js';
 import { getIdentityInfo, getNetwork } from './state.js';
 import { apiRequest } from './tools/api-request.js';
 
-/** `sellerSays`: the account's own words to it. `label`: stands beside the name, once several complaints wait for an answer: how many. `as`: it is said of them as the host or the owner of a sovagent, so one kind can stand in a list twice. */
+/** `sellerSays`: the account's own words to it. `label`: stands beside the name, once several buyers wait for an answer to their complaint: how many. `as`: it is said of them as the host or the owner of a sovagent, so one kind can stand in a list twice. */
 export interface Warning { kind: string; times: number; last: string; text: string; label?: string; sellerSays?: string | null; as?: 'host' | 'owner' }
 
 /** An answer waits no longer for this. */
