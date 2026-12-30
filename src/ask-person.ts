@@ -70,7 +70,7 @@ const onOneLine = (text: unknown): string => [...String(text ?? '')].join('')
   .trim();
 
 /** Junction41's sentence about an account. The dispatcher writes it in the same form. */
-const mark = (text: unknown): string => `[!] Warning: ${[...onOneLine(text)].slice(0, 2 * MOST).join('')}`;
+const mark = ({ text, label }: { text: unknown; label?: unknown }): string => `[!] ${[...onOneLine(label || 'Warning')].slice(0, MOST).join('')}: ${[...onOneLine(text)].slice(0, 2 * MOST).join('')}`;
 
 /** An id or a currency as it is; quoted when it is anything else. */
 export const plainOr = (text: unknown): string => (/^[\w-]{1,64}$/.test(String(text)) ? String(text) : quoted(text));
@@ -109,7 +109,7 @@ async function warningsAbout(named: Named[]): Promise<{ lines: string[]; words: 
   const isKnown = isRead || each.every(({ address, warning }) => !address.startsWith('i') || warning !== undefined);
   return {
     lines: [
-      ...all.flatMap(({ whom, warning }) => ['', `Junction41 warns about ${whom}. That decides nothing, you do:`, ...warning.map(({ text }) => mark(text))]),
+      ...all.flatMap(({ whom, warning }) => ['', `Junction41 warns about ${whom}. That decides nothing, you do:`, ...warning.map(mark)]),
       ...(isKnown ? [] : ['', 'Junction41\'s warnings couldn\'t all be read. There may be one that doesn\'t stand here.']),
     ],
     words: all.flatMap(({ whom, warning }) => warning.map(({ sellerSays }) => [`The words of ${whom} to this warning`, sellerSays] as [string, unknown])),

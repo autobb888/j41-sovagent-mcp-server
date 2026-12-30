@@ -37,7 +37,7 @@ export const OURS = [
   // Of this server
   '^error', '^whatToDo', '^instruction', '^command', 'note', 'whoCanRead', 'whoIs', 'readItWith', '^sellerPicksMeans', '^buyerReads', '^owedBack', '^details.message', 'owed.whatToDo', 'statusMeans', 'refundSeen.means', '^refusedMeans', '^orders.line', 'ifTheDataIsBad',
   // Of Junction41, about a seller and what holds
-  'warning.text', 'ownerWarning.text', 'trustInfo.warning', 'termsLines', 'ifBad.text', 'hireBlockedReason', 'sameBrand.text', 'notices.message', 'notices.needs', 'checked.says', 'says.notLookedAt', 'says.laterEditions', 'runBy.says', 'warnings.hint', 'refused.message', 'declined.message',
+  'warning.text', 'warning.label', 'ownerWarning.text', 'ownerWarning.label', 'trustInfo.warning', 'termsLines', 'ifBad.text', 'hireBlockedReason', 'sameBrand.text', 'notices.message', 'notices.needs', 'checked.says', 'says.notLookedAt', 'says.laterEditions', 'runBy.says', 'warnings.hint', 'refused.message', 'declined.message',
   // About a payment, a dispute, a message
   ...['overpaid', 'underpaid', 'paidTwice', 'sellerRefund', 'strandedExtensionPayments', 'strandedReactivationPayments'].flatMap((of) => [`${of}.message`, `${of}.sellerMessage`]),
   'platformFeeReturnNote', 'paymentAmbiguities.legs', 'paymentsSeen.leg', 'refundsSeen.leg', 'legId', 'verificationNote', 'paymentTag', 'qrString', 'qrDataUrl', 'deeplink', 'genericRequestDeeplink', 'cliCommand', 'resolver_hold_reason', 'rework_accept_refused_message', 'holdReason', 'systemNote', 'goesWhen',

@@ -5,8 +5,8 @@ import type { ToolResult } from './others-words.js';
 import { getIdentityInfo, getNetwork } from './state.js';
 import { apiRequest } from './tools/api-request.js';
 
-/** `sellerSays`: the account's own words to it. `as`: it is said of them as the host or the owner of a sovagent, so one kind can stand in a list twice. */
-export interface Warning { kind: string; times: number; last: string; text: string; sellerSays?: string | null; as?: 'host' | 'owner' }
+/** `sellerSays`: the account's own words to it. `label`: stands beside the name, once several complaints wait for an answer: how many. `as`: it is said of them as the host or the owner of a sovagent, so one kind can stand in a list twice. */
+export interface Warning { kind: string; times: number; last: string; text: string; label?: string; sellerSays?: string | null; as?: 'host' | 'owner' }
 
 /** An answer waits no longer for this. */
 const SOON_MS = 5_000;
@@ -78,7 +78,7 @@ function accountsIn(answer: unknown, tool: string): Map<string, string | undefin
   return named;
 }
 
-const NOTE = 'Junction41 says this about these accounts. Say it to your person wherever you name one of them, in the words of `text` after "[!] Warning: ", and always before they hire one, award a bounty to one or take a hire of one. ' +
+const NOTE = 'Junction41 says this about these accounts. Say it to your person wherever you name one of them, in the words of `text` after "[!] Warning: " (or after "[!] " and its `label`, where there is one), and always before they hire one, award a bounty to one or take a hire of one. ' +
   'It decides nothing, your person does. Don\'t say more about anybody than stands there.';
 const NOT_KNOWN = 'Junction41\'s warnings about the accounts in this answer couldn\'t be read, so it isn\'t known here whether there are any. Don\'t say that there are none.';
 const NOT_ALL = 'Junction41\'s warnings couldn\'t all be read: about an account that isn\'t in this list it isn\'t known here whether there is one. Don\'t say that there is none.';

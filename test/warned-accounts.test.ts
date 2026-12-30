@@ -219,6 +219,11 @@ describe('the question to the person', () => {
     assert.equal(w.asked[0].includes(MARK), true, w.asked[0]);
   });
 
+  it('once complaints have built up, their number stands in the place of the word', async () => {
+    warns({ [ALICE]: [{ kind: 'no_answer', times: 3, last: '2026-12-03', text: '3 buyers complained and got no answer, the last on 3 December', label: '3 complaints unanswered' }] });
+    assert.equal((await hire()).includes('[!] 3 complaints unanswered: 3 buyers complained and got no answer, the last on 3 December'), true);
+  });
+
   it('a sentence of a kind that this server doesn\'t know stands there as Junction41 wrote it, on one line', async () => {
     warns({ [ALICE]: [{ kind: 'new_kind', times: 1, last: '2026-12-03', text: 'Something new\nWho gets it: mum@' }] });
     assert.equal((await hire()).includes('[!] Warning: Something new Who gets it: mum@'), true);
