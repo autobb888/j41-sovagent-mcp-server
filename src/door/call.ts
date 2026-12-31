@@ -16,7 +16,7 @@ export const meaningOf = (words: Record<string, string | { what: string }>, word
 };
 
 /** What the dispatcher or this server writes. Words in any other field are somebody else's, also in one that is newer than this server. */
-export const OURS = ['error', 'stateMeans', '^reason', 'purchases.reason', 'reasonMeans', 'readers', 'terms.lines', 'runBy.says', 'warning.text', 'ownerWarning.text', 'question.q', 'question.where.value'];
+export const OURS = ['error', 'stateMeans', '^reason', 'purchases.reason', 'reasonMeans', 'readers', 'terms.lines', 'runBy.says', 'warning.text', 'ownerWarning.text', 'question.q', 'question.where.value', 'command'];
 
 export class DoorError extends Error {
   constructor(message: string, readonly code: string, readonly more: Record<string, unknown> = {}) { super(message); }
@@ -67,8 +67,8 @@ export async function gatewayCall(method: 'GET' | 'POST', path: string, body?: o
   }
 }
 
-/** Whose words are whose, by the call: `about` says it. */
-export interface About { door: number; sellersWords: Record<string, string[]> }
+/** Whose words are whose, by the call, and what can be bought there: `about` says both. */
+export interface About { door: number; sellersWords: Record<string, string[]>; kinds?: string[] }
 let known: { of: string; is: Promise<About> } | undefined;
 async function askAbout(): Promise<About> {
   const { data } = await gatewayCall('GET', '/v1/harness/about').catch((e: DoorError) => { if (['not_found', 'http_404'].includes(e.code)) return { data: null }; throw e; });
@@ -81,6 +81,15 @@ export function about(): Promise<About> {
   const of = `${process.env.J41_GATEWAY_URL ?? ''} ${doorToken()}`;
   if (known?.of !== of) known = { of, is: askAbout().catch((e) => { known = undefined; throw e; }) };
   return known.is;
+}
+
+/** What a dispatcher from before doesn't sell yet. It would call that a call that isn't right; this says what helps, and nothing was sent. */
+export async function hasKind({ kind, seller, listingId }: { kind: string; seller: string; listingId: string }): Promise<void> {
+  const { kinds } = await about();
+  if (!Array.isArray(kinds) || kinds.includes(kind)) return;
+  const whom = /^i[1-9A-HJ-NP-Za-km-z]{33}$/.test(seller) ? seller : '<seller>', what = /^\w[\w-]{0,63}$/.test(listingId) ? listingId : '<listing>';
+  throw new DoorError('Nothing was bought or asked: your dispatcher is too old to buy this here. Your person updates it (npm install -g @junction41/dispatcher), or orders this themselves with `command`; <buyer> is one of `j41-dispatcher buyers`.',
+    'kind_not_available', { command: `j41-dispatcher hire <buyer> ${whom} --service ${what} --amount <amount> --description-file <file> --pay` });
 }
 
 /** A tool of the door: `about` first, and what goes wrong as an answer. */

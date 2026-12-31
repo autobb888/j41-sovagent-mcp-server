@@ -1,5 +1,6 @@
 // Puts what was bought into a folder on this computer: `J41_SAVE_DIR`, or ~/j41-purchases, and in it one folder for each purchase. Never a path that an AI or
-// a seller names, and never over a file that is there.
+// a seller names, and never over a file that is there. Only the files that let somebody into a rented computer or a model are written anew each time, in a
+// folder of their own: they belong together, and those of an hour ago can be wrong.
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -16,14 +17,33 @@ const isPurchase = (id: string) => /^pur_[0-9a-f]{8,64}$/.test(id);
 const plainName = ({ safeName, no }: FileOf): string =>
   (typeof safeName === 'string' && /^[^/\\\x00-\x1f\x7f]{1,200}$/.test(safeName) && !/^\.+$/.test(safeName) ? safeName : `file-${Number(no)}`);
 
-function folderFor(id: string): string {
+function folderFor(id: string, below = ''): string {
   const root = process.env.J41_SAVE_DIR?.trim() || path.join(os.homedir(), 'j41-purchases');
   if (!path.isAbsolute(root)) throw new DoorError('J41_SAVE_DIR has to be a whole path, such as /home/me/bought. Nothing was saved.', 'save_dir_refused');
   if (!isPurchase(id)) throw new DoorError('This isn\'t the number of a purchase. Nothing was saved.', 'bad_request');
-  const folder = path.join(root, id);
-  fs.mkdirSync(folder, { recursive: true, mode: 0o700 });
-  if (!fs.lstatSync(folder).isDirectory()) throw new DoorError(`${folder} isn't a folder. Nothing was saved.`, 'save_dir_refused');
+  let folder = root;
+  for (const part of [id, below].filter(Boolean)) {
+    folder = path.join(folder, part);
+    fs.mkdirSync(folder, { recursive: true, mode: 0o700 });
+    if (!fs.lstatSync(folder).isDirectory()) throw new DoorError(`${folder} isn't a folder. Nothing was saved.`, 'save_dir_refused');
+  }
   return folder;
+}
+
+/** Saves the files of a way in, only for this user, and gives their folder. What stands in them never goes into an answer: one of them is a key. */
+export function saveAccess(id: string, files: unknown): { folder: string; names: string[] } {
+  const all = (Array.isArray(files) ? files : []).map((f) => f ?? {}) as { name?: unknown; text?: unknown }[], names = all.map(({ name }) => String(name));
+  if (!all.length || new Set(names).size !== names.length || !all.every(({ name, text }) => typeof name === 'string' && /^[\w][\w.-]{0,99}$/.test(name) && typeof text === 'string')) {
+    throw new DoorError('Your dispatcher\'s answer can\'t be read. Nothing was saved.', 'answer_unreadable');
+  }
+  const folder = folderFor(id, 'access');
+  for (const { name, text } of all as { name: string; text: string }[]) {
+    const now = path.join(folder, `.${name}.${process.pid}`);
+    fs.rmSync(now, { force: true });
+    fs.writeFileSync(now, text, { flag: 'wx', mode: 0o600 });
+    fs.renameSync(now, path.join(folder, name)); // whole, and also where a link stands in its place
+  }
+  return { folder, names };
 }
 
 const hashOf = async (file: string): Promise<string> => {

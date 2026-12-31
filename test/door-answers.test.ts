@@ -43,6 +43,9 @@ afterEach(async () => {
 });
 const wish = { idempotencyKey: 'k', kind: 'agent', seller: 'iA', listingId: 'l', text: 'Do it', maxTotal: '2' };
 const calls = () => seen.map((s) => s.at);
+/** What the door says of data and of a skill, for the two lines of the rules below. */
+const DATA_IN_SHORT = 'Data, a skill: Junction41 doesn\'t get your order or what you buy, but what was paid and its size often tell which data it was, and nearly always which skill.';
+const SEALED_DATA = 'Junction41 doesn\'t get your order or what you buy', SEALED_SKILL = 'Junction41 doesn\'t get your order or what you buy';
 
 describe('which dispatcher it is', () => {
   it('one that has no door yet: that sentence, and nothing else is tried', async () => {
@@ -236,7 +239,11 @@ describe('what it answers', () => {
   });
   it('who can read it stands in the description of each tool that sends words, as the rules say it', async () => {
     const { tools } = await p.client.listTools(), said = (name: string) => tools.find((t) => t.name === name)!.description!, line = (kind: ReadersKind) => whoCanRead(kind).short;
-    assert.ok(said('gateway_purchase').includes(`Who can read it: ${line('sealed-hire')}, unless \`readers\` says otherwise. Data, a skill: ${line('data')}, or ${line('skill').replace(/^.*but not /, '')}.`), said('gateway_purchase'));
+    assert.ok(said('gateway_purchase').includes(`Who can read it: ${line('sealed-hire')}, unless \`readers\` says otherwise. ${DATA_IN_SHORT}`), said('gateway_purchase'));
+    // One short sentence stands for the lines of the two. If the rules say more or something else there one day, it has to be read again.
+    assert.deepEqual([line('sealed-data'), line('sealed-skill')], [SEALED_DATA, SEALED_SKILL]);
+    assert.match(whoCanRead('sealed-data').aside, /sees what was paid and how large the delivery is\. From that, what you bought can often be narrowed down/);
+    assert.match(whoCanRead('sealed-skill').aside, /sees what was paid and how large the delivery is\. From that it can nearly always tell which skill it was/);
     for (const name of ['gateway_purchase_message', 'gateway_purchase_complain']) assert.ok(said(name).includes(`Who can read it: ${line('sealed-hire')}, unless \`readers\` of the purchase says otherwise.`), said(name));
   });
   it('the numbers in the arguments are those of rules/door.json', async () => {
@@ -277,6 +284,30 @@ describe('what it answers', () => {
     const r = await p.call('gateway_catalog', { q: 'a b', kind: 'data', cursor: 'c1' });
     assert.deepEqual([r.entries, r.next, r.othersWords], [[{ name: 'Houses' }], 'c2', ['all of it']]);
   });
+  it('a computer and a model are bought like the rest: what to pay in advance for a model goes along', async () => {
+    says['GET /v1/harness/about'] = { body: { data: { ...ABOUT, kinds: ['agent', 'data', 'skill', 'compute', 'model'] } } };
+    says['POST /v1/harness/purchases'] = says['POST /v1/harness/purchases/price'] = { body: { data: { id: ID, state: 'placed' } } };
+    for (const more of [{ kind: 'compute', text: undefined }, { kind: 'model', text: undefined, amount: '2.5' }]) {
+      const { idempotencyKey: _, ...asked } = { ...wish, ...more }, sent = (body: object) => JSON.parse(JSON.stringify(body));
+      assert.equal((await p.call('gateway_price', asked)).isError, false);
+      assert.deepEqual(seen.at(-1)!.body, sent(asked));
+      assert.equal((await p.call('gateway_purchase', { ...wish, ...more })).isError, false);
+      assert.deepEqual(seen.at(-1)!.body, sent({ ...wish, ...more }));
+    }
+  });
+  it('a dispatcher that doesn\'t sell a kind yet isn\'t even asked: the answer says what helps, with the command', async () => {
+    const seller = `i${'A'.repeat(33)}`;
+    says['GET /v1/harness/about'] = { body: { data: { ...ABOUT, kinds: ['agent', 'data', 'skill'] } } };
+    says['POST /v1/harness/purchases'] = says['POST /v1/harness/purchases/price'] = { body: { data: { id: ID, state: 'placed' } } };
+    for (const name of ['gateway_price', 'gateway_purchase']) {
+      const r = await p.call(name, { ...wish, kind: 'compute', seller, listingId: 'gpu-1' });
+      assert.deepEqual([r.isError, r.code, r.command, r.othersWords], [true, 'kind_not_available', `j41-dispatcher hire <buyer> ${seller} --service gpu-1 --amount <amount> --description-file <file> --pay`, undefined], JSON.stringify(r));
+      assert.match(r.error, /^Nothing was bought or asked: your dispatcher is too old/);
+      assert.match((await p.call(name, { ...wish, kind: 'model', seller: 'a; rm -rf ~', listingId: '$(x)' })).command, /hire <buyer> <seller> --service <listing> /);
+    }
+    assert.deepEqual(calls().filter((c) => c.startsWith('POST')), []);
+    assert.equal((await p.call('gateway_purchase', wish)).isError, false, 'what it sells goes on');
+  });
   it('a rating of what is completed already is only a review, and one that is taken comes with the purchase', async () => {
     says[`GET /v1/harness/purchases/${ID}`] = { body: { data: { id: ID, state: 'completed' } } };
     says[`POST /v1/harness/purchases/${ID}/review`] = (body) => ({ body: { data: { id: ID, state: 'completed', next: [], rated: body } } });
@@ -313,6 +344,52 @@ describe('what it answers', () => {
   it('a number of a purchase can\'t lead to another address', async () => {
     await p.call('gateway_purchase_cancel', { id: '../../owner/x' });
     assert.deepEqual(calls().slice(1), ['POST /v1/harness/purchases/..%2F..%2Fowner%2Fx/cancel']);
+  });
+});
+
+describe('the way into a rented computer or a model', () => {
+  const KEY = '-----BEGIN OPENSSH PRIVATE KEY-----\nthe-key\n', HOSTS = '[tcp.example.test]:4022 ssh-ed25519 AAAA\n';
+  const computer = { how: 'ssh', command: 'ssh -F none -o IdentityFile=key -o IdentitiesOnly=yes -o IdentityAgent=none -p 4022 me@tcp.example.test', host: 'tcp.example.test', port: 4022, user: 'me', fingerprint: 'SHA256:x', files: [{ name: 'key', text: KEY }, { name: 'known_hosts', text: HOSTS }] };
+  const comes = (data: unknown) => { says[`GET /v1/harness/purchases/${ID}/access`] = { body: { data } }; };
+  const access = () => p.call('gateway_purchase_files', { id: ID, what: 'access' });
+  const folder = () => path.join(dir, ID, 'access'), mode = (file: string) => fs.statSync(file).mode & 0o777;
+
+  it('is saved for this user alone, and its key stands in no answer', async () => {
+    comes(computer);
+    const r = await access(), { files: _, ...way } = computer;
+    assert.deepEqual(r, { isError: false, ...way, folder: folder(), names: ['key', 'known_hosts'], commandMeans: 'To be started in `folder`.' });
+    assert.doesNotMatch(JSON.stringify(r), /the-key|BEGIN/);
+    assert.deepEqual([fs.readFileSync(path.join(folder(), 'key'), 'utf8'), fs.readFileSync(path.join(folder(), 'known_hosts'), 'utf8')], [KEY, HOSTS]);
+    assert.deepEqual([mode(folder()), mode(path.join(folder(), 'key')), mode(path.join(folder(), 'known_hosts'))], [0o700, 0o600, 0o600]);
+  });
+  it('asked for again it is the one of now, also where a link stands in its place', async () => {
+    comes(computer); await access();
+    const elsewhere = path.join(dir, 'elsewhere');
+    fs.writeFileSync(elsewhere, 'mine');
+    fs.rmSync(path.join(folder(), 'key')); fs.symlinkSync(elsewhere, path.join(folder(), 'key'));
+    comes({ ...computer, port: 4055, files: [{ name: 'key', text: 'another' }, computer.files[1]] });
+    assert.equal((await access()).port, 4055);
+    assert.deepEqual([fs.readFileSync(path.join(folder(), 'key'), 'utf8'), fs.readFileSync(elsewhere, 'utf8'), fs.readdirSync(folder()).sort()], ['another', 'mine', ['key', 'known_hosts']]);
+  });
+  it('a model: its address, its models and what to send along; the seller\'s words are marked', async () => {
+    says['GET /v1/harness/about'] = { body: { data: { ...ABOUT, sellersWords: { ...ABOUT.sellersWords, access: ['models[]'] } } } };
+    comes({ how: 'api', baseUrl: 'https://api.example.test/v1', models: ['small'], send: { j41JobId: 'j' }, files: [{ name: 'api-key', text: 'sk-secret' }] });
+    const r = await access();
+    assert.deepEqual([r.baseUrl, r.names, r.send, r.othersWords, 'commandMeans' in r], ['https://api.example.test/v1', ['api-key'], { j41JobId: 'j' }, ['baseUrl', 'models[]'], false], JSON.stringify(r));
+    assert.doesNotMatch(JSON.stringify(r), /sk-secret/);
+  });
+  it('files in another form are neither saved nor shown', async () => {
+    for (const files of [undefined, [], 'x', [{ name: '../key', text: KEY }], [{ name: '.ssh', text: KEY }], [{ name: 'key', text: 7 }], [{ name: 'a/b', text: KEY }], [computer.files[0], computer.files[0]], [null]]) {
+      comes({ ...computer, files });
+      const r = await access();
+      assert.deepEqual([r.isError, r.code], [true, 'answer_unreadable'], JSON.stringify(files));
+      assert.doesNotMatch(JSON.stringify(r), /the-key/);
+    }
+    assert.equal(fs.existsSync(folder()), false);
+  });
+  it('before it is there, the door says so', async () => {
+    says[`GET /v1/harness/purchases/${ID}/access`] = { status: 409, body: { code: 'wrong_state' } };
+    assert.deepEqual(await access(), { isError: true, error: DOOR.callCodes.wrong_state.what, code: 'wrong_state' });
   });
 });
 
