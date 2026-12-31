@@ -14,8 +14,8 @@ export const ASKED_TOO = 'Below the parent of a kind they are asked as well, wit
 
 export const askToWrite = (asker: Asker, { lines, ...step }: Step): Promise<void> => askStep(asker, { ...step, lines: [lines[0], FOR_EVER, '', ...lines.slice(1)] });
 
-/** What a node says of a transaction that spends what another one has spent. It can also give no reason; -27 is one that is in a block already. */
-const SPENT = /inputs-spent|missingorspent|already spent|missing ?inputs|conflict|^(?!-27)[\s\d-]*$/i;
+/** What a node says of a transaction that spends what another one has spent: inputs-spent while that one waits, inputs-missing once it is in a block. It can also give no reason; -27 is one that is in a block already. */
+const SPENT = /inputs-spent|inputs-missing|missingorspent|already spent|missing ?inputs|conflict|^(?!-27)[\s\d-]*$/i;
 
 /**
  * One transaction, made from what `own` says stands there. An update that came in between has spent that, so then this one fails and can't write over it.

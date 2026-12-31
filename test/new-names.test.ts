@@ -399,7 +399,7 @@ describe('what stands there for ever is asked about first', () => {
 
   it('that is said only where the node says so, or gives no reason', async () => {
     const change = () => w.call('j41_update_service', { serviceId: 'card', price: 1 });
-    for (const [detail, code] of [['-25 - Missing inputs', 'CHANGED_MEANWHILE'], ['-26 - 18: txn-mempool-conflict', 'CHANGED_MEANWHILE'], ['-25 -', 'CHANGED_MEANWHILE'], [undefined, 'CHANGED_MEANWHILE'], ['-25 - bad-txns-failed-precheck', 'TX_REJECTED'], ['-27 - transaction already in block chain', 'TX_REJECTED'], ['-27 -', 'TX_REJECTED']] as const) {
+    for (const [detail, code] of [['-25 - Missing inputs', 'CHANGED_MEANWHILE'], ['-26 - 18: bad-txns-inputs-missing', 'CHANGED_MEANWHILE'], ['-26 - 18: txn-mempool-conflict', 'CHANGED_MEANWHILE'], ['-25 -', 'CHANGED_MEANWHILE'], [undefined, 'CHANGED_MEANWHILE'], ['-25 - bad-txns-failed-precheck', 'TX_REJECTED'], ['-27 - transaction already in block chain', 'TX_REJECTED'], ['-27 -', 'TX_REJECTED']] as const) {
       await started();
       w.answers['POST /v1/tx/broadcast'] = () => rejected(detail);
       const r = await change();
