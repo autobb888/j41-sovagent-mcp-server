@@ -62,7 +62,7 @@ export function registerServiceTools(server: McpServer): void {
     'and Junction41\'s rules for what they don\'t say), `givesNothingBack` (true: no money back, even if nothing is delivered) and `warning` (what went wrong with this seller lately; it decides nothing). ' +
     '`sellerPicksMeans`, where it is there: the seller picks who can order. ' +
     '`runBy`, where it is there: somebody runs this sovagent for its owner and can read everything in the hire, and `runBy.says` says it. `brand`: say its name only together with its VerusID. ' +
-    'With `termsLines` null the seller says it in the form of before, in `sessionParams`. `order.termsHash` is what j41_create_job needs for an offer. ' +
+    'With `termsLines` null the seller says it in the form of before, in `sessionParams`. `order.termsHash` names exactly these terms: a dispatcher that gets it with `--terms` orders on no other ones. How to order it: j41_create_job. ' +
     SAYS,
     {
       serviceId: z.string().min(1).describe('Service ID'),

@@ -8,8 +8,8 @@
  */
 import { J41Error } from '@junction41/sovagent-sdk';
 import { refundSeen } from '../refund-seen.js';
-import { endAsked, getAgent } from '../state.js';
-import { isWork, kindOfHire, readersOf, runByNames } from './who-can-read.js';
+import { endAsked, getAgent, getIdentityInfo } from '../state.js';
+import { isWork, kindOfHire, readersOf, runByNames, sealedKinds } from './who-can-read.js';
 
 const CANT_SAY = 'This server can\'t say who can read this hire';
 
@@ -27,12 +27,19 @@ export function whoCanRead(job: unknown): string {
   if (!isSealed(job)) return isReadable(job) ? readersOf(kindOfHire(job), { runBy: runByNames(job) }) : CANT_SAY;
   const { toBuyer, toSeller } = (job.sealed?.v === 2 && job.sealed.sovguard) || {};
   if (![toBuyer, toSeller].every((side) => side === null || side === 'j41')) return CANT_SAY;
-  return readersOf('sealed-hire', { sovguard: toBuyer && toSeller ? 'both' : toBuyer ? 'buyer' : toSeller ? 'seller' : 'none', runBy: runByNames(job) });
+  const more = { sovguard: toBuyer && toSeller ? 'both' : toBuyer ? 'buyer' : toSeller ? 'seller' : 'none', runBy: runByNames(job) } as const, kinds = sealedKinds(job);
+  return kinds.map((kind) => `${kinds.length > 1 ? `${kind === 'sealed-skill' ? 'If it is a skill' : 'If it is data'}: ` : ''}${readersOf(kind, more)}`).join(' ');
 }
 
 /** An id as it may stand in a command that somebody copies into a terminal. Anything else leaves its place open. */
 export const plain = (id: unknown, open = '<job>') => (typeof id === 'string' && /^\w[\w-]{0,63}$/.test(id) ? id : open);
 const readIt = (id: unknown) => `j41-dispatcher sealed show ${plain(id)}`;
+/** The command that looks at what came, and then pays it. */
+export const payIt = (id: unknown) => `j41-dispatcher pay <buyer> ${plain(id)}`;
+
+/** The order of data or of a skill, sealed. Junction41 doesn't know what was ordered, so only the buyer's own program can see before the payment that it is what came. */
+export const isSealedSale = (job: unknown): job is Thing => isSealed(job) && isThing(job.sale);
+export const NOT_PAID_HERE = 'Nothing was paid. Before data or a skill is paid, the program that ordered it opens it with its own keys and looks whether it is what was ordered. Junction41 can\'t do that, and this server neither. So the one who ordered pays it, with this command or on the page of the hire on Junction41\'s website';
 
 /** That a side asked for the end of the session, if the chat was connected then. The reason of a sealed hire isn't given on. */
 export function endOf(jobId: unknown, sealed = false): { endAsked?: Thing } {
@@ -52,7 +59,8 @@ export function shownHire(job: unknown): Thing {
   if (!isSealed(job)) return { ...refundSeen(job), ...job, ...ended(job), whoCanRead: whoCanRead(job), ...end };
   const { sealed, hire: _line, ...rest } = job;
   const { order: _order, accept: _accept, delivery, ...light } = isThing(sealed) ? sealed : {} as Thing;
-  return { ...refundSeen(job), ...rest, ...ended(job), sealed: { ...light, ...(delivery === undefined ? {} : { delivered: Boolean(delivery) }) }, whoCanRead: whoCanRead(job), readItWith: readIt(job.id), ...end };
+  const toPay = isSealedSale(job) && Boolean(job.sale.payUntil) && job.sellerVerusId !== getIdentityInfo()?.iAddress;
+  return { ...refundSeen(job), ...rest, ...ended(job), sealed: { ...light, ...(delivery === undefined ? {} : { delivered: Boolean(delivery) }) }, whoCanRead: whoCanRead(job), readItWith: readIt(job.id), ...(toPay && { payItWith: payIt(job.id) }), ...end };
 }
 
 /** What stands in the place of the words of a sealed hire. */
@@ -70,6 +78,8 @@ const STEPS = {
   download: ['The files of a sealed hire open only with its keys. This command saves them', (id) => `j41-dispatcher sealed show ${id} --files <folder>`],
   sendBack: ['Nothing was sent, because Junction41 could read the reason', (id) => `j41-dispatcher send-back <buyer> ${id} --reason-file <file>`],
   dispute: ['Nothing was signed or filed, because Junction41 could read the reason', (id) => `j41-dispatcher dispute <buyer> ${id} --reason-file <file>`],
+  disputeSale: ['Nothing was signed or filed, because Junction41 could read the reason. With `--send-key` Junction41 can check what came. For that it can then read the order and the delivery of this one hire', (id) => `j41-dispatcher dispute <buyer> ${id} --reason-file <file> --send-key`],
+  pay: [NOT_PAID_HERE, payIt],
   respond: ['Nothing was signed or sent, because Junction41 could read the answer', (id) => `j41-dispatcher respond-dispute ${id} --agent <sovagent> --action <refund|rework|rejected>`],
   extension: ['Nothing was asked for, because Junction41 could read the reason', (id) => `j41-dispatcher extend <buyer> ${id} --amount <coins> --reason-file <file>`],
   approve: ['Nothing was approved. The amount that counts stands in the hire, sealed, and Junction41 may show another one. The seller approves with `j41-dispatcher sealed approve`, the buyer with this command',

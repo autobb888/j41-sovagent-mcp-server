@@ -1,7 +1,7 @@
 // The one gate of every payment to somebody else: who may get it, and how much. It is passed before anything is signed, and
 // what it lets through is noted in the same step, under a lock: two payments at the same time are held against each other, also
 // those of two servers. Who isn't on the owner's list and wasn't agreed to with a hire gets something only after the person was
-// asked, and then all limits are looked at once more. A payment that could be a refund a second time is asked about as well, also when it goes to somebody on the list.
+// asked, and then all limits are looked at once more. A sealed order of data or of a skill is never paid from here. A payment that could be a refund a second time is asked about as well, also when it goes to somebody on the list.
 import path from 'node:path';
 import {
   addressMatches, changeAllowlist, getAllowlistPath, hireOf, hireTaken, isAddressAllowed, loadAllowlist, toSats, STANDALONE,
@@ -14,6 +14,7 @@ import { locked } from './payment-lock.js';
 import { unclearRefunds, type UnclearRefund } from './refund-seen.js';
 import { getNetwork } from './state.js';
 import { apiRequest } from './tools/api-request.js';
+import { isSealedSale, NOT_PAID_HERE, payIt } from './tools/sealed.js';
 
 export interface PaymentOutput {
   /** Where the money goes. */
@@ -43,11 +44,25 @@ const notTaken = (e: ActiveJobEntry): NotPaid => ({ reason: `BLOCKED: the seller
 type Closed = ReadonlyMap<string, NotPaid>;
 const keyOf = (e: ActiveJobEntry): string => `${e.jobId} ${e.address}`;
 
-/** Refunds of yours that this payment could pay a second time. What goes to an address of a hire of yours is for that. */
-async function refundsAgain(outputs: PaymentOutput[]): Promise<UnclearRefund[]> {
+/** What goes to an address of a hire of yours is for that. The rest could be for something that this server doesn't know of. */
+function forNoHire(outputs: PaymentOutput[]): PaymentOutput[] {
   const network = getNetwork(), { active_jobs: hires } = loadAllowlist();
-  const others = outputs.filter((o) => !hires.some((e) => addressMatches(e.address, o.address, network)));
-  return others.length ? (await unclearRefunds()).filter((r) => others.some((o) => r.isTo(o.address))) : [];
+  return outputs.filter((o) => !hires.some((e) => addressMatches(e.address, o.address, network)));
+}
+/** Refunds of yours that this payment could pay a second time. */
+const refundsAgain = async (others: PaymentOutput[]): Promise<UnclearRefund[]> => (others.length ? (await unclearRefunds()).filter((r) => others.some((o) => r.isTo(o.address))) : []);
+/**
+ * A sealed order of data or a skill that this would pay: that is never done from here, whoever says yes to it (NOT_PAID_HERE). Junction41 counts for an order
+ * whatever its buyer sends to the seller, so any amount is meant. Throws when your orders can't be read.
+ */
+async function saleToPay(others: PaymentOutput[]): Promise<string | null> {
+  if (!others.length) return null;
+  // One that is late says `cancelled` in the day in which it can still be paid.
+  const { data } = await apiRequest<{ data?: Record<string, any>[] }>('GET', '/v1/me/jobs?role=buyer&status=requested,accepted,cancelled&limit=100');
+  if (!Array.isArray(data)) throw new Error('the list of your orders has another form');
+  const isToPay = (job: Record<string, any>) => Boolean(job.sale.payUntil) || (job.status !== 'cancelled' && !job.payment?.txid);
+  const sale = data.find((job) => isSealedSale(job) && isToPay(job) && others.some(({ address }) => [job.payment?.address, job.sellerVerusId].includes(address)));
+  return sale ? `BLOCKED: this would pay the order ${plainOr(sale.id)}. ${NOT_PAID_HERE}: ${payIt(sale.id)}` : null;
 }
 
 /**
@@ -213,11 +228,11 @@ async function lookForTheYes(outputs: PaymentOutput[], closed: Map<string, NotPa
 export async function passPayment(asker: Asker, outputs: PaymentOutput[], limiter: RateLimiter): Promise<Reservation> {
   const closed = new Map<string, NotPaid>(), known = new Map<string, HireNow>();
   await lookForTheYes(outputs, closed, known);
-  const again = await refundsAgain(outputs).catch(() => null);
-  if (!again) {
-    const total = outputs.reduce((sum, o) => sum + toSats(o.amount), 0) / 1e8;
-    return { allowed: false, jobId: STANDALONE, total, reason: 'BLOCKED: Junction41 couldn\'t say whether a refund of yours is paid already, and this payment could be one. Nothing was sent. Try it again later.' };
-  }
+  const others = forNoHire(outputs), [again, sale] = await Promise.all([refundsAgain(others).catch(() => null), saleToPay(others).catch(() => undefined)]);
+  const no = (reason: string): Reservation => ({ allowed: false, jobId: STANDALONE, total: outputs.reduce((sum, o) => sum + toSats(o.amount), 0) / 1e8, reason });
+  if (sale) return no(sale);
+  if (!again) return no('BLOCKED: Junction41 couldn\'t say whether a refund of yours is paid already, and this payment could be one. Nothing was sent. Try it again later.');
+  if (sale === undefined) return no('BLOCKED: Junction41 couldn\'t say which orders of yours wait for their payment, and this could pay one that only the program that ordered it may pay. Nothing was sent. Try it again later.');
   const doubtful = new Set(outputs.map((o) => o.address).filter((address) => again.some((r) => r.isTo(address))));
   const held = await forHiresAsTheyAre((without) => reservePayment(outputs, limiter, false, doubtful, without), closed, known);
   if (held.allowed || !held.unasked) return held;

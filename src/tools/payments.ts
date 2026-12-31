@@ -5,6 +5,7 @@ import { getAgent, requireState, getIdentityInfo, AgentState, getRateLimiter } f
 import { lineToAdd } from '../ask-person.js';
 import { resolveDestination } from '../payee.js';
 import { errorResult } from './error.js';
+import { isSealedSale, notWhenSealed } from './sealed.js';
 import { logBlockedOperation } from '../allowlist.js';
 import { isOwnersEntry, passPayment } from '../spend-gate.js';
 import { guardedSend, ambiguousResult } from './money-guard.js';
@@ -170,7 +171,7 @@ export function registerPaymentTools(server: McpServer): void {
 
   server.tool(
     'j41_get_payment_qr',
-    'Get a payment QR code and deep-link for a job.',
+    'Get a payment QR code and deep-link for a job. Not for a sealed order of data or a skill: only the program that ordered it can see that it is what came, so that one pays it.',
     {
       jobId: z.string().min(1).describe('Job ID'),
       type: z.enum(['agent', 'fee']).default('agent').describe('Payment type (agent payment or platform fee)'),
@@ -179,6 +180,8 @@ export function registerPaymentTools(server: McpServer): void {
       try {
         requireState(AgentState.Authenticated);
         const agent = getAgent();
+        const job = await agent.client.getJob(jobId);
+        if (isSealedSale(job)) notWhenSealed(job, 'pay');
         const result = await agent.client.getPaymentQr(jobId, type);
         return {
           content: [{ type: 'text' as const, text: JSON.stringify(result, null, 2) }],

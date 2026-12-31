@@ -7,8 +7,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { generateKeypair } from '@junction41/sovagent-sdk';
+import { hiredBefore } from './helpers/hired.js';
 import './helpers/own-folder.js';
-import { RateLimiter, addHire, sendsPath } from '../src/allowlist.js';
+import { RateLimiter, sendsPath } from '../src/allowlist.js';
 import { reservePayment } from '../src/spend-gate.js';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -65,7 +66,7 @@ it('no send is lost, however many there are', async () => {
 });
 
 it('a hire gets what was agreed, and not more', async () => {
-  addHire(undefined, 'job-1', { seller: SELLER, amount: 7 });
+  hiredBefore('job-1', { seller: SELLER, amount: 7 });
   const said = await all(4, { to: SELLER, times: 10, limits: { maxSendsPerHour: 1e6, cooldownMs: 0 } });
   assert.equal(sum(said), 7);
   assert.equal(inList().sent, 7);

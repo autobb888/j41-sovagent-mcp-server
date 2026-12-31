@@ -18,7 +18,7 @@ const { terms } = editions.at(-1)!, door = JSON.parse(fs.readFileSync(new URL('.
 const GOES: Record<string, { to: string; as?: Record<string, string> }> = {
   j41_register_agent: { to: 'POST /v1/agents/register', as: { name: 'data.name', description: 'data.description', 'profile.tags': 'data.tags', 'profile.category': 'data.category' } },
   j41_register_service: { to: 'POST /v1/me/services' }, j41_update_service: { to: 'PUT /v1/me/services/:id' }, j41_resolve_names: { to: 'POST /v1/resolve-names' },
-  j41_create_job: { to: 'POST /v1/jobs' }, j41_decline_job: { to: 'POST /v1/jobs/:id/decline' },
+  j41_decline_job: { to: 'POST /v1/jobs/:id/decline' },
   j41_reject_delivery: { to: 'POST /v1/jobs/:id/reject-delivery' }, j41_dispute_job: { to: 'POST /v1/jobs/:id/dispute' }, j41_respond_to_dispute: { to: 'POST /v1/jobs/:id/dispute/respond' },
   j41_request_extension: { to: 'POST /v1/jobs/:id/extensions' }, j41_get_messages: { to: 'GET /v1/jobs/:id/messages' }, j41_appeal_held_message: { to: 'POST /v1/jobs/:jobId/held-messages/:id/appeal' },
   j41_set_communication_policy: { to: 'POST /v1/me/communication-policy' }, j41_set_data_policy: { to: 'PUT /v1/me/data-policy' }, j41_answer_warning: { to: 'PUT /v1/me/warnings/:id' },
@@ -35,6 +35,7 @@ const OWN = new Set([
   'j41_send_multi_payment.outputs', 'j41_broadcast_tx.rawhex', 'j41_check_canary_leak.text', 'j41_upload_file.filename', 'j41_upload_file.mimeType', 'j41_get_authenticity.id',
   'j41_register_webhook.events[]', 'j41_update_webhook.events[]', 'j41_post_bounty.currency', 'j41_list_wanted.country',
   'j41_register_identity.kinds', // each kind once
+  'j41_create_job.currency', // goes into a command
   'j41_get_account.account', 'j41_report.id', // a name goes in, and what goes out is the i-address
 ]);
 const isInPath = (at: string) => /^j41_(?:\w+_wanted\.cardId|get_(?:dataset|skill)\.seller|get_brand\.brand)$/.test(at);

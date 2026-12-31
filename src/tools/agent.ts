@@ -170,6 +170,7 @@ export function registerAgentTools(server: McpServer): void {
               iAddress: result.iAddress,
               kind: result.kind,
               ...(result.names && { names: result.names }),
+              note: 'Its first coins come within a minute or two. Whatever writes on the VerusID, such as j41_register_agent, needs them.',
             }, null, 2),
           }],
         };

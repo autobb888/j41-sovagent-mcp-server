@@ -23,7 +23,7 @@ export const OTHERS: Record<string, string> = {
   j41_get_dataset: DATASET, j41_list_datasets: DATASET, j41_list_wanted: WANTED, j41_get_wanted: WANTED, j41_post_wanted: WANTED, j41_join_wanted: WANTED, j41_answer_wanted: WANTED,
   j41_list_skills: SKILL, j41_get_skill: `${SKILL} files.path needs.programs needs.websites needs.folders needs.keys`, j41_get_brand: `profile.name profile.tagline profile.about profile.contact ${LISTING}`,
   j41_get_account: 'page.name page.tagline page.about page.contact page.website page.picture.url page.links.kind page.links.url page.languages',
-  j41_list_jobs: JOB, j41_get_job: JOB, j41_create_job: JOB, j41_complete_job: JOB, j41_cancel_job: JOB, j41_decline_job: JOB, j41_dispute_job: JOB, j41_get_unread_jobs: 'description declined.note',
+  j41_list_jobs: JOB, j41_get_job: JOB, j41_complete_job: JOB, j41_cancel_job: JOB, j41_decline_job: JOB, j41_dispute_job: JOB, j41_get_unread_jobs: 'description declined.note',
   j41_send_currency: 'declined.note', j41_send_multi_payment: 'declined.note',
   j41_get_messages: 'content endAsked.reason', j41_get_held_messages: 'content appealReason', j41_list_files: 'filename', j41_download_file: 'filename data',
   j41_get_dispute: 'reason response', j41_list_extensions: 'reason',
@@ -38,7 +38,7 @@ export const OTHERS: Record<string, string> = {
  */
 export const OURS = [
   // Of this server
-  '^error', '^whatToDo', '^instruction', '^command', 'note', 'whoCanRead', 'whoIs', 'readItWith', '^sellerPicksMeans', '^buyerReads', '^owedBack', '^details.message', '^shown', '^cantBeHired', '^cantBeRead', 'owed.whatToDo', 'statusMeans', 'refundSeen.means', '^refusedMeans', '^orders.line', 'ifTheDataIsBad',
+  '^error', '^whatToDo', '^instruction', '^command', 'note', 'whoCanRead', 'whoIs', 'readItWith', 'payItWith', '^sellerPicksMeans', '^buyerReads', '^owedBack', '^details.message', '^shown', '^cantBeHired', '^cantBeRead', 'owed.whatToDo', 'statusMeans', 'refundSeen.means', '^refusedMeans', '^orders.line', 'ifTheDataIsBad',
   // Of Junction41, about a seller and what holds
   'warning.text', 'warning.label', 'ownerWarning.text', 'ownerWarning.label', 'trustInfo.warning', 'termsLines', 'ifBad.text', 'hireBlockedReason', 'sameBrand.text', 'notices.message', 'notices.needs', 'checked.says', 'says.notLookedAt', 'says.laterEditions', 'runBy.says', 'warnings.hint', 'refused.message', 'declined.message',
   // About a payment, a dispute, a message

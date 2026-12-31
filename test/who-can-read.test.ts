@@ -51,8 +51,8 @@ describe('who can read it', () => {
     for (const [name, kinds] of Object.entries(SENDS)) for (const kind of [kinds].flat()) assert.ok(tools.find((t) => t.name === name)?.description.includes(whoCanRead(kind).short), `${name}: ${kind}`);
     // The work of a sovagent isn't among them: nothing of it is sent from here. An answer to a complaint brings a hire of before to its end.
     assert.deepEqual(Object.keys(SENDS).filter((n) => [SENDS[n]].flat().some((k) => k === 'hire' || k === 'bounty-hire')), ['j41_respond_to_dispute']);
-    // Beside those below: a hire is tried in new-orders.test.ts; the other three write on an identity (new-names.test.ts).
-    assert.deepEqual(Object.keys(SENDS).filter((n) => !(n in sends)).sort(), ['j41_create_job', 'j41_register_agent', 'j41_update_profile', 'j41_write_account']);
+    // Beside those below: these three write on an identity (new-names.test.ts).
+    assert.deepEqual(Object.keys(SENDS).filter((n) => !(n in sends)).sort(), ['j41_register_agent', 'j41_update_profile', 'j41_write_account']);
   });
 
   for (const [name, args] of Object.entries(sends)) {
@@ -72,7 +72,12 @@ describe('who can read it', () => {
     for (const at of Object.keys(NO_KIND)) assert.ok(!(at in addresses) && Object.values(noWords).flat().includes(at), at);
   });
 
-  it('a sale of data or of a skill, a computer and a model have a line of their own, also the second time', async () => {
+  it('where it goes into a hire, the description says that it is one from before, and whose line is whose', async () => {
+    const description = (await w.tools()).find((t) => t.name === 'j41_send_message')!.description as string;
+    assert.ok(description.includes(` Who can read it, in a hire from before all of them were sealed? For data: ${whoCanRead('data').short}. For a skill: ${whoCanRead('skill').short}. For a computer: ${whoCanRead('computer').short}. For a model: ${whoCanRead('model').short}.`), description);
+  });
+
+  it('a sale of data or of a skill, a computer and a model from before have a line of their own, also the second time', async () => {
     for (const [i, [serviceType, kind, sale]] of ([['dataset', 'data', { kind: 'rows' }], ['dataset', 'skill', { kind: 'package' }], ['dataset', 'data', { kind: null }], ['gpu-rental', 'computer'], ['api-endpoint', 'model']] as [string, ReadersKind, object?][]).entries()) {
       const id = JOB.replace(/1$/, String(i + 2));
       w.answers[`GET /v1/jobs/${id}`] = job({ id, serviceType, ...(sale && { sale }) });

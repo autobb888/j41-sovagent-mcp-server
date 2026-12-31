@@ -100,6 +100,32 @@ describe('saying yes to more', () => {
     assert.deepEqual(w.posted, []);
   });
 
+  it('a node that can\'t be asked, is on another chain or names somebody else: nothing is signed, and its address and its password aren\'t shown', async () => {
+    w.answers[`GET ${AT}`] = job('buyer');
+    w.answers[`GET ${AT}/extensions`] = [asked()];
+    const refused = async (why: RegExp) => {
+      const r = await approve();
+      assert.deepEqual([r.isError, w.posted, w.asked], [true, [], []], JSON.stringify(r));
+      assert.match(r.error, why);
+      assert.doesNotMatch(JSON.stringify(r), /hunter22|node\.example/);
+    };
+    for (const [says, why] of [[{ down: true }, /doesn't answer/], [{ info: { name: 'VRSC', testnet: false } }, /isn't on VRSCTEST/], [{ info: { chainid: ALICE } }, /isn't on VRSCTEST/], [{ node: { identityaddress: ME } }, /another identity/], [{ status: 'revoked' }, /is revoked/], [{ node: { flags: 0x8000 } }, /is revoked/]] as const) {
+      w.says = says as World['says'];
+      await refused(why);
+    }
+    w.says = {};
+    try {
+      for (const [url, why] of [['http://node.example/', /https/], ['nonsense', /isn't an address/], ['https://me:hunter22@node.example/', /J41_CHAIN_RPC_USER/]] as const) {
+        process.env.J41_CHAIN_RPC_URL = url;
+        await refused(why);
+      }
+      delete process.env.J41_CHAIN_RPC_URL;
+      process.env.J41_CHAIN_RPC_PASSWORD = 'hunter22';
+      await refused(/need J41_CHAIN_RPC_URL/);
+    } finally { for (const k of ['URL', 'PASSWORD']) delete process.env[`J41_CHAIN_RPC_${k}`]; }
+    assert.equal((await approve()).code, 'NOT_FOUND', 'then only what Junction41 says to it is missing');
+  });
+
   it('a no goes to the request that it is for', async () => {
     w.answers[`POST ${AT}/extensions/r1/reject`] = w.answers[`POST ${AT}/budget-request/r1/decline`] = { id: 'r1', status: 'rejected' };
     await w.call('j41_reject_extension', { jobId: JOB, extensionId: 'r1' });

@@ -17,6 +17,7 @@ import { iAddressOf } from '../src/names.js';
 import { person, lookedUp } from './helpers/person.js';
 import { sellerAnswer, SELLER_KEY } from './helpers/seller.js';
 import { asHired } from './helpers/hire.js';
+import { hiredBefore } from './helpers/hired.js';
 import { noSales } from './helpers/no-sales.js';
 import './helpers/own-folder.js';
 
@@ -37,16 +38,19 @@ let onSend: () => Promise<string>;
 let jobs: Record<string, any>;
 const tools = new Map<string, any>();
 
-const schemas = new Map<string, any>();
 const program = person();
-const server = { server: program.server, tool: (name: string, _d: string, schema: unknown, handler: any) => { tools.set(name, handler); schemas.set(name, schema); } } as any;
+const server = { server: program.server, tool: (name: string, _d: string, _s: unknown, handler: any) => { tools.set(name, handler); } } as any;
 registerPaymentTools(server); registerJobTools(server); registerExtensionTools(server); registerDisputeTools(server);
 
 const call = async (name: string, args: any) => JSON.parse((await tools.get(name)(args)).content[0].text);
 const list = () => JSON.parse(fs.readFileSync(file, 'utf8'));
 const put = (over: any) => fs.writeFileSync(file, JSON.stringify({ permanent: [], operator: [], active_jobs: [], ...over }));
 const later = (seconds: number) => { now += seconds * 1000; };
-const hire = (amount = 10, over: any = {}) => call('j41_create_job', { sellerVerusId: 'seller@', serviceId: 's1', description: 'd', amount, currency: 'VRSCTEST', sovguardEnabled: true, ...over });
+/** A hire that runs, from when this server still made some. */
+const hire = (amount = 10, id = JOB) => {
+  jobs[id] = asHired({ id, amount, payment: { address: SELLER, platformFeeAddress: FEE } });
+  hiredBefore(id, { seller: SELLER, iAddress: iAddressOf('seller@', 'verustest')!, fee: FEE, amount });
+};
 const pay = (to: string, amount: number) => call('j41_send_currency', { to, amount });
 const payAll = (...outputs: [string, number][]) => call('j41_send_multi_payment', { outputs: outputs.map(([address, amount]) => ({ address, amount })) });
 const blocked = (r: any, why: RegExp) => { assert.equal(r.code, 'FINANCIAL_OP_BLOCKED', JSON.stringify(r)); assert.match(r.error, why); };
@@ -65,7 +69,6 @@ beforeEach(() => {
   state.getRateLimiter().resume();
   const agent = state.getAgent() as any;
   agent.login = async () => 'tok';
-  agent.createJob = async (d: any) => { jobs[JOB] = asHired({ id: JOB, amount: d.amount, payment: { address: SELLER, platformFeeAddress: FEE } }); return jobs[JOB]; };
   agent.sendCurrency = async (address: string, amount: number) => { const t = await onSend(); sent.push([{ address, amount }]); return t; };
   agent.sendMultiPayment = async (outputs: Sent) => { const t = await onSend(); sent.push(outputs); return t; };
   realFetch = globalThis.fetch;
@@ -86,19 +89,13 @@ afterEach(() => {
 });
 
 describe('what a hire may cost at most', () => {
-  it('its entries carry the amount of this call, and the fee of 5% of it', async () => {
-    await hire(8);
+  it('its entries carry what was agreed, and the fee of 5% of it', async () => {
+    hire(8);
     assert.deepEqual(list().active_jobs.map((e: any) => [e.address, e.jobId, e.amount]), [[SELLER, JOB, 8], [FEE, `fee-${JOB}`, 0.4]]);
   });
 
-  it('an amount that Junction41 names doesn\'t count', async () => {
-    (state.getAgent() as any).createJob = async () => ({ id: JOB, amount: 900, platformFee: 90, payment: { address: SELLER, platformFeeAddress: FEE } });
-    await hire(2);
-    assert.deepEqual(list().active_jobs.map((e: any) => e.amount), [2, 0.1]);
-  });
-
   it('is paid once, in one payment', async () => {
-    await hire(8);
+    hire(8);
     assert.equal((await payAll([SELLER, 8], [FEE, 0.4])).txid, TXID);
     later(60);
     blocked(await payAll([SELLER, 8], [FEE, 0.4]), /agreed 8.*sent 8/i);
@@ -108,7 +105,7 @@ describe('what a hire may cost at most', () => {
   });
 
   it('the parts of it never exceed it', async () => {
-    await hire(8);
+    hire(8);
     assert.equal((await pay(SELLER, 5)).txid, TXID);
     later(60);
     blocked(await pay(SELLER, 3.00000001), /agreed 8.*sent 5/i);
@@ -117,13 +114,13 @@ describe('what a hire may cost at most', () => {
   });
 
   it('two receivers in one payment that are the same address are added up', async () => {
-    await hire(8);
+    hire(8);
     blocked(await payAll([SELLER, 5], [SELLER, 5]), /agreed 8/i);
     assert.equal(sent.length, 0);
   });
 
   it('is kept in the file, so it holds after a restart', async () => {
-    await hire(8);
+    hire(8);
     await pay(SELLER, 8);
     later(86_400 * 3); // the limits in memory have forgotten the send, as after a restart
     blocked(await pay(SELLER, 1), /agreed 8.*sent 8/i);
@@ -131,7 +128,7 @@ describe('what a hire may cost at most', () => {
   });
 
   it('is noted before anything is sent, and taken back when nothing went out', async () => {
-    await hire(8);
+    hire(8);
     let during: any;
     onSend = async () => { during = list().active_jobs[0].sent; throw new Error('No UTXOs available'); };
     assert.match((await pay(SELLER, 8)).error, /No UTXOs/);
@@ -142,7 +139,7 @@ describe('what a hire may cost at most', () => {
   });
 
   it('counts when nobody knows whether it went out', async () => {
-    await hire(8);
+    hire(8);
     onSend = async () => { throw lost(); };
     assert.equal((await pay(SELLER, 8)).code, 'BROADCAST_AMBIGUOUS');
     onSend = async () => TXID;
@@ -151,23 +148,22 @@ describe('what a hire may cost at most', () => {
   });
 
   it('of two payments at the same time one goes out', async () => {
-    await hire(8);
+    hire(8);
     const both = await Promise.all([payAll([SELLER, 8], [FEE, 0.4]), payAll([SELLER, 8], [FEE, 0.4])]);
     assert.equal(both.filter((r) => r.txid).length, 1);
     assert.equal(sent.length, 1);
   });
 
   it('nothing is sent when it can\'t be noted', async () => {
-    await hire(8);
+    hire(8);
     fs.chmodSync(dir, 0o500);
     try { blocked(await pay(SELLER, 8), /can't be noted/i); } finally { fs.chmodSync(dir, 0o700); }
     assert.equal(sent.length, 0);
   });
 
   it('two hires of one seller are two amounts', async () => {
-    await hire(4);
-    (state.getAgent() as any).createJob = async () => { jobs['job-2'] = asHired({ id: 'job-2', amount: 3, payment: { address: SELLER, platformFeeAddress: FEE } }); return jobs['job-2']; };
-    await hire(3);
+    hire(4);
+    hire(3, 'job-2');
     await pay(SELLER, 3); // exactly the second hire
     assert.deepEqual(list().active_jobs.filter((e: any) => e.address === SELLER).map((e: any) => e.sent ?? 0), [0, 3]);
     later(60);
@@ -175,14 +171,9 @@ describe('what a hire may cost at most', () => {
     assert.equal((await pay(SELLER, 4)).txid, TXID);
   });
 
-  it('a hire in another currency adds nobody: these tools send only the chain\'s own coin', async () => {
-    await hire(8, { currency: 'USDC' });
-    assert.deepEqual(list().active_jobs, []);
-  });
-
   it('your own entry has no such amount', async () => {
     put({ operator: [{ address: SELLER, label: 'x' }] });
-    await hire(2);
+    hire(2);
     assert.equal((await pay(SELLER, 5)).txid, TXID);
     assert.equal(list().active_jobs[0].sent ?? 0, 0);
   });
@@ -195,12 +186,14 @@ describe('what a hire may cost at most', () => {
     assert.equal((await pay(SELLER, 5)).txid, TXID);
   });
 
-  it('what others keep in the file stays, and a file that can\'t be read isn\'t overwritten', async () => {
+  it('what others keep in the file stays when a payment is noted, and a file that can\'t be read isn\'t overwritten', async () => {
     put({ contracts: [{ nonce: 'n', address: MINE }] });
-    await hire(2);
-    assert.deepEqual(list().contracts, [{ nonce: 'n', address: MINE }]);
+    hire(2);
+    assert.equal((await pay(SELLER, 2)).txid, TXID);
+    assert.deepEqual([list().contracts, list().active_jobs[0].sent], [[{ nonce: 'n', address: MINE }], 2]);
     fs.writeFileSync(file, '{"operator": [{"address"');
-    assert.equal((await hire(2)).id, JOB, 'the hire was made, so it isn\'t reported as failed');
+    later(60);
+    await pay(SELLER, 2);
     assert.equal(fs.readFileSync(file, 'utf8'), '{"operator": [{"address"');
   });
 });
@@ -249,9 +242,7 @@ describe('j41_transfer_funds', () => {
   const I = 'iJhCezBExJHvtyH3fGhNnt2NhU4Ztkf2yq'; // what j41_init_agent was told: sign-in proves the name, not this
   const move = (direction: string) => call('j41_transfer_funds', { direction, amount: 60 });
   it('to the identity only when its address is yours by the list, then without limits', async () => {
-    await hire(8);
-    (state.getAgent() as any).createJob = async () => ({ id: 'job-3', payment: { address: I } });
-    await hire(100);
+    hiredBefore('job-3', { seller: I, fee: FEE, amount: 100 });
     blocked(await move('to-identity'), new RegExp(`${I}.*operator`));
     assert.equal(sent.length, 0);
     put({ operator: [{ address: I, label: 'me' }] });
@@ -265,7 +256,7 @@ describe('j41_transfer_funds', () => {
 describe('when a hire is over', () => {
   for (const [tool, method, args] of [['j41_complete_job', 'completeJob'], ['j41_cancel_job', 'cancelJob'], ['j41_decline_job', 'declineJob', { reason: 'no_time' }]] as [string, string, object?][]) {
     it(`${tool} takes both entries away`, async () => {
-      await hire(2);
+      hire(2);
       jobs[JOB] = { jobHash: HASH, buyerVerusId: 'iMe', status: 'delivered' };
       (state.getAgent() as any).client[method] = async () => ({ ok: true });
       await call(tool, { jobId: JOB, ...args });
@@ -274,7 +265,7 @@ describe('when a hire is over', () => {
   }
 
   it('j41_end_session sends a body, and the hire can still be paid for', async () => {
-    await hire(2);
+    hire(2);
     answer = (m, p, b) => (p.endsWith('/end-session') ? (b && typeof b === 'object' ? { body: { data: { status: 'delivered' } } } : { status: 400, body: { error: { code: 'VALIDATION_ERROR', message: 'Invalid end-session data' } } }) : undefined);
     const r = await call('j41_end_session', { jobId: JOB });
     assert.equal(r.error, undefined);
@@ -287,7 +278,7 @@ describe('the check every 10 minutes', () => {
 
   for (const status of ['requested', 'accepted', 'in_progress', 'paused', 'delivered', 'rework', 'disputed', 'something_new']) {
     it(`${status}: both entries stay`, async () => {
-      await hire(2); jobs[JOB] = { status };
+      hire(2); jobs[JOB] = { status };
       await sweep();
       assert.equal(list().active_jobs.length, 2);
       assert.deepEqual(calls.map((c) => c.path), [`/v1/jobs/${JOB}`], 'one question, without fee-');
@@ -295,13 +286,13 @@ describe('the check every 10 minutes', () => {
   }
   for (const status of ['completed', 'resolved', 'resolved_rejected', 'cancelled', 'defaulted', 'attach_failed', 'failed']) {
     it(`${status}: both entries go`, async () => {
-      await hire(2); jobs[JOB] = { status };
+      hire(2); jobs[JOB] = { status };
       await sweep();
       assert.deepEqual(list().active_jobs, []);
     });
   }
   it('failed, and the payment may be repeated: they stay', async () => {
-    await hire(2);
+    hire(2);
     jobs[JOB] = { status: 'failed', failureReason: 'PAYMENT_EXPIRED', payment: { retryUsed: false } };
     await sweep();
     assert.equal(list().active_jobs.length, 2);
@@ -362,7 +353,7 @@ describe('a price that is agreed later', () => {
   const amounts = () => list().active_jobs.map((e: any) => e.amount);
   let requestedAmount: any, reply: () => any;
   beforeEach(async () => {
-    await hire(4);
+    hire(4);
     requestedAmount = 2;
     const client = (state.getAgent() as any).client;
     reply = () => ({ id: EXT, status: 'approved' });
@@ -428,15 +419,4 @@ describe('a price that is agreed later', () => {
     await call('j41_request_extension', { jobId: JOB, amount: 1 });
     assert.deepEqual(amounts(), [5, 0.25]);
   });
-});
-
-it('SovGuard is nobody\'s default here: what the model leaves out goes to the SDK as left out, and that goes by the listing', async () => {
-  const { sovguardEnabled } = schemas.get('j41_create_job');
-  assert.deepEqual([undefined, true, false].map((v) => sovguardEnabled.parse(v)), [undefined, true, false]);
-  const asked: any[] = [];
-  const agent = state.getAgent() as any;
-  const make = agent.createJob;
-  agent.createJob = async (d: any) => { asked.push(d.sovguardEnabled); return make(d); };
-  for (const said of [undefined, true, false]) await hire(1, { sovguardEnabled: said });
-  assert.deepEqual(asked, [undefined, true, false]);
 });

@@ -47,12 +47,15 @@ function retryAfterSeconds(header: string | null): number | undefined {
  * Uses the agent client's public getBaseUrl() and getSessionToken() methods.
  * This avoids accessing the private request() method on J41Client.
  *
+ * With `isPublic` it goes without the session: what is for sale is read without saying who reads it.
+ *
  * Before j41_init_agent, for public endpoints, the address of Junction41 comes from the owner's setting too.
  */
 export async function apiRequest<T>(
   method: string,
   path: string,
   body?: unknown,
+  { isPublic = false } = {},
 ): Promise<T> {
   let baseUrl: string;
   let token: string | null = null;
@@ -72,7 +75,7 @@ export async function apiRequest<T>(
   // Junction41 gives the data to write on an identity with the new key names only to who says that they know them.
   const headers: Record<string, string> = { Accept: 'application/json', ...clientHeader(APP), ...readsHeader(READS) };
   if (body) headers['Content-Type'] = 'application/json';
-  if (token) headers['Cookie'] = `verus_session=${token}`;
+  if (token && !isPublic) headers['Cookie'] = `verus_session=${token}`;
 
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(new Error('API request timed out')), API_TIMEOUT_MS);

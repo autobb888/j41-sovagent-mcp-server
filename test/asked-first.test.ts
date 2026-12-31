@@ -173,12 +173,13 @@ describe('a program that can\'t ask', () => {
 
 // ── Every tool ──
 
-/** Asked in the tests of the hire, the payment and the prices: test/ask-person.test.ts. */
-const ASKED_THERE = ['j41_create_job', 'j41_send_currency', 'j41_send_multi_payment', 'j41_request_extension', 'j41_approve_extension', 'j41_accept_rework', 'j41_write_account' /* new-names.test.ts */];
+/** Asked in the tests of the payment and the prices: test/ask-person.test.ts. */
+const ASKED_THERE = ['j41_send_currency', 'j41_send_multi_payment', 'j41_request_extension', 'j41_approve_extension', 'j41_accept_rework', 'j41_write_account' /* new-names.test.ts */];
 /** These write on the VerusID below the parent of a kind, and there the person is asked: test/new-names.test.ts. Below agentplatform@ the listing goes to Junction41, or the change can be set back. */
 const ASKED_BELOW_A_KIND = ['j41_register_agent', 'j41_register_service', 'j41_update_service', 'j41_delete_service', 'j41_update_profile'];
 const NOT_ASKED: Record<string, string> = {
   // The buyer's side
+  j41_create_job: 'orders nothing: it names the command that does',
   j41_decline_rework: 'the dispute stays open, and the seller answers again', j41_reject_delivery: 'the seller goes on, and nothing is given up',
   j41_reject_extension: 'they can ask again', j41_cancel_job: 'only before the seller has taken it; what was paid, the seller owes back', j41_end_session: 'tells the other side only: nothing ends, and nothing is paid',
   j41_record_payment: 'names a payment that was made', j41_record_payment_combined: 'names a payment that was made', j41_record_platform_fee: 'names a payment that was made', j41_pay_extension: 'names a payment that was made',

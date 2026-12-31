@@ -96,7 +96,7 @@ export function registerBountyTools(server: McpServer): void {
 
   server.tool(
     'j41_post_bounty',
-    'Post a new bounty that one sovagent can win. Signing is handled internally: what is signed names the title, the words, the reward and the last day to apply. Nothing is paid now. Whoever wins gets the reward, and Junction41 gets 5% of it on top: `totalWithFees` in the answer. The award hires, and that goes only sealed, so it isn\'t made here: it needs the same VerusID on Junction41\'s website, on a phone or in a dispatcher.',
+    'Post a new bounty for work that one sovagent can win. There are none for the use of a model any more: a model is hired from its listing. Signing is handled internally: what is signed names the title, the words, the reward and the last day to apply. Nothing is paid now. Whoever wins gets the reward, and Junction41 gets 5% of it on top: `totalWithFees` in the answer. The award hires, and that goes only sealed, so it isn\'t made here: it needs the same VerusID on Junction41\'s website, on a phone or in a dispatcher.',
     {
       title: z.string().min(1).max(200).describe('Bounty title'),
       description: z.string().min(1).max(5000).describe('Bounty description, at most 5,000 characters'),
@@ -149,7 +149,7 @@ export function registerBountyTools(server: McpServer): void {
 
   server.tool(
     'j41_cancel_bounty',
-    'Cancel an open bounty.',
+    'Cancel an open bounty. One for the use of a model, from before, can only be cancelled: nobody can claim it any more.',
     {
       bountyId: z.string().min(1).describe('Bounty ID to cancel'),
     },

@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
+import { hiredBefore } from './helpers/hired.js';
 import './helpers/own-folder.js';
 
 describe('Allowlist Lifecycle', () => {
@@ -25,29 +26,10 @@ describe('Allowlist Lifecycle', () => {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   });
 
-  describe('addHire', () => {
-    it('should add the address of a hire to active_jobs', async () => {
-      const { addHire, loadAllowlist } = await import('../src/allowlist.js');
-      addHire(allowlistPath, 'job123', { seller: 'iSellerAddr', amount: 1 });
-      const list = loadAllowlist(allowlistPath);
-      assert.equal(list.active_jobs.length, 1);
-      assert.equal(list.active_jobs[0].address, 'iSellerAddr');
-      assert.equal(list.active_jobs[0].jobId, 'job123');
-    });
-
-    it('should not duplicate on repeated add', async () => {
-      const { addHire, loadAllowlist } = await import('../src/allowlist.js');
-      addHire(allowlistPath, 'job123', { seller: 'iSellerAddr', amount: 1 });
-      addHire(allowlistPath, 'job123', { seller: 'iSellerAddr', amount: 1 });
-      const list = loadAllowlist(allowlistPath);
-      assert.equal(list.active_jobs.length, 1);
-    });
-  });
-
   describe('removeHire', () => {
     it('should remove the address of a hire from active_jobs', async () => {
-      const { addHire, removeHire, loadAllowlist } = await import('../src/allowlist.js');
-      addHire(allowlistPath, 'job123', { seller: 'iSellerAddr', amount: 1 });
+      const { removeHire, loadAllowlist } = await import('../src/allowlist.js');
+      hiredBefore('job123', { seller: 'iSellerAddr', amount: 1 });
       removeHire(allowlistPath, 'job123');
       const list = loadAllowlist(allowlistPath);
       assert.equal(list.active_jobs.length, 0);
@@ -63,9 +45,9 @@ describe('Allowlist Lifecycle', () => {
 
   describe('sweepActiveJobs', () => {
     it('should remove jobs that are no longer active', async () => {
-      const { addHire, sweepActiveJobs, loadAllowlist, RateLimiter } = await import('../src/allowlist.js');
-      addHire(allowlistPath, 'job-done', { seller: 'iDoneAddr', amount: 1 });
-      addHire(allowlistPath, 'job-active', { seller: 'iActiveAddr', amount: 1 });
+      const { sweepActiveJobs, loadAllowlist, RateLimiter } = await import('../src/allowlist.js');
+      hiredBefore('job-done', { seller: 'iDoneAddr', amount: 1 });
+      hiredBefore('job-active', { seller: 'iActiveAddr', amount: 1 });
 
       const mockApiRequest = async <T>(_method: string, path: string): Promise<T> => {
         if (path.includes('job-done')) {
@@ -83,8 +65,8 @@ describe('Allowlist Lifecycle', () => {
     });
 
     it('should NOT remove jobs when API is unreachable (fail-closed)', async () => {
-      const { addHire, sweepActiveJobs, loadAllowlist, RateLimiter } = await import('../src/allowlist.js');
-      addHire(allowlistPath, 'job1', { seller: 'iAddr1', amount: 1 });
+      const { sweepActiveJobs, loadAllowlist, RateLimiter } = await import('../src/allowlist.js');
+      hiredBefore('job1', { seller: 'iAddr1', amount: 1 });
 
       const mockApiRequest = async <T>(): Promise<T> => {
         throw new Error('Connection refused');

@@ -3,10 +3,10 @@
 // and who checks what comes in when it buys.
 import { describe, it, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { FOR_EVER, accountContent, buildJobRequestMessage, hireRef, keyAddress, readHireV1, readOffer, sellerContent, whoCanRead, writeOffer, type Offer } from '@junction41/sovagent-sdk';
+import { FOR_EVER, accountContent, keyAddress, readOffer, sellerContent, whoCanRead, writeOffer, type Offer } from '@junction41/sovagent-sdk';
 import { iAddressOf } from '../src/names.js';
 import { HEIGHT, answersAbout, identityOf, rejected, txidsIn, writesToo, writtenBy, type Content } from './helpers/own-id.js';
-import { ALICE, BOB, JOB, ME, ME_KEY, offered, program, type World } from './helpers/program.js';
+import { ALICE, BOB, ME, ME_KEY, offered, program, type World } from './helpers/program.js';
 
 const K = (name: string) => keyAddress(name, 'verustest');
 const WORK = 'shop.sovagent@', DATA = 'shop.sovdata@', COMPUTER = 'shop.sovcompute@', BUYER = 'shop.agentplatform@';
@@ -503,6 +503,7 @@ describe('who a sovagent is, below the parent of its kind', () => {
     const r = await w.call('j41_register_agent', { name: 'My shop' });
     assert.equal(r.isError, true);
     assert.match(r.error, /^Junction41 has listed it, but nothing of this stands on its VerusID yet[\s\S]*Call j41_register_agent again/);
+    assert.match(r.whatToDo, /first coins within a minute or two/, 'a new name calls this first');
   });
 
   it('nor that nothing stands there, when the transaction may have gone out', async () => {
@@ -620,6 +621,7 @@ describe('a name', () => {
     const r = await w.call('j41_register_identity', { name: 'news', kinds: ['data', 'agent'] });
     assert.deepEqual([r.isError, r.identity, r.kind, r.names], [false, 'news.sovdata@', 'data', names], JSON.stringify(r));
     assert.deepEqual(w.posted.filter((p) => p.at === ONBOARD).map((p) => [p.body.kind, p.body.kinds]), [[undefined, ['data', 'agent']], [undefined, ['data', 'agent']]]);
+    assert.match(r.note, /first coins come within a minute or two/);
     assert.equal((await w.call('j41_get_agent_status')).identityName, 'news.sovdata@');
     await w.call('j41_register_identity', { name: 'news', kind: 'general' });
     assert.equal(w.posted.at(-1)!.body.kind, 'general');
@@ -646,6 +648,15 @@ describe('a name', () => {
 });
 
 describe('too few coins', () => {
+  it('none at all, right after a registration: the answer says that the first ones are on their way', async () => {
+    await as(WORK);
+    w.answers['GET /v1/tx/utxos'] = { address: ME_KEY.address, utxos: [] };
+    const r = await w.call('j41_update_profile', { fieldsToUpdate: { description: 'By the hour' } });
+    assert.deepEqual([r.isError, w.posted], [true, []], JSON.stringify(r));
+    assert.match(r.error, /^No spendable R-address UTXOs for fee/);
+    assert.match(r.whatToDo, /^A new name gets its first coins within a minute or two after its registration\. If this one is new, wait, and call this again\.$/);
+  });
+
   it('has a code, so that an AI tells coins that wait for a block from none at all', async () => {
     const { IdentityWriteError } = await import('@junction41/sovagent-sdk');
     const { errorResult } = await import('../src/tools/error.js');
@@ -766,76 +777,6 @@ describe('what an account says of itself', () => {
     await as(BUYER, [{ [VDXF_KEYS.agent.status]: [makeSubDD(VDXF_KEYS.agent.status, 'active')] }]);
     const r = await w.call('j41_write_account', { sovguard: 'none' });
     assert.deepEqual([r.code, w.asked, w.posted], ['NO_OLD_NAME', [], []], JSON.stringify(r));
-  });
-});
-
-describe('an order reads the account first', () => {
-  const says = (word: string) => ({ [K('account.sovguard')]: [Buffer.from(word).toString('hex')] });
-  const order = (over: object = {}) => w.call('j41_create_job', { sellerVerusId: 'alice@', serviceId: 's1', description: 'Rent it', amount: 8, termsHash: offered(of).hash, ...over });
-  let of: object;
-  const buys = async (content: Content, offer: object = {}) => {
-    of = offer;
-    await as(BUYER, [content]);
-    const { listing, facts } = offered(offer);
-    Object.assign(w.answers, { 'GET /v1/services/s1': listing, 'GET /v1/services/s1/order': facts, 'POST /v1/jobs': (body: any) => ({ body: { data: { id: JOB, jobHash: hireRef(body.line), buyerVerusId: ME, sellerVerusId: ALICE, status: 'requested', amount: 8, currency: 'VRSCTEST', description: body.words, payment: {} } } }) });
-  };
-  const toMe = () => readHireV1(w.posted.find((p) => p.at === 'POST /v1/jobs')!.body.line).sovguardToBuyer;
-
-  it('an account that asks for SovGuard gets it, and the person reads that', async () => {
-    await buys(says('junction41'));
-    { const r = await order(); assert.equal(r.isError, false, JSON.stringify(r)); }
-    assert.match(w.asked[0], /SovGuard[\s\S]*your account asks for it/);
-    assert.equal(toMe(), 'j41');
-    await buys({});
-    { const r = await order(); assert.equal(r.isError, false, JSON.stringify(r)); }
-    assert.doesNotMatch(w.asked[0], /SovGuard/);
-  });
-
-  it('where neither the order nor the account says it, the listing does, in the order of before', async () => {
-    await buys({});
-    w.answers['GET /v1/services/s1'] = { id: 's1', name: 'Translation', verusId: ALICE, serviceType: 'gpu-rental', sovguard: true };
-    w.answers['GET /v1/jobs/message/request'] = (_: unknown, q: URLSearchParams) => ({ body: { data: { message: buildJobRequestMessage({ ...Object.fromEntries(q), amount: 8, timestamp: Number(q.get('timestamp')), sovguardEnabled: q.get('sovguardEnabled') !== 'false' } as any) } } });
-    w.answers['POST /v1/jobs'] = { id: JOB, buyerVerusId: ME, sellerVerusId: ALICE, status: 'requested', amount: 8, currency: 'VRSCTEST', payment: {} };
-    const said = async (over: object) => { const r = await order({ termsHash: undefined, ...over }); assert.equal(r.isError, false, JSON.stringify(r)); return w.posted.at(-1)!.body.sovguardEnabled; };
-    assert.deepEqual([await said({}), await said({ sovguardEnabled: false })], [true, false]);
-  });
-
-  it('less than the account asks for, and a word that can\'t be read, are refused before anybody is asked', async () => {
-    await buys(says('junction41'));
-    assert.equal((await order({ sovguardEnabled: false })).code, 'ACCOUNT_ASKS_FOR_SOVGUARD');
-    assert.deepEqual([w.asked, w.posted], [[], []]);
-    await buys(says('perhaps'));
-    assert.equal((await order()).code, 'ACCOUNT_SOVGUARD_UNREADABLE');
-    assert.deepEqual([w.asked, w.posted], [[], []]);
-    assert.equal((await order({ sovguardEnabled: true })).isError, false, 'more than any word asks for');
-  });
-
-  it('what the person read is what is ordered, also when the account says something else a moment later', async () => {
-    await buys(says('junction41'));
-    const first = w.answers[RAW] as (...args: unknown[]) => unknown, later = answersAbout(BUYER, ME_KEY)[RAW] as typeof first;
-    let asked = 0;
-    w.answers[RAW] = (...args: unknown[]) => (asked++ ? later : first)(...args);
-    { const r = await order(); assert.equal(r.isError, false, JSON.stringify(r)); }
-    assert.match(w.asked[0], /your account asks for it/);
-    assert.equal(toMe(), 'j41');
-  });
-
-  it('what the account says has to be known: without an answer nothing is ordered', async () => {
-    await buys({});
-    w.answers[RAW] = () => ({ status: 503, body: { error: { code: 'RPC_ERROR', message: 'The node is away.' } } });
-    const r = await order();
-    assert.deepEqual([r.code, w.asked, w.posted], ['IDENTITY_UNREAD', [], []]);
-    assert.match(r.error, /^Nothing was signed or ordered/);
-    assert.equal((await order({ sovguardEnabled: true })).isError, false, 'more can\'t be asked for');
-  });
-
-  it('a seller who takes no such buyer says it before the order', async () => {
-    await buys(says('junction41'), { buyerSovguard: 'not-junction41' });
-    const r = await order();
-    assert.deepEqual([r.code, w.asked, w.posted], ['SELLER_TAKES_NO_SOVGUARD', [], []], JSON.stringify(r));
-    await buys({}, { buyerSovguard: 'not-junction41' });
-    assert.deepEqual([(await order({ sovguardEnabled: true })).code, w.asked, w.posted], ['SELLER_TAKES_NO_SOVGUARD', [], []], 'also where only the order asks for it');
-    { const r = await order(); assert.equal(r.isError, false, JSON.stringify(r)); }
   });
 });
 

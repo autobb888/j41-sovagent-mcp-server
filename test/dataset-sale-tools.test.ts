@@ -68,6 +68,15 @@ describe('the sale of a dataset', () => {
     assert.equal(post(), undefined);
   });
 
+  it('a sealed order of data or a skill: nothing is filed from here, whatever is said on purpose, and the command sends the proof along', async () => {
+    job = { id: 'job-1', buyerVerusId: 'iBuyer', jobHash: HASH, sellerVerusId: SELLER, serviceType: 'dataset', sealed: { v: 2, sovguard: { toBuyer: null, toSeller: null } }, sale: { deliveryNumber: 1, kind: null } };
+    for (const more of [{}, { withoutSaleKey: true }]) {
+      const out = said(await tool('j41_dispute_job').handler({ jobId: 'job-1', reason: 'rows are missing', ...more }));
+      assert.deepEqual([out.code, out.command, post()], ['SEALED_HIRE_REQUIRED', 'j41-dispatcher dispute <buyer> job-1 --reason-file <file> --send-key', undefined], out.error);
+      assert.match(out.error, /With `--send-key` Junction41 can check what came\. For that it can then read the order and the delivery of this one hire/);
+    }
+  });
+
   it('said on purpose, it is filed without the key, and SALE_KEY_NEEDED comes back with its code', async () => {
     job = { id: 'job-1', buyerVerusId: 'iBuyer', jobHash: HASH, sellerVerusId: SELLER, sale: { deliveryNumber: 1 } };
     const out = await tool('j41_dispute_job').handler({ jobId: 'job-1', reason: 'rows are missing', withoutSaleKey: true });

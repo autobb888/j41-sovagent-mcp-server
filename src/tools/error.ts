@@ -30,6 +30,9 @@ export function wrongFields(err: unknown): { field: string; message: string }[] 
 const AUTHENTICITY_UNAVAILABLE_CODES = ['IDENTITY_LOOKUP_UNAVAILABLE', 'VERIFICATION_UNAVAILABLE'];
 /** The coins are there, and are being spent in a transaction that has no block yet. The message says so, for an update of a VerusID and for a payment. */
 const COINS_WAIT = 'COINS_WAIT_FOR_BLOCK';
+/** What an update of a VerusID says that finds nothing to pay its fee with, also behind a sentence of a tool. Of a new name that is no fault: Junction41 sends it its first coins. */
+const NO_COINS = /\bNo spendable R-address UTXOs for fee\b/;
+const FIRST_COINS = 'A new name gets its first coins within a minute or two after its registration. If this one is new, wait, and call this again.';
 
 export function errorResult(err: unknown) {
   const message = err instanceof Error ? err.message : String(err);
@@ -47,6 +50,7 @@ export function errorResult(err: unknown) {
   const { code } = (err ?? {}) as { code?: unknown };
   if (err instanceof IdentityWriteError || code === COINS_WAIT || code === 'COINS_HOLD_MORE') result.code = code; // found before anything went out
   if (code === COINS_WAIT) result.retryable = true;
+  if (NO_COINS.test(message)) result.whatToDo = FIRST_COINS;
   // A registration takes longer than a call can wait, or Junction41 has nothing left to pay for names with. It goes on by itself, and the same call finds it again.
   if (err instanceof RegistrationTimeoutError) {
     if (!err.waits) result.error = `The registration of ${err.identityName} isn't in a block yet.`;

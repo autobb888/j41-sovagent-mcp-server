@@ -14,6 +14,7 @@ import { registerJobTools } from '../src/tools/jobs.js';
 import { person, lookedUp } from './helpers/person.js';
 import { sellerAnswer, SELLER_KEY } from './helpers/seller.js';
 import { asHired } from './helpers/hire.js';
+import { hiredBefore } from './helpers/hired.js';
 import { noSales } from './helpers/no-sales.js';
 import './helpers/own-folder.js';
 
@@ -216,22 +217,21 @@ describe('nothing is sent to a name unless Junction41 confirms the identity', ()
 });
 
 describe('a hire is paid at the address of its invoice', () => {
-  const hire = async (address: string) => {
+  const hire = (address: string) => {
     hired = asHired({ id: 'job-1', amount: 4, payment: { address, platformFeeAddress: FEE } });
-    (state.getAgent() as any).createJob = async () => hired;
-    await call('j41_create_job', { sellerVerusId: 'alice@', serviceId: 's1', description: 'd', amount: 4, currency: 'VRSCTEST', sovguardEnabled: true });
+    hiredBefore('job-1', { seller: address, iAddress: ALICE, fee: FEE, amount: 4 });
   };
   beforeEach(() => { put({}); program.can = true; });
 
   it('by the seller\'s name when that is the same address, and it counts for the hire', async () => {
-    await hire(ALICE);
+    hire(ALICE);
     assert.equal((await payAll(['alice@', 4], [FEE, 0.2])).txid, TXID);
     assert.deepEqual(sent, [{ address: ALICE, amount: 4 }, { address: FEE, amount: 0.2 }]);
     assert.deepEqual(list().active_jobs.map((e: any) => [e.address, e.sent]), [[ALICE, 4], [FEE, 0.2]]);
   });
 
   it('another pay address is paid as it is written, and not by the seller\'s name', async () => {
-    await hire(SELLER_KEY.address);
+    hire(SELLER_KEY.address);
     const r = await payAll(['alice@', 4], [FEE, 0.2]);
     assert.equal(r.code, 'FINANCIAL_OP_BLOCKED');
     assert.match(r.error, /address of its invoice/);

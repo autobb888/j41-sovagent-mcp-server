@@ -1,6 +1,5 @@
-// The work of a sovagent is hired only sealed, so that Junction41 can't read it, and this server has no keys for that. So it hires, does and delivers none, writes
-// nothing into one from before, and says of a tool that did so what does it now. A computer and a model are still hired here, in the open. A hire for work from
-// before that Junction41 can read is still read here, and brought to its end.
+// Whatever is for sale is ordered only sealed, so that Junction41 can't read it, and this server has no keys for that. So it orders, does and delivers nothing,
+// and says of each kind which command does it. Into a hire for work from before it writes nothing. It still reads one, and brings it to its end.
 import { describe, it, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
@@ -8,15 +7,14 @@ import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { hireRef, readHireV1, whoCanRead } from '@junction41/sovagent-sdk';
+import { whoCanRead } from '@junction41/sovagent-sdk';
 import { getAgent } from '../src/state.js';
 import { GONE } from '../src/tools/gone.js';
-import { ALICE, FEE, JOB, ME, offered, program, type World } from './helpers/program.js';
-import type { SellerSays } from './helpers/seller.js';
+import { ALICE, BOB, JOB, ME, program, type World } from './helpers/program.js';
 
 let w: World;
 beforeEach(async () => { w = await program(); });
-afterEach(async () => { await w.close(); for (const k of ['URL', 'USER', 'PASSWORD']) delete process.env[`J41_CHAIN_RPC_${k}`]; });
+afterEach(() => w.close());
 
 describe('a tool that is gone', () => {
   it('isn\'t listed, and a call of it does nothing and gets one sentence with what does it now', async () => {
@@ -45,104 +43,74 @@ describe('a tool that is gone', () => {
   });
 });
 
-/** Something is for sale here, and this is what it is. */
-const sells = ({ listing, facts }: any, over: object = {}) => { w.answers['GET /v1/services/s1'] = { ...listing, ...over }; w.answers['GET /v1/services/s1/order'] = facts; };
-const order = (over: object = {}) => w.call('j41_create_job', { sellerVerusId: 'alice@', serviceId: 's1', description: 'my secret', amount: 8, currency: 'VRSCTEST', ...over });
-const nothingWentOut = () => assert.deepEqual([w.posted, w.asked, w.got.filter((g) => g.query.toString().includes('secret'))], [[], [], []]);
-const COMPUTER = offered(), WORK = offered({ agent: { length: '60m' } });
+/** Something is for sale here: work, where nothing else is said. */
+const sells = (over: object = {}) => { w.answers['GET /v1/services/s1'] = { id: 's1', name: 'Translation', verusId: ALICE, serviceType: 'agent', kind: 'agent', price: 8, currency: 'VRSCTEST', ...over }; };
+const order = (over: object = {}) => w.call('j41_create_job', { sellerVerusId: 'alice@', serviceId: 's1', description: 'my secret', ...over });
+/** The listing was read, and nothing else was done. */
+const nothingWentOut = () => assert.deepEqual([w.posted, w.asked, w.got.filter((g) => !/^GET \/v1\/(services\/|warnings$)/.test(g.at) || g.query.toString().includes('secret'))], [[], [], []]);
+const HIRE = `j41-dispatcher hire <buyer> ${ALICE} --service s1`, PAID = '--amount 8 --currency VRSCTEST --description-file <file> --pay';
 
 describe('an order', () => {
-  beforeEach(() => {
-    w.answers['POST /v1/jobs'] = ({ line, words }: any) => ({ body: { data: { id: JOB, jobHash: hireRef(line), buyerVerusId: ME, sellerVerusId: ALICE, status: 'requested', amount: 8, currency: 'VRSCTEST', description: words, serviceType: 'gpu-rental', payment: { address: readHireV1(line).payTo, platformFeeAddress: FEE } } } });
-  });
+  /** Each kind by every form that a listing of it has, the command, and why. */
+  const KINDS: Record<string, [listings: object[], command: string, why: RegExp]> = {
+    'the work of a sovagent': [[{}, { serviceType: undefined }, { serviceType: undefined, service_type: 'agent' }, { serviceType: 'something-new' }], `${HIRE} ${PAID}`, /^Nothing was signed or ordered\. The work of a sovagent is hired only sealed, so that Junction41 can't read it, and this server has no keys for that\. Your dispatcher orders it/],
+    'a computer': [[{ serviceType: 'gpu-rental', kind: 'compute' }, { serviceType: 'gpu-rental', kind: undefined }], `${HIRE} ${PAID}`, /A computer is rented only sealed/],
+    'a model': [[{ serviceType: 'api-endpoint', kind: 'model' }, { serviceType: 'api-endpoint', kind: undefined }], `${HIRE} ${PAID}`, /A model is hired only sealed/],
+    data: [[{ serviceType: 'dataset', kind: 'data' }, { serviceType: 'dataset', kind: undefined }], `${HIRE} --dataset <dataset> --whole --pay`, /Data is bought only sealed[^]*j41_get_dataset has the fields, and what holds when the data is bad/],
+    'a skill': [[{ serviceType: 'dataset', kind: 'skill' }], `j41-dispatcher skill get ${ALICE} <skill>`, /A skill is bought only sealed[^]*j41_list_skills has it, and j41_get_skill/],
+  };
+  for (const [what, [listings, command, why]] of Object.entries(KINDS)) {
+    it(`of ${what} isn't made: the refusal has the command that does it, and nothing went out`, async () => {
+      for (const listing of listings) {
+        sells(listing);
+        const r = await order();
+        assert.deepEqual([r.isError, r.code, r.command], [true, 'SEALED_HIRE_REQUIRED', command], JSON.stringify(r));
+        assert.match(r.error, why);
+        assert.ok(r.error.endsWith(`: ${command}`), r.error);
+        assert.doesNotMatch(JSON.stringify(r), /my secret/);
+        nothingWentOut();
+      }
+    });
+  }
 
-  it('of a sovagent\'s work isn\'t made: the refusal has the command that does it, and nothing went out', async () => {
-    const { serviceType: _t, ...untold } = WORK.listing;
-    // Work, by every form that a listing has; and one that says nothing, or something that nobody knows here.
-    for (const listing of [WORK.listing, untold, { ...untold, service_type: 'agent' }, { ...untold, serviceType: 'something-new' }]) {
-      sells({ ...WORK, listing });
-      const r = await order({ termsHash: WORK.hash });
-      assert.deepEqual([r.isError, r.code, r.command], [true, 'SEALED_HIRE_REQUIRED', `j41-dispatcher hire <buyer> ${ALICE} --service s1 --amount 8 --currency VRSCTEST --description-file <file> --pay`], JSON.stringify(r));
-      assert.match(r.error, /^Nothing was signed or ordered\. The work of a sovagent is hired only sealed, so that Junction41 can't read it/);
-      assert.doesNotMatch(JSON.stringify(r), /my secret/);
-      nothingWentOut();
-    }
-  });
-
-  it('nor where only the seller\'s own offer says that it is work', async () => {
-    for (const serviceType of ['gpu-rental', 'api-endpoint']) {
-      sells(WORK, { serviceType });
-      const r = await order({ termsHash: WORK.hash });
-      assert.deepEqual([r.isError, r.code], [true, 'WORK_ONLY_SEALED'], JSON.stringify(r));
-      assert.match(r.error, /^Nothing was signed or ordered: /);
-      nothingWentOut();
-    }
+  it('says the price of the listing, or the one that it was called with', async () => {
+    const priced = async (args: object) => / --amount (\S+) --currency (\S+) /.exec((await order(args)).command)!.slice(1);
+    sells({ price: '2.50000000' });
+    assert.deepEqual([await priced({}), await priced({ amount: 3 }), await priced({ currency: 'Bridge' })], [['2.5', 'VRSCTEST'], ['3', 'VRSCTEST'], ['<amount>', 'Bridge']]);
+    for (const price of [0, null, 'much']) { sells({ price }); assert.deepEqual(await priced({}), ['<amount>', 'VRSCTEST']); }
   });
 
   it('the command has nothing in it that a terminal would run', async () => {
-    w.answers['GET /v1/services/$(rm -rf ~)'] = WORK.listing;
-    assert.match((await order({ serviceId: '$(rm -rf ~)', currency: 'x;y' })).command, / --service <service> --amount 8 --currency <currency> /);
+    w.answers['GET /v1/services/$(rm -rf ~)'] = { id: 's1', verusId: ALICE, serviceType: 'agent', price: '8;x', currency: 'x;y' };
+    assert.match((await order({ serviceId: '$(rm -rf ~)', currency: 'x;y' })).command, / --service <service> --amount <amount> --currency <currency> /);
   });
 
-  it('data and a skill are read about elsewhere, and the refusal says where', async () => {
-    for (const [kind, tool] of [['rows', 'j41_get_dataset'], ['package', 'j41_get_skill']]) {
-      sells(COMPUTER, { serviceType: 'dataset', sale: { kind } });
-      const r = await order({ termsHash: COMPUTER.hash });
-      assert.deepEqual([r.code, r.error.includes(tool)], ['ORDERED_ELSEWHERE', true], JSON.stringify(r));
-      nothingWentOut();
+  it('of a listing of somebody else, of one that is gone, or of a name that isn\'t clearly one seller gets no command', async () => {
+    sells({ verusId: BOB });
+    assert.deepEqual([(await order()).code, (await order()).command], ['LISTING_OF_ANOTHER', undefined]);
+    const gone = await order({ serviceId: 's2' });
+    assert.deepEqual([gone.isError, gone.code, gone.command], [true, 'NOT_FOUND', undefined]);
+    w.got.length = 0;
+    for (const sellerVerusId of ['alice', 'a@b@', 'a..b@', `${ALICE} --pay`]) {
+      const r = await order({ sellerVerusId });
+      assert.deepEqual([r.code, r.command, w.got.filter((g) => g.at !== 'GET /v1/warnings')], ['NAME_UNREADABLE', undefined, []], sellerVerusId);
     }
   });
 
-  it('of a computer or a model is made, and the question and the answer say what Junction41 can read of it', async () => {
-    const MODEL = offered({ compute: undefined, model: { models: [{ model: 'small', in: '1', out: '2' }], currency: 'VRSCTEST' } });
-    for (const [what, serviceType, reads] of [[COMPUTER, 'gpu-rental', /has the login to the computer/], [MODEL, 'api-endpoint', /Junction41 can read/]] as const) {
-      sells(what, { serviceType });
-      w.posted.length = 0;
-      const { 'POST /v1/jobs': made } = w.answers as any;
-      w.answers['POST /v1/jobs'] = (body: any) => { const is = made(body); return { body: { data: { ...is.body.data, serviceType } } }; };
-      const r = await order({ termsHash: what.hash });
-      assert.deepEqual([r.isError, w.posted.map((p) => p.at)], [false, ['POST /v1/jobs']], JSON.stringify(r));
-      assert.match(r.whoCanRead, reads);
-      assert.equal(w.asked.at(-1)!.includes(r.whoCanRead), true, `${r.whoCanRead} in\n${w.asked.at(-1)}`);
-      w.answers['POST /v1/jobs'] = made;
+  it('its description says that nothing is ordered from here, and who can read what the dispatcher orders', async () => {
+    const { description, inputSchema } = (await w.tools()).find((t) => t.name === 'j41_create_job')!;
+    assert.match(description, /Nothing is ordered from here/);
+    assert.deepEqual([Object.keys(inputSchema.properties), inputSchema.required], [['sellerVerusId', 'serviceId', 'amount', 'currency'], ['sellerVerusId', 'serviceId']]);
+    for (const kind of ['sealed-hire', 'sealed-data', 'sealed-skill'] as const) {
+      const { short, aside } = whoCanRead(kind);
+      assert.ok(description.includes(short) && description.includes(aside.replace(/\.$/, '')), `${kind} in ${description}`);
     }
   });
 
-  describe('and before it is signed the seller is read on the chain', () => {
-    const refused = async (code: string, says: SellerSays = {}, over: object = {}) => {
-      w.says = says;
-      const r = await order({ termsHash: COMPUTER.hash, ...over });
-      assert.deepEqual([r.isError, r.code], [true, code], JSON.stringify(r));
-      assert.match(r.error, /^Nothing was signed or ordered/);
-      nothingWentOut();
-      return r;
-    };
-    beforeEach(() => sells(COMPUTER));
-    it('one of the two doesn\'t answer, is on another chain, or names somebody else: nobody is hired', async () => {
-      for (const says of [
-        { down: ['node'] }, { down: ['history'] }, { info: { name: 'VRSC', testnet: false } }, { info: { chainid: 'i5w5MuNik5NtLcYmNzcvaoixooEebB6MGV' } }, { node: { identityaddress: ME } }, { j41: { identityaddress: ME } },
-      ] as SellerSays[]) await refused('SELLER_UNREAD', says);
-    });
-    it('a revoked seller isn\'t hired', async () => {
-      for (const says of [{ node: { flags: 0x8000 } }, { j41: { flags: 0x8001 } }, { status: 'revoked' }] as SellerSays[]) await refused('SELLER_REVOKED', says);
-    });
-    it('a name that isn\'t clearly one seller is refused before anybody is asked', async () => {
-      for (const sellerVerusId of ['alice', 'a@b@', 'a..b@', `${ALICE} --pay`]) {
-        const r = await order({ sellerVerusId });
-        assert.deepEqual([r.code, w.got.filter((g) => g.at !== 'GET /v1/warnings')], ['NAME_UNREADABLE', []], sellerVerusId);
-      }
-    });
-    it('the settings of the node: https, or this computer, and never shown again', async () => {
-      for (const [url, why] of [['http://node.example/', /https/], ['nonsense', /isn't an address/], ['https://me:hunter22@node.example/', /J41_CHAIN_RPC_USER/]] as [string, RegExp][]) {
-        process.env.J41_CHAIN_RPC_URL = url;
-        const r = await refused('SELLER_UNREAD');
-        assert.match(r.error, why);
-        assert.doesNotMatch(JSON.stringify(r), /hunter22|node\.example/);
-      }
-      delete process.env.J41_CHAIN_RPC_URL;
-      process.env.J41_CHAIN_RPC_PASSWORD = 'hunter22';
-      assert.doesNotMatch(JSON.stringify(await refused('SELLER_UNREAD')), /hunter22/);
-    });
+  it('is made by nothing in this server: the SDK\'s ways to one aren\'t called', () => {
+    const files = (fs.readdirSync('src', { recursive: true }) as string[]).filter((f) => f.endsWith('.ts'));
+    assert.ok(files.length > 40);
+    for (const f of files) assert.doesNotMatch(fs.readFileSync(`src/${f}`, 'utf8'), /\.(?:createJob|createSealedJob|buyData|hireSealed|applyToBounty|claimBounty)\(|'POST', '\/v1\/jobs'/, f);
   });
 });
 

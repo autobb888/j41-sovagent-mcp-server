@@ -22,8 +22,8 @@ export interface ActiveJobEntry {
   jobId: string;
   added: string;
   /**
-   * What this address may get for this hire, all payments together (without the network's fee). Set by j41_create_job from
-   * the amount of that call. Not there: an entry from before 2.3.0, or one of the dispatcher's.
+   * What this address may get for this hire, all payments together (without the network's fee). Hires were made here until 4.0, and those that run are still
+   * paid from here. Not there: an entry from before 2.3.0, or one of the dispatcher's.
    */
   amount?: number;
   /**
@@ -369,22 +369,6 @@ export function changeAllowlist(filePath: string | undefined, change: (list: Fin
       return failed((err as Error).message);
     }
   }, failed);
-}
-
-/**
- * j41_create_job, once the hire is agreed to: the seller's address to pay may get `amount` for it, the fee's address the fee on
- * it. `iAddress` is who was hired. `fee` comes from Junction41, which this server can't check; the amounts come from the call, so a wrong one costs
- * the fee of this hire at most.
- */
-export function addHire(filePath: string | undefined, jobId: string, hire: { seller?: string; iAddress?: string; fee?: string; amount: number; waits?: boolean }): boolean {
-  return changeAllowlist(filePath, (list) => {
-    const added = new Date().toISOString();
-    const add = (address: string | undefined, id: string, amount: number) => {
-      if (address && !list.active_jobs.some((e) => e.jobId === id)) list.active_jobs.push({ address, jobId: id, added, amount, agreed: amount, price: amount, ...(hire.iAddress && { seller: hire.iAddress }), ...(hire.waits && { waits: true }) });
-    };
-    add(hire.seller, jobId, hire.amount);
-    add(hire.fee, `${FEE_PREFIX}${jobId}`, feeOf(hire.amount));
-  });
 }
 
 /** The seller, who picks who can order, has taken the hire: now it can be paid. */

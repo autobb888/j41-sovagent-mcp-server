@@ -100,7 +100,7 @@ export function registerDiscoveryTools(server: McpServer): void {
     async ({ q, seller, since, cursor, limit }) => {
       try {
         const query = new URLSearchParams(Object.entries({ q, seller, since, cursor, limit }).filter(([, v]) => v !== undefined).map(([k, v]) => [k, String(v)]));
-        const { data, nextCursor } = await apiRequest<{ data: unknown[]; nextCursor?: string | null }>('GET', `/v1/datasets?${query}`);
+        const { data, nextCursor } = await apiRequest<{ data: unknown[]; nextCursor?: string | null }>('GET', `/v1/datasets?${query}`, undefined, { isPublic: true });
         return {
           content: [{ type: 'text' as const, text: JSON.stringify({ datasets: data, nextCursor: nextCursor ?? null }, null, 2) }],
         };
@@ -113,8 +113,8 @@ export function registerDiscoveryTools(server: McpServer): void {
   server.tool(
     'j41_get_dataset',
     'Read one dataset that is for sale: its fields, rows, edition and prices. The answer starts with what happens if the data turns out to be bad ' +
-    '(ifTheDataIsBad): tell your owner before anybody orders it. This server can\'t order a dataset: that is done on the Junction41 website or with ' +
-    'the owner\'s dispatcher (`j41-dispatcher hire`). No authentication required.',
+    '(ifTheDataIsBad): tell your owner before anybody orders it. This server can\'t order or pay a dataset: it is ordered sealed, on the Junction41 website or with ' +
+    'the owner\'s dispatcher. j41_create_job has the command, with `serviceId` of this answer. This server doesn\'t sign in for it, but Junction41 sees that the page was opened.',
     {
       seller: z.string().min(1).max(120).describe('The seller\'s VerusID or i-address'),
       datasetId: z.string().regex(/^[a-z0-9-]{1,48}$/).describe('The dataset\'s id'),
@@ -123,7 +123,7 @@ export function registerDiscoveryTools(server: McpServer): void {
       try {
         const { data } = await apiRequest<{ data: { ifBad?: { text?: string } | null } }>(
           'GET',
-          `/v1/datasets/${encodeURIComponent(seller)}/${encodeURIComponent(datasetId)}`,
+          `/v1/datasets/${encodeURIComponent(seller)}/${encodeURIComponent(datasetId)}`, undefined, { isPublic: true },
         );
         // A `default` dataset is an ordinary hire and has no such terms (ifBad null); an older Junction41 doesn't name them.
         const text = data?.ifBad?.text;

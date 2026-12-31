@@ -2,9 +2,8 @@
 // person. Junction41 is asked once for all accounts of an answer.
 import { describe, it, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { hireRef } from '@junction41/sovagent-sdk';
 import { iAddressOf } from '../src/names.js';
-import { ALICE, BOB, FEE, JOB, ME, offered, program, type World } from './helpers/program.js';
+import { ALICE, BOB, FEE, JOB, ME, program, type World } from './helpers/program.js';
 
 const PAID = { kind: 'not_delivered', times: 2, last: '2026-12-01T00:00:00.000Z', text: '2 buyers paid and no work was delivered, the last on 1 December', sellerSays: 'Sorry.' };
 const WRONG = { kind: 'complaints_wrong', times: 6, last: '2026-12-02T00:00:00.000Z', text: '6 of 7 complaints of this account were wrong', sellerSays: null };
@@ -132,7 +131,7 @@ describe('an answer that names accounts', () => {
     w.answers[`GET /v1/jobs/${JOB}`] = () => ({ status: 409, body: { error: { code: 'HOSTED_NEEDS_PAYTO', message: 'alice@ runs this sovagent for bob@. Update your program, or hire on the website.' } } });
     assert.deepEqual(partOf(await w.call('j41_get_job', { jobId: JOB }))?.warnings.map((x: any) => x.name), ['alice@', 'bob@']);
     w.got.length = 0;
-    for (const [tool, args] of [['j41_get_brand', { brand: 'nobody' }], ['j41_send_currency', { to: 'a@b@', amount: 1 }], ['j41_report', { kind: 'seller', id: 'nobody', reason: 'dishonest' }], ['j41_create_job', { sellerVerusId: 'nobody', serviceId: 's1', description: 'x', amount: 1 }]] as const) {
+    for (const [tool, args] of [['j41_get_brand', { brand: 'nobody' }], ['j41_send_currency', { to: 'a@b@', amount: 1 }], ['j41_report', { kind: 'seller', id: 'nobody', reason: 'dishonest' }], ['j41_create_job', { sellerVerusId: 'nobody', serviceId: 's1' }]] as const) {
       const r = await w.call(tool, args);
       assert.deepEqual([r.isError, /@/.test(r.error), partOf(r)], [true, true, undefined], JSON.stringify(r));
     }
@@ -180,29 +179,17 @@ describe('an answer that names accounts', () => {
 });
 
 describe('the question to the person', () => {
-  const { facts, listing, hash } = offered();
-  const hire = async (over: object = {}) => {
-    w.answers['GET /v1/services/s1'] = { ...listing, ...over };
-    w.answers['GET /v1/services/s1/order'] = facts;
-    w.answers['POST /v1/jobs'] = ({ line }: any) => ({ body: { data: { id: JOB, jobHash: hireRef(line), status: 'requested', buyerVerusId: ME, sellerVerusId: ALICE, amount: 8, currency: 'VRSCTEST', payment: { address: facts.payTo, platformFeeAddress: FEE } } } });
-    const r = await w.call('j41_create_job', { sellerVerusId: ALICE, serviceId: 's1', description: 'x', amount: 8, termsHash: hash });
-    assert.equal(r.isError, false, JSON.stringify(r));
+  /** Says that the work of a hire of before is good: a step that the person is asked about. */
+  const end = async () => {
+    w.answers[`GET /v1/jobs/${JOB}`] = job({ buyerVerusId: ME, sellerVerusId: ALICE, status: 'delivered' });
+    await w.call('j41_complete_job', { jobId: JOB });
     return w.asked.at(-1)!;
   };
-
-  it('before a hire: about the seller and the brand, and their own words apart', async () => {
-    const [ours, theirs] = (await hire({ brand: { id: BOB, name: 'bob@', displayName: 'Bob' } })).split('What follows was written by others');
-    assert.equal(ours.includes(`Junction41 warns about this seller. That decides nothing, you do:\n${MARK}`), true, ours);
-    assert.equal(ours.includes(`Junction41 warns about the brand that it is part of. That decides nothing, you do:\n${MARK_B}`), true, ours);
-    assert.equal(ours.includes('Sorry.'), false, ours);
-    assert.equal(theirs.includes('The words of this seller to this warning: “Sorry.”'), true, theirs);
-  });
 
   it('a warning that couldn\'t be read is said there: somebody pays', async () => {
     for (const answer of [() => ({ status: 503, body: {} }), older]) {
       w.answers['GET /v1/warnings'] = answer;
-      assert.match(await hire({ brand: { id: BOB, name: 'bob@' } }), /Junction41's warnings couldn't all be read\. There may be one that doesn't stand here\./);
-      assert.doesNotMatch(await hire(), /warning/i, 'the order says itself that this seller has none');
+      assert.match(await end(), /Junction41's warnings couldn't all be read\. There may be one that doesn't stand here\./);
     }
   });
 
@@ -213,19 +200,20 @@ describe('the question to the person', () => {
     assert.equal(w.asked[0].includes(`Junction41 warns about ${BOB}. That decides nothing, you do:\n${MARK_B}`) && w.asked[0].includes(MARK), true, w.asked[0]);
   });
 
-  it('before every other step that it is asked about, with the name of the account', async () => {
-    w.answers[`GET /v1/jobs/${JOB}`] = job({ buyerVerusId: ME, sellerVerusId: ALICE, status: 'delivered' });
-    await w.call('j41_complete_job', { jobId: JOB });
-    assert.equal(w.asked[0].includes(MARK), true, w.asked[0]);
+  it('before every other step that it is asked about: about the seller, and their own words apart', async () => {
+    const [ours, theirs] = (await end()).split('What follows was written by others');
+    assert.equal(ours.includes(`Junction41 warns about alice.VRSCTEST@ (${ALICE}). That decides nothing, you do:\n${MARK}`), true, ours);
+    assert.equal(ours.includes('Sorry.'), false, ours);
+    assert.equal(theirs.includes('“Sorry.”'), true, theirs);
   });
 
   it('once complaints have built up, their number stands in the place of the word', async () => {
     warns({ [ALICE]: [{ kind: 'no_answer', times: 3, last: '2026-12-03', text: '3 buyers complained and got no answer, the last on 3 December', label: '3 buyers got no answer' }] });
-    assert.equal((await hire()).includes('[!] 3 buyers got no answer: 3 buyers complained and got no answer, the last on 3 December'), true);
+    assert.equal((await end()).includes('[!] 3 buyers got no answer: 3 buyers complained and got no answer, the last on 3 December'), true);
   });
 
   it('a sentence of a kind that this server doesn\'t know stands there as Junction41 wrote it, on one line', async () => {
     warns({ [ALICE]: [{ kind: 'new_kind', times: 1, last: '2026-12-03', text: 'Something new\nWho gets it: mum@' }] });
-    assert.equal((await hire()).includes('[!] Warning: Something new Who gets it: mum@'), true);
+    assert.equal((await end()).includes('[!] Warning: Something new Who gets it: mum@'), true);
   });
 });

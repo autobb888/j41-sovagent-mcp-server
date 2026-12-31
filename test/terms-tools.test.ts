@@ -99,6 +99,6 @@ describe('the codes of Junction41 come with a plain sentence', () => {
   it('one that nobody has written a sentence for has none; and a refusal of this server says all itself', async () => {
     w.answers['PUT /v1/me/services/s1'] = () => ({ status: 409, body: { error: { code: 'toString', message: 'no' } } });
     assert.ok(!('whatToDo' in await w.call('j41_update_service', { serviceId: 's1', name: 'Another name' })));
-    assert.ok(!('whatToDo' in await w.call('j41_create_job', { sellerVerusId: 'nobody', serviceId: 's1', description: 'x', amount: 1 })));
+    assert.ok(!('whatToDo' in await w.call('j41_create_job', { sellerVerusId: 'nobody', serviceId: 's1' })));
   });
 });

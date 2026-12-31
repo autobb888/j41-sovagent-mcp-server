@@ -2,7 +2,7 @@
 // the tools' handlers.
 import { describe, it, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { generateKeypair } from '@junction41/sovagent-sdk';
+import { generateKeypair, whoCanRead as rules, type ReadersKind, type SovguardFor } from '@junction41/sovagent-sdk';
 import * as state from '../src/state.js';
 import { registerAllTools } from '../src/tools/index.js';
 import { shownHire, whoCanRead } from '../src/tools/sealed.js';
@@ -60,6 +60,18 @@ describe('who can read a hire', () => {
       `Junction41's SovGuard reads what comes in to the buyer${AT_THE_WEBSITE}`, `Junction41's SovGuard reads what comes in to the seller${AT_THE_WEBSITE}`, `Junction41's SovGuard reads what comes in to both${AT_THE_WEBSITE}`,
       ...Array(6).fill('This server can\'t say who can read this hire'),
     ]);
+  });
+  it('by its kind, in the words of the rules; an order of which Junction41 doesn\'t know whether it is data or a skill has both', () => {
+    const of = (over: object, sovguard: object = { toBuyer: null, toSeller: null }) => whoCanRead({ buyerVerusId: BUYER, sealed: { ...SEALED, sovguard }, ...over });
+    const line = (kind: ReadersKind, sovguard: SovguardFor = 'none') => { const { short, aside } = rules(kind, { sovguard }); return `${short}. ${aside}`; };
+    for (const [over, kind] of [[{}, 'sealed-hire'], [{ serviceType: 'agent' }, 'sealed-hire'], [{ serviceType: 'gpu-rental' }, 'sealed-computer'], [{ serviceType: 'api-endpoint' }, 'sealed-model'], [{ serviceType: 'dataset' }, 'sealed-data'],
+      [{ serviceType: 'dataset', sale: { kind: 'rows' } }, 'sealed-data'], [{ serviceType: 'dataset', sale: { kind: 'package' } }, 'sealed-skill']] as [object, ReadersKind][]) {
+      assert.equal(of(over), line(kind), kind);
+      assert.equal(of(over, { toBuyer: 'j41', toSeller: null }), line(kind, 'buyer'), kind);
+    }
+    assert.equal(of({ serviceType: 'dataset', sale: { kind: null } }), `If it is data: ${line('sealed-data')} If it is a skill: ${line('sealed-skill')}`);
+    // What was paid and how large the delivery is, Junction41 sees also of these.
+    for (const kind of ['sealed-data', 'sealed-skill'] as const) assert.match(line(kind), /what was paid and how large the delivery is/);
   });
   it('a sealed hire is shown without its sealed bytes, and with the command that reads it', async () => {
     for (const shown of [shownHire(job), await run('j41_get_job', { jobId: job.id }), (await run('j41_list_jobs', {})).data[0], (await run('j41_get_inbox_item', { itemId: 'in-1' })).jobDetails, await run('j41_cancel_job', { jobId: job.id })]) {

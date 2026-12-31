@@ -4,9 +4,9 @@ import { describe, it, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { hireRef, readHireV1, generateKeypair } from '@junction41/sovagent-sdk';
+import { generateKeypair } from '@junction41/sovagent-sdk';
 import { getAgent } from '../src/state.js';
-import { ALICE, BOB, FEE, JOB, ME, offered, program, type World } from './helpers/program.js';
+import { ALICE, BOB, FEE, JOB, ME, program, type World } from './helpers/program.js';
 import { asHired } from './helpers/hire.js';
 import { SELLER_KEY } from './helpers/seller.js';
 
@@ -301,15 +301,6 @@ describe('a hire is asked for once more before it is paid', () => {
       delete w.answers[`GET /v1/jobs/${JOB}`];
       refused(await pay(TO, 8), /doesn't know the hire/);
     });
-  });
-
-  it('a hire made here keeps its price beside what it may get', async () => {
-    const OFFER = offered();
-    w.answers['GET /v1/services/s1'] = OFFER.listing;
-    w.answers['GET /v1/services/s1/order'] = OFFER.facts;
-    w.answers['POST /v1/jobs'] = ({ line, words }: any) => ({ body: { data: { ...job({ status: 'requested', description: words }), jobHash: hireRef(line), currency: readHireV1(line).currency } } });
-    const r = await w.call('j41_create_job', { sellerVerusId: 'alice@', serviceId: 's1', description: 'Translate my page', amount: 8, termsHash: OFFER.hash });
-    assert.deepEqual([r.isError, w.list().active_jobs.map((e: any) => [e.amount, e.price])], [false, [[8, 8], [0.4, 0.4]]], JSON.stringify(r));
   });
 });
 

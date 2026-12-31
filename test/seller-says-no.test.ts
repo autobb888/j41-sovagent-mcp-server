@@ -2,10 +2,10 @@
 import { describe, it, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-import { hireRef, readHireV1 } from '@junction41/sovagent-sdk';
 import { getAgent } from '../src/state.js';
-import { ALICE, FEE, JOB, ME, offered, program, type World } from './helpers/program.js';
+import { ALICE, FEE, JOB, ME, program, type World } from './helpers/program.js';
 import { asHired } from './helpers/hire.js';
+import { hiredBefore } from './helpers/hired.js';
 import { SELLER_KEY } from './helpers/seller.js';
 
 const rules = (name: string) => createRequire(import.meta.url)(`@junction41/sovagent-sdk/rules/${name}.json`);
@@ -195,64 +195,50 @@ describe('the seller says no to a hire that is paid', () => {
 });
 
 describe('a seller who picks who can order', () => {
-  const OFFER = offered();
   const TO = SELLER_KEY.address;
   let paid: { address: string; amount: number }[][];
-  const hire = (over: object = {}) => w.call('j41_create_job', { sellerVerusId: 'alice@', serviceId: 's1', description: 'Translate my page', amount: 8, termsHash: OFFER.hash, ...over });
+  /** Hired before all hires were sealed. `waits`: the seller hadn't answered then. */
+  const hire = (waits = true, id = JOB) => hiredBefore(id, { seller: TO, iAddress: ALICE, fee: FEE, amount: 8, waits });
   const pay = (...outputs: [string, number][]) => w.call('j41_send_multi_payment', { outputs: outputs.map(([address, amount]) => ({ address, amount })) });
-  const listing = (over: object = {}) => { w.answers['GET /v1/services/s1'] = { ...OFFER.listing, ...over }; };
   const stands = (status: string, id = JOB) => { w.answers[`GET /v1/jobs/${id}`] = { ...bought(id), status }; };
   const bought = (id = JOB) => asHired({ ...job(), id, buyerVerusId: ME, sellerVerusId: ALICE, payment: { address: TO, platformFeeAddress: FEE } });
-  const takes = (id = JOB) => { w.answers['POST /v1/jobs'] = ({ line, words }: any) => ({ body: { data: { ...bought(id), jobHash: hireRef(line), currency: readHireV1(line).currency, description: words } } }); };
   beforeEach(() => {
     paid = [];
-    listing({ sellerPicks: true });
-    w.answers['GET /v1/services/s1/order'] = OFFER.facts;
-    takes();
     Object.assign(getAgent() as object, { sendMultiPayment: async (outputs: any) => { paid.push(outputs); return 'cd'.repeat(32); } });
   });
 
-  it('says so before the order: in the listing, in the question to the person, and in the answer', async () => {
+  it('says so in the listing', async () => {
+    const listing = { id: 's1', name: 'Translation', verusId: ALICE, serviceType: 'agent' };
+    w.answers['GET /v1/services/s1'] = { ...listing, sellerPicks: true };
     assert.equal((await w.call('j41_get_service', { serviceId: 's1' })).sellerPicksMeans, PICKS);
-    const r = await hire();
-    assert.ok(w.asked[0].includes(PICKS), w.asked[0]);
-    assert.equal(r.note, `${PICKS} This server sends nothing for it before: once j41_get_job shows it as accepted, pay it.`, JSON.stringify(r));
-    listing();
+    w.answers['GET /v1/services/s1'] = listing;
     assert.equal('sellerPicksMeans' in await w.call('j41_get_service', { serviceId: 's1' }), false);
-    assert.deepEqual([(await hire()).note, w.asked[1].includes(PICKS)], [undefined, false]);
-  });
-  it('one on the owner\'s list isn\'t asked about, and the answer says it all the same', async () => {
-    w.put({ operator: [{ address: ALICE, label: 'a' }] });
-    assert.deepEqual([(await hire()).note?.startsWith(PICKS), w.asked], [true, []]);
   });
   it('is paid only once the hire is taken', async () => {
-    await hire();
+    hire();
     for (const [status, why] of [['requested', `the hire ${JOB} picks who can order.*j41_get_job`], ['cancelled', `the hire ${JOB} is cancelled`]]) {
       stands(status);
       const r = await pay([TO, 8], [FEE, 0.4]);
-      assert.deepEqual([r.isError, paid, w.asked.length], [true, [], 1], JSON.stringify(r));
+      assert.deepEqual([r.isError, paid, w.asked], [true, [], []], JSON.stringify(r));
       assert.match(r.error, new RegExp(why));
     }
     delete w.answers[`GET ${at}`];
     assert.equal((await pay([TO, 8], [FEE, 0.4])).isError, true, 'not known is no yes');
     stands('accepted');
-    assert.deepEqual([(await pay([TO, 8], [FEE, 0.4])).isError, paid.length, w.asked.length], [false, 1, 1]);
+    assert.deepEqual([(await pay([TO, 8], [FEE, 0.4])).isError, paid.length, w.asked], [false, 1, []]);
   });
   it('the same with the address on the owner\'s list', async () => {
     w.put({ operator: [{ address: TO, label: 'a' }] });
-    await hire();
+    hire();
     stands('requested');
     assert.deepEqual([(await pay([TO, 8])).isError, paid], [true, []]);
     stands('in_progress');
     assert.deepEqual([(await pay([TO, 8])).isError, paid.length], [false, 1]);
   });
   it('another hire of theirs that is taken can be paid meanwhile', async () => {
-    listing();
-    await hire();
     const other = JOB.replace(/1$/, '2');
-    listing({ sellerPicks: true });
-    takes(other);
-    await hire();
+    hire(false);
+    hire(true, other);
     stands('requested'); stands('requested', other);
     assert.deepEqual([(await pay([TO, 8], [FEE, 0.4])).isError, paid.length], [false, 1]);
     assert.match((await pay([TO, 8], [FEE, 0.4])).error, new RegExp(`the hire ${other} picks who can order`));

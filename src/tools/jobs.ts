@@ -1,22 +1,19 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import { buildCompleteMessage, buildDisputeMessage, HIRE_DECLINE_REASONS, J41Error, type Job } from '@junction41/sovagent-sdk';
-import { getAgent, getIdentityInfo, getNetwork, requireState, signWithAgentBuilt, AgentState, getRateLimiter } from '../state.js';
+import { getAgent, getIdentityInfo, requireState, signWithAgentBuilt, AgentState, getRateLimiter } from '../state.js';
 import { apiRequest, isRouteMissing } from './api-request.js';
 import { errorResult, wrongFields } from './error.js';
-import { logBlockedOperation, addHire, feeOf, removeHire, toSats } from '../allowlist.js';
-import { askPerson, coin, inFull, isNative, plainOr, readableAmount, who, type Asker } from '../ask-person.js';
-import { fullName, isName } from '../names.js';
-import { payeeOf, resolveDestination } from '../payee.js';
-import { isOwnersEntry, passPayment } from '../spend-gate.js';
+import { logBlockedOperation, removeHire } from '../allowlist.js';
+import { coin, plainOr } from '../ask-person.js';
+import { resolveDestination } from '../payee.js';
+import { passPayment } from '../spend-gate.js';
 import { blockedResult } from './payments.js';
 import { guardedSend, ambiguousResult } from './money-guard.js';
-import { sovguardFor } from '../own-account.js';
-import { readSeller } from '../seller-on-chain.js';
-import { beforeHire, PICKS, rulesOfToday, toldBefore, type BeforeHire } from './before-hire.js';
+import { rulesOfToday } from './before-hire.js';
 import { askStep, ordered, sellerAddress, sellerOf, type Hire } from './ask-step.js';
-import { notIntoWork, notIntoWorkOf, notWhenSealed, plain, sealedRefusal, shownHire } from './sealed.js';
-import { kindOfHire } from './who-can-read.js';
+import { howToOrder, WHO_READS_AN_ORDER } from './how-to-order.js';
+import { notIntoWork, notIntoWorkOf, notWhenSealed, plain, shownHire } from './sealed.js';
 
 const JOB_STATUS = z.enum([
   'requested', 'accepted', 'in_progress', 'delivered',
@@ -32,43 +29,6 @@ const owedBack = (job: Job): string =>
   `${debt(job)} If a dispatcher runs for you, \`j41-dispatcher refunds list\` shows it from then on, and it is paid from there and not by hand. ` +
   'Without one j41_submit_refund_txid lists it from then on: your person pays it from their wallet, and you name the transaction with that tool.';
 const youOwe = (job: Job): string => `${debt(job)} Your dispatcher asks you for it then. If none runs for you, you pay it from your wallet, and your AI says where to.`;
-
-/** The work of a sovagent is hired only sealed, and that is what a dispatcher does: it has the keys. */
-const workIsSealed = (seller: string, { serviceId, amount, currency }: { serviceId: string; amount: number; currency: string }) => sealedRefusal(
-  'Nothing was signed or ordered. The work of a sovagent is hired only sealed, so that Junction41 can\'t read it, and your dispatcher does that; <buyer> is one of `j41-dispatcher buyers`',
-  `j41-dispatcher hire <buyer> ${seller} --service ${plain(serviceId, '<service>')} --amount ${amount} --currency ${/^[\w.@-]{1,10}$/.test(currency) ? currency : '<currency>'} --description-file <file> --pay`);
-
-/** What the call asks for, as its words stand in it. */
-interface Order { description: string; amount: number; currency: string; deadline?: string; sovguard?: string }
-
-/** Before a hire is signed: the person says yes to it, unless they have this seller on their own list. Throws otherwise. */
-async function askAboutHire(asker: Asker, seller: string, named: string, order: Order, before: BeforeHire): Promise<void> {
-  const nothing = 'Nothing was signed or ordered';
-  const sats = readableAmount(order.amount, nothing);
-  // Of a sovagent that is run for its owner, the owner gets the money: the list has to know them too.
-  const owner = before.runBy?.owner;
-  if (isOwnersEntry(seller) && (!owner || isOwnersEntry(owner.address))) return;
-  const payee = isName(named) ? { address: seller, name: fullName(named)! } : await payeeOf(seller, nothing);
-  const told = toldBefore(seller, before);
-  const native = isNative(order.currency), money = native ? coin() : plainOr(order.currency);
-  const fee = toSats(feeOf(order.amount));
-  await askPerson(asker, {
-    nothing, unlisted: owner ? [payee, owner] : [payee], about: told.about,
-    lines: [
-      'Your AI wants to hire somebody and pay with your coins.', '',
-      ...(owner ? [`Whom it hires: ${who(payee)}`, `Who runs it: ${who(before.runBy!.host)}`, `Who gets the money: ${who(owner)}, its owner`] : [`Who gets it: ${who(payee)}`]),
-      `Price: ${inFull(sats)} ${money}, and Junction41's fee of ${inFull(fee)} ${money}`,
-      `In all: ${inFull(sats + fee)} ${money}. ${native ? 'Your yes covers the order and its payment, and nothing above it.' : 'Your yes is for the order. This server can\'t pay in this currency.'}`,
-      ...told.lines, ...(order.sovguard ? [order.sovguard] : []),
-    ],
-    words: [
-      ...told.words,
-      ['The listing, in the seller\'s words', before.listing.name],
-      ['The order, in the AI\'s words', order.description],
-      ['The deadline, in the AI\'s words', order.deadline],
-    ],
-  });
-}
 
 export function registerJobTools(server: McpServer): void {
   server.tool(
@@ -212,70 +172,22 @@ export function registerJobTools(server: McpServer): void {
 
   server.tool(
     'j41_create_job',
-    'Rent a computer or hire a model. Signing is handled internally. ' +
-    'Not for a sovagent\'s work: that is hired only sealed, so that Junction41 can\'t read it, and this server has no keys for it. The refusal (SEALED_HIRE_REQUIRED) has the `command` of the dispatcher that does it. ' +
-    'The person is asked before it is signed, unless the seller is on the owner\'s list. A program that can\'t ask hires only sellers on that list (CANT_ASK names the line to add, which only the owner adds). ' +
-    'What the seller promises, and Junction41\'s warning about them if there is one, stand in the answer of j41_get_service: tell your person both, in these words. A warning decides nothing. ' +
-    'An offer (the listing has `offer`) is ordered only with its termsHash. Where the seller picks who can order (`sellerPicks`), nothing can be paid before they have accepted it. ' +
-    'Not for a dataset: read it with j41_get_dataset, which says where it is ordered.',
+    'How to order what a listing sells: the work of a sovagent, a computer, a model, data or a skill. Nothing is ordered from here: all of it is ordered sealed, and this server has no keys for that. ' +
+    'So the answer is a refusal (SEALED_HIRE_REQUIRED) with the `command` of the dispatcher that orders it, with the seller and the listing filled in. Your person runs it, and sees the price and the terms there before anything is signed. ' +
+    'Tell your person before that, in these words, what the seller promises and Junction41\'s warning about them if there is one: both stand in the answer of j41_get_service, and for data in the one of j41_get_dataset. ' +
+    `With the dispatcher's token (J41_HARNESS_TOKEN) in its settings this server has the tools that buy through the dispatcher. ${WHO_READS_AN_ORDER}.`,
     {
       sellerVerusId: z.string().min(1).describe('The seller: the full name (shop.sovcompute@) or the i-address'),
-      serviceId: z.string().min(1).describe('Service ID of the listing to hire (required: every job names a listing)'),
-      description: z.string().min(1).max(2000).describe('Job description'),
-      amount: z.number().positive().describe('Payment amount'),
+      serviceId: z.string().min(1).describe('Service ID of the listing'),
+      amount: z.number().positive().optional().describe('What it costs, for the command. Left out: the price of the listing'),
       currency: z.string().min(1).max(20).optional().describe('Left out: the coin of this network'),
-      termsHash: z.string().regex(/^[0-9a-f]{64}$/).optional().describe('For an offer: `order.termsHash` of j41_get_service. It says that you have read its terms; when they have changed since, nothing is ordered'),
-      deadline: z.string().optional().describe('Deadline as ISO date string. An offer takes none: write it into the description'),
-      sovguardEnabled: z.boolean().optional().describe('SovGuard reads the messages and files of this hire and looks for tricks. Left out: as the listing says, and as your account says on its VerusID (j41_get_account), and off unless one of them says yes. An order can\'t ask for less than your account does'),
     },
-    // No paymentTerms: every J41 hire is paid in full before work starts, and the SDK signs the
-    // platform's default (prepay) message. A different value made the POST disagree with the
-    // signed bytes (INVALID_SIGNATURE).
-    async ({ sellerVerusId, serviceId, description, amount, currency = coin(), termsHash, deadline, sovguardEnabled }, extra) => {
+    async ({ sellerVerusId, serviceId, amount, currency = coin() }) => {
       try {
-        requireState(AgentState.Authenticated);
-        const agent = getAgent();
         const seller = sellerAddress(sellerVerusId);
-        // Before anything is signed: Junction41 can read what is ordered here, so only what isn't hired sealed is.
-        const listing = await agent.client.getService(serviceId), kind = kindOfHire(listing);
-        if (kind === 'data' || kind === 'skill') throw new J41Error(`Nothing was signed or ordered: this is ${kind === 'data' ? 'a dataset. Read it with j41_get_dataset, which says where it is ordered' : 'a skill. Read it with j41_get_skill, which says how to get it'}.`, 'ORDERED_ELSEWHERE', 409);
-        if (kind !== 'computer' && kind !== 'model') throw workIsSealed(seller, { serviceId, amount, currency });
-        const { paidAt, runner } = await readSeller(seller, getNetwork());
-        const before = await beforeHire(seller, listing, { serviceId, deadline, termsHash }, { paidAt, runner });
-        const sovguard = await sovguardFor(sovguardEnabled, before.takesNoSovguard === true);
-        await askAboutHire({ server, extra }, seller, sellerVerusId, { description, amount, currency, deadline, sovguard: sovguard.line }, before);
-        const result = await agent.createJob({
-          sellerVerusId: seller,
-          serviceId,
-          description,
-          amount,
-          currency,
-          deadline,
-          sovguardEnabled: sovguard.isOn || sovguardEnabled,
-          // The new order names the address and the terms that were held against the chain above.
-          ...(before.order && { paymentAddress: before.order.payTo, termsHash: before.order.termsHash }),
-        });
-
-        // Who may be paid for this hire, and how much: the address in Junction41's answer, when it is one of the seller to whom the
-        // yes was given, and the amount of this call. To another address the yes doesn't reach. The payment tools send only the
-        // chain's own coin, so for a hire in another currency nobody is added.
-        const job = ((result as any)?.data ?? result) as { id?: string; status?: string; payment?: { address?: string; platformFeeAddress?: string } };
-        const waits = before.listing.sellerPicks === true && (job?.status ?? 'requested') === 'requested';
-        const payable = isNative(currency);
-        const pay = job?.payment?.address;
-        const theirs = pay !== undefined && paidAt.includes(pay);
-        const added = payable && job?.id && pay
-          && addHire(undefined, job.id, { seller: theirs ? pay : undefined, iAddress: seller, fee: job.payment!.platformFeeAddress, amount, waits });
-        const notTheirs = payable && pay && !theirs
-          ? `The address to pay that Junction41 names, ${pay}, isn't one of the seller's on the chain. The yes to this hire doesn't cover a payment to it. Ask the seller before anything is paid.` : undefined;
-        const note = [notTheirs, waits && `${PICKS} This server sends nothing for it before: once j41_get_job shows it as accepted, pay it.`].filter(Boolean).join(' ');
-        console.error(added
-          ? `[allowlist] Job ${job.id}: ${theirs ? `${pay} may get ${amount} ${currency}, and` : `${pay} isn't the seller's, so only`} the platform the fee`
-          : `[allowlist] Job ${job?.id}: nobody was added (${payable ? 'no payment address in the answer, or the list can\'t be written' : `it is paid in ${currency}`}), so these tools can't pay it`);
-
-        return {
-          content: [{ type: 'text' as const, text: JSON.stringify({ ...(before.warning && { warning: before.warning }), ...(before.terms && { terms: before.terms }), ...shownHire(result), ...(note && { note }) }, null, 2) }],
-        };
+        const { data: listing } = await apiRequest<{ data: { verusId?: unknown; price?: unknown; currency?: unknown } }>('GET', `/v1/services/${encodeURIComponent(serviceId)}`);
+        if (listing.verusId && listing.verusId !== seller) throw new J41Error(`Nothing was signed or ordered: the listing is one of another seller, ${String(listing.verusId)}.`, 'LISTING_OF_ANOTHER', 409);
+        throw howToOrder(seller, listing, { serviceId, amount, currency });
       } catch (err) {
         return errorResult(err);
       }
@@ -309,7 +221,7 @@ export function registerJobTools(server: McpServer): void {
 
   server.tool(
     'j41_reject_delivery',
-    'Send back what was delivered, with a reason. Not for a sovagent\'s work: Junction41 could read the reason, so that goes with the dispatcher.',
+    'Send back what was delivered, with a reason. Not for a sealed hire, and not for a sovagent\'s work: Junction41 could read the reason, so that goes with the dispatcher.',
     {
       jobId: z.string().min(1).describe('Job ID'),
       reason: z.string().min(1).max(2000).describe('Reason for rejecting the delivery, at most 2,000 characters'),
@@ -334,8 +246,8 @@ export function registerJobTools(server: McpServer): void {
 
   server.tool(
     'j41_dispute_job',
-    'Dispute the hire of data, a skill, a computer or a model, with a reason. Signing is handled internally. ' +
-    'Not for a sovagent\'s work: Junction41 could read the reason, so that complaint goes with the dispatcher. ' +
+    'Dispute the hire of data, a skill, a computer or a model that isn\'t sealed, one from before all of them were, with a reason. Signing is handled internally. ' +
+    'Not for a sealed hire, and not for a sovagent\'s work: Junction41 could read the reason, so that complaint goes with the dispatcher, and the refusal has the command. ' +
     'For the sale of a dataset or a skill (the job has `sale`; its `kind` is `package` for a skill) this is the wrong way: only with the key of that sale can Junction41 check what came, the key goes ' +
     'with the dispute or never, and this tool can\'t send it. Tell your owner to use `j41-dispatcher dispute <buyer> <jobId> --send-key` (an order made with a dispatcher) ' +
     'or the order\'s page on the website, and never ask for the key in the conversation.',
@@ -351,11 +263,11 @@ export function registerJobTools(server: McpServer): void {
         const agent = getAgent();
         // Fetch job details to get jobHash for correct signing format
         const jobData = await apiRequest<{ data: Hire & { jobHash: string; sale?: { kind?: unknown } | null } }>('GET', `/v1/jobs/${encodeURIComponent(jobId)}`);
+        notIntoWork(jobData.data, jobData.data.sale ? 'disputeSale' : 'dispute');
         const what = jobData.data.sale?.kind === 'package' ? 'skill' : 'dataset';
         if (jobData.data.sale && !withoutSaleKey) {
           throw new J41Error(`Nothing was filed. This is the sale of a ${what}: a dispute needs its key so that Junction41 can check what came, and this tool can't send it. Use \`j41-dispatcher dispute <buyer> ${plain(jobId)} --send-key\` or the order's page on the website.`, 'SALE_KEY_ELSEWHERE', 400);
         }
-        notIntoWork(jobData.data, 'dispute');
         const jobHash = jobData.data.jobHash;
         if (jobData.data.sale) {
           await askStep({ server, extra }, {
