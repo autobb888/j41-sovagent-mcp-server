@@ -1,5 +1,5 @@
 import { createRequire } from 'node:module';
-import { HireTextError, J41Error, RegistrationTimeoutError } from '@junction41/sovagent-sdk';
+import { HireTextError, IdentityWriteError, J41Error, RegistrationTimeoutError } from '@junction41/sovagent-sdk';
 
 /** Here a tool does that. */
 const SIGN_IN = 'Your login has run out, or there was none: it holds for an hour. Call j41_authenticate, and repeat this.';
@@ -28,6 +28,8 @@ export function wrongFields(err: unknown): { field: string; message: string }[] 
  */
 /** 503 codes that mean "the answer is unknown, retry" (authenticity reads and verification). */
 const AUTHENTICITY_UNAVAILABLE_CODES = ['IDENTITY_LOOKUP_UNAVAILABLE', 'VERIFICATION_UNAVAILABLE'];
+/** The coins are there, and are being spent in a transaction that has no block yet. The message says so, for an update of a VerusID and for a payment. */
+const COINS_WAIT = 'COINS_WAIT_FOR_BLOCK';
 
 export function errorResult(err: unknown) {
   const message = err instanceof Error ? err.message : String(err);
@@ -42,6 +44,9 @@ export function errorResult(err: unknown) {
     if (details.length) result.details = details;
   }
   if (err instanceof HireTextError) result.code = err.code; // a signed text that can't be read, or a value that doesn't go into one
+  const { code } = (err ?? {}) as { code?: unknown };
+  if (err instanceof IdentityWriteError || code === COINS_WAIT || code === 'COINS_HOLD_MORE') result.code = code; // found before anything went out
+  if (code === COINS_WAIT) result.retryable = true;
   // A registration takes longer than a call can wait, or Junction41 has nothing left to pay for names with. It goes on by itself, and the same call finds it again.
   if (err instanceof RegistrationTimeoutError) {
     if (!err.waits) result.error = `The registration of ${err.identityName} isn't in a block yet.`;

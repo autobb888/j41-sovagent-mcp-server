@@ -645,6 +645,21 @@ describe('a name', () => {
   });
 });
 
+describe('too few coins', () => {
+  it('has a code, so that an AI tells coins that wait for a block from none at all', async () => {
+    const { IdentityWriteError } = await import('@junction41/sovagent-sdk');
+    const { errorResult } = await import('../src/tools/error.js');
+    const said = (e: Error) => JSON.parse(errorResult(e).content[0].text);
+    const waits = 'Your coins are waiting for the next block. Try again in a minute or two. Nothing was';
+    for (const e of [new IdentityWriteError('COINS_WAIT_FOR_BLOCK' as 'IDENTITY_TOO_LARGE', `${waits} written.`), Object.assign(new Error(`${waits} sent.`), { code: 'COINS_WAIT_FOR_BLOCK' })]) {
+      assert.deepEqual(said(e), { error: e.message, code: 'COINS_WAIT_FOR_BLOCK', retryable: true });
+    }
+    assert.deepEqual(said(Object.assign(new Error('They hold another currency too'), { code: 'COINS_HOLD_MORE', need: 5 })), { error: 'They hold another currency too', code: 'COINS_HOLD_MORE' });
+    assert.deepEqual(said(new IdentityWriteError('IDENTITY_TOO_LARGE', 'Too large')), { error: 'Too large', code: 'IDENTITY_TOO_LARGE' });
+    assert.deepEqual(said(Object.assign(new Error('No such file'), { code: 'ENOENT' })), { error: 'No such file' });
+  });
+});
+
 describe('what an account says of itself', () => {
   /** What a Junction41 from before answers to an address that it doesn't have. */
   const NO_ROUTE = () => ({ status: 404, body: { error: { code: 'NOT_FOUND', message: 'Route GET /v1/accounts/x not found' } } });
