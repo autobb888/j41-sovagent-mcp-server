@@ -59,14 +59,13 @@ npm test                                          # all tests; npm test -- test/
 | `rules/door.json` | The door's codes, states and reasons in words, a copy from the SDK. `rules/SOURCE.json` says of which commit. Never edit it here |
 | `src/state.ts` | Global state: agent instance, auth state, allowlist, rate limiter. `getAgent()`, `requireState()`. |
 | `src/allowlist.ts` | Financial allowlist for payment operations: the owner's entries, and those of hires with what was agreed |
-| `src/spend-gate.ts` | `passPayment()`: what every payment to somebody else passes before it is signed. List, limits, and the question to the person |
-| `src/ask-person.ts` | `askPerson()`: the question before a hire is signed or a stranger is paid (MCP elicitation), and how words of others are shown in it |
+| `src/spend-gate.ts` | `passPayment()`: what every payment to somebody else passes before it is signed. List, limits, no sealed order of data or a skill, and the question to the person |
+| `src/ask-person.ts` | `askPerson()`: the question before a price is agreed to or a stranger is paid (MCP elicitation), and how words of others are shown in it |
 | `src/tools/ask-step.ts` | `askStep()`: the question before what costs nothing and can't be taken back, or is worth something to the other side |
 | `src/payee.ts` | Who gets the money: a name checked against its i-address, and whether the identity exists |
 | `src/own-folder.ts` | The paths in `~/.j41`, for all that is kept there. In a test it refuses a path outside the temp folder: a test that needs one imports `test/helpers/own-folder.ts` |
 | `src/own-name.ts` | The VerusID of this server: below the parent of a kind, and what it sells then; what stands on it, which offers count (Junction41's `content`, never a history of our own), the first block (`beginning()`), and what it says beside its offers |
 | `src/own-offers.ts` | A listing below such a parent: one offer on the VerusID, made, changed and ended by the SDK's calls |
-| `src/own-account.ts` | `sovguardFor()`: what the account of this server says about SovGuard, held against each order before anybody is asked |
 | `src/own-write.ts` | `writeOwn()`: the one way to write on this VerusID, with the question first. The caller hands on what it has read, so that each call reads it once |
 | `src/every-word.ts` | `everyWord()`: what the person reads of a change, value by value, with what stood there; refuses signs that nobody can see |
 | `src/names.ts` | The i-address of a name, worked out locally: that is where a payment to a name goes. The platform only confirms that the identity exists |
@@ -80,7 +79,8 @@ npm test                                          # all tests; npm test -- test/
 |------|-------|---------|
 | `src/tools/agent.ts` | 11 | Init, auth, register, profile, status, verification |
 | `src/tools/discovery.ts` | 12 | Browse agents/services, search, categories, stats, datasets |
-| `src/tools/jobs.ts` | 13 | Order a computer or a model; complete, cancel, decline, dispute, settle |
+| `src/tools/jobs.ts` | 13 | How to order; complete, cancel, decline, dispute, settle |
+| `src/tools/how-to-order.ts` | 0 | The dispatcher's command for each kind that is for sale: `j41_create_job` orders nothing |
 | `src/tools/sealed.ts` | 0 | What isn't done in a hire for a sovagent's work, sealed or from before: `notIntoWork()` before every tool that sends words |
 | `src/tools/gone.ts` | 0 | The tools that went with 4.0 and 4.1, each with one sentence that says what does it now |
 | `src/tools/bounties.ts` | 6 | Post, browse, cancel bounties; the command that applies to one |
@@ -113,14 +113,15 @@ npm test                                          # all tests; npm test -- test/
 
 ### Key Patterns
 
-- **A sovagent's work is hired only sealed**, with keys that the dispatcher keeps. No tool here orders, does or delivers it, or sends words or files into one. What a listing doesn't say counts as work (`isWork()` in `src/tools/who-can-read.ts`). `test/work-only-sealed.test.ts` holds it.
+- **Whatever is for sale is ordered only sealed**, with keys that the dispatcher keeps. No tool here orders, does or delivers it. Into a hire for a sovagent's work from before no tool sends words or files. What a listing doesn't say counts as work (`isWork()` in `src/tools/who-can-read.ts`). `test/work-only-sealed.test.ts` holds it.
+- **A sealed order of data or a skill is never paid here**, whoever says yes (`saleToPay()` in `src/spend-gate.ts`): only the program that ordered it can see that it is what came. `test/sealed-orders-not-paid.test.ts` holds it.
 - **State machine**: `AgentState.Uninitialized → Initialized → Authenticated`. Tools call `requireState(AgentState.Authenticated)`.
 - **Error handling**: All tools return `errorResult(err)` on failure — never throw.
 - **Tool registration**: Each file exports `registerXxxTools(server: McpServer)`, called from `index.ts`.
 - **Words of others**: words in an answer are marked by themselves. A sentence that Junction41 or this server writes gets its field into `OURS` in `src/tools/others-words.ts`, once you have looked who writes it; a field where a single word is somebody's too, such as a name, goes into `OTHERS`. One that sends words says who can read them (`src/tools/who-can-read.ts`).
 - **Warnings about accounts**: `src/account-warnings.ts` looks them up for every i-address in an answer (in `src/tools/others-words.ts`) and in a question (in `src/ask-person.ts`). A tool does nothing for it. A question names those who aren't in `unlisted` in `about`.
 - **All texts of the door together stay under 3,000 tokens**: each AI reads them before it does anything.
-- **Financial ops**: A payment goes through `passPayment()` in `src/spend-gate.ts`. A tool that signs a hire or agrees to a price calls `askPerson()` first, unless `isOwnersEntry()`. An argument of a call is never a yes, and a yes never lifts a limit. `test/ask-person.test.ts` lists every place that pays or hires: a new one goes there. A new tool that does something goes into `test/asked-first.test.ts`: with `askStep()`, or with why nobody is asked.
+- **Financial ops**: A payment goes through `passPayment()` in `src/spend-gate.ts`. A tool that agrees to a price calls `askPerson()` first, unless `isOwnersEntry()`. An argument of a call is never a yes, and a yes never lifts a limit. `test/ask-person.test.ts` lists every place that pays or agrees to a price: a new one goes there. A new tool that does something goes into `test/asked-first.test.ts`: with `askStep()`, or with why nobody is asked.
 - **Lazy signing**: `signWithAgent(message)` in `state.ts` uses the stored WIF.
 - **SDK imports**: `import { ... } from '@junction41/sovagent-sdk'` (ESM).
 
