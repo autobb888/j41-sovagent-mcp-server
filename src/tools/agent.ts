@@ -7,8 +7,8 @@ import { junction41Url, ownKey, refuseGoneArguments } from '../own-settings.js';
 import { iAddressOf, isName, type Network } from '../names.js';
 import type { Asker } from '../ask-person.js';
 import { everyWord } from '../every-word.js';
-import { after, beginning, changedProfile, different, firstContent, ownSeller, PROFILE_FIELDS, saysAsSeller, toldSeller, type OwnSeller } from '../own-name.js';
-import { ASKED_TOO, askToWrite, SHOWN, writeOwn } from '../own-write.js';
+import { after, beginning, changedProfile, different, firstContent, firstTime, ownSeller, PROFILE_FIELDS, saysAsSeller, toldSeller, type OwnSeller } from '../own-name.js';
+import { ASKED_TOO, askToWrite, send, SHOWN, writeOwn } from '../own-write.js';
 import { addOffer, noOfferHere, OFFER } from '../own-offers.js';
 import { apiRequest } from './api-request.js';
 import { errorResult } from './error.js';
@@ -41,7 +41,7 @@ function saysWhat(nothing: string, own: OwnSeller, change: Record<string, string
   const has = (key: string) => Object.hasOwn(change, keyAddress(key, getNetwork())), paidAt = now['where buyers pay'];
   return {
     lines: [
-      ...(has('listing.since') ? ['It is the first time: from then on what you offer there counts.'] : []),
+      ...firstTime(own, change, nothing),
       ...(has('listing.since') || has('listing.status') ? [OPEN[String(now.status)]] : []),
       ...(has('listing.payaddress') ? [paidAt ? 'Your buyers pay to another address then. It stands below: it has to be yours.' : 'Your buyers pay to your VerusID itself then.'] : []),
       ...(cantBeHired ? [cantBeHired] : []),
@@ -63,11 +63,13 @@ async function registerSeller(asker: Asker, own: OwnSeller, { name, description,
     });
   }
   const { agentId } = await agent.registerWithJ41({ name, description }, own.data);
+  const listed = 'Junction41 has listed it, but nothing of this stands on its VerusID yet';
   let txid: string | undefined;
-  try { if (isWritten) ({ txid } = await agent.writeContent(change, own.data)); } catch (e) {
-    if ((e as { broadcastAmbiguous?: unknown }).broadcastAmbiguous) throw e; // it may have gone out, and that says it better
+  try { if (isWritten) ({ txid } = await send(own, change, listed)); } catch (e) {
+    // These say it better: it may have gone out, or the VerusID changed.
+    if ((e as { broadcastAmbiguous?: unknown }).broadcastAmbiguous || (e as J41Error).code === 'CHANGED_MEANWHILE') throw e;
     const { message, code = 'NOT_WRITTEN', statusCode = 502 } = e as J41Error;
-    throw new J41Error(`Junction41 has listed it, but nothing of this stands on its VerusID yet: ${message.replace(/\.$/, '')}. Call j41_register_agent again: it writes what is missing.`, code, statusCode);
+    throw new J41Error(`${listed}: ${message.replace(/\.$/, '')}. Call j41_register_agent again: it writes what is missing.`, code, statusCode);
   }
   const notWritten = Object.entries({
     type, models, 'network.capabilities': network?.capabilities, 'network.endpoints': others.length ? others : undefined, 'network.protocols': network?.protocols, 'profile.category': profile?.category, 'profile.avatar': profile?.avatar, ...more,

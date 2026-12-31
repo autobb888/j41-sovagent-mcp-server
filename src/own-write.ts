@@ -1,6 +1,6 @@
 // The one way in which this server writes on its VerusID by itself: the person reads every word and says yes, then it goes out as one transaction. Everybody can read it
 // for ever, and the other side of a hire writes into the conversation of the AI too, so what the AI says of its person is no yes.
-import { FOR_EVER } from '@junction41/sovagent-sdk';
+import { FOR_EVER, J41Error } from '@junction41/sovagent-sdk';
 import type { Asker } from './ask-person.js';
 import type { Own } from './own-name.js';
 import { getAgent } from './state.js';
@@ -14,9 +14,25 @@ export const ASKED_TOO = 'Below the parent of a kind they are asked as well, wit
 
 export const askToWrite = (asker: Asker, { lines, ...step }: Step): Promise<void> => askStep(asker, { ...step, lines: [lines[0], FOR_EVER, '', ...lines.slice(1)] });
 
-/** `content`: address -> values, and none for what is taken away. It is written over what `own` says stands there; an update that came in between lets this one fail. */
+/** What a node says of a transaction that spends what another one has spent. It can also give no reason; -27 is one that is in a block already. */
+const SPENT = /inputs-spent|missingorspent|already spent|missing ?inputs|conflict|^(?!-27)[\s\d-]*$/i;
+
+/**
+ * One transaction, made from what `own` says stands there. An update that came in between has spent that, so then this one fails and can't write over it.
+ * `not`: what the answer begins with then.
+ */
+export async function send(own: Own, content: Record<string, string[]>, not: string): Promise<{ txid: string }> {
+  try { return await getAgent().writeContent(content, own.data); } catch (e) {
+    const { code, detail } = e as { code?: unknown; detail?: unknown };
+    if (code !== 'TX_REJECTED' || !SPENT.test(String(detail ?? ''))) throw e;
+    const why = `${not}: your VerusID was changed while you were asked, or what was written last isn't in a block yet. Wait a minute or two, and call this again: it starts from what stands there then.`;
+    throw Object.assign(new J41Error(why, 'CHANGED_MEANWHILE', 409), { detail });
+  }
+}
+
+/** `content`: address -> values, and none for what is taken away. */
 export async function writeOwn(asker: Asker, own: Own, { content, ...step }: Step & { content: Record<string, string[]> }): Promise<{ txid: string; shown: string }> {
   await askToWrite(asker, step);
-  const { txid } = await getAgent().writeContent(content, own.data);
+  const { txid } = await send(own, content, step.nothing);
   return { txid, shown: SHOWN };
 }

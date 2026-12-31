@@ -44,6 +44,16 @@ function contentOf(updates: Update[], parent: string): OffersContent | undefined
   } as OffersContent;
 }
 
+/** Junction41's answer to a transaction that its node doesn't take. */
+export const rejected = (detail?: string) => ({ status: 400, body: { error: { code: 'TX_REJECTED', message: 'Transaction rejected by the network', ...(detail && { detail }) } } });
+/** Another program with the same key writes this on the VerusID now. */
+export function writesToo(answers: Record<string, unknown>, key: { address: string; wif: string }, content: Content): void {
+  const ask = (at: string, ...args: unknown[]) => (answers[at] as (...given: unknown[]) => { body: any })(...args).body.data;
+  const identityData = ask('GET /v1/me/identity/raw', undefined, undefined, { 'X-J41-Client': 'sovagent-sdk/2.27.0', 'X-J41-Reads': 'offers-1' }) as RawIdentityData;
+  const coins = { txid: '33'.repeat(32), vout: 0, satoshis: 5_000_000, address: key.address };
+  ask('POST /v1/tx/broadcast', { rawhex: buildIdentityUpdateTx({ wif: key.wif, identityData, utxos: [coins], vdxfAdditions: content, expiryHeight: identityData.blockHeight + 100 }) });
+}
+
 const refuses = (message: string) => ({ status: 409, body: { error: { code: 'KEY_NAMES_TOO_NEW', message } } });
 /**
  * Junction41's answers about it. `updates`: what each of its updates wrote, the oldest first, each a block after the other. They are made by the SDK's own writer, as
@@ -72,7 +82,12 @@ export function answersAbout(name: string, key: { address: string; wif: string }
     },
     'GET /v1/tx/info': () => ({ body: { data: { blockHeight: tip, chain: 'VRSCTEST' } } }),
     'GET /v1/tx/utxos': { address: key.address, utxos: [coins] },
-    'POST /v1/tx/broadcast': (body: { rawhex: string }) => ({ body: { data: { txid: take(body.rawhex, ++tip) } } }),
+    // As a node does: an update that isn't made from the newest one spends what is spent already.
+    'POST /v1/tx/broadcast': (body: { rawhex: string }) => {
+      const spends = transaction(body.rawhex).ins.map((one: { hash: Buffer }) => Buffer.from(one.hash).reverse().toString('hex'));
+      if (!spends.includes(chain.at(-1)!.txid)) return rejected('-26 - 18: bad-txns-inputs-spent');
+      return { body: { data: { txid: take(body.rawhex, ++tip) } } };
+    },
   };
 }
 

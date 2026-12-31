@@ -3,9 +3,9 @@
 // what the seller doesn't say isn't in it.
 import { J41Error, keyAddress, lengthWords, OFFER_KINDS, OfferError, offerMinutes, priceNow, readOffer, termsLines, termsOf, writeOffer, type Offer, type SellerKind } from '@junction41/sovagent-sdk';
 import { z } from 'zod';
-import { coin, plainOr, type Asker } from './ask-person.js';
+import { coin, isNative, plainOr, type Asker } from './ask-person.js';
 import { everyWord } from './every-word.js';
-import { beginning, ownOffers, toldSeller, type OwnOffer, type OwnSeller, type Told } from './own-name.js';
+import { beginning, firstTime, ownOffers, toldSeller, type OwnOffer, type OwnSeller, type Told } from './own-name.js';
 import { writeOwn } from './own-write.js';
 import { minutesOf, sessionLengthRefusal } from './session-length.js';
 import { getNetwork } from './state.js';
@@ -93,9 +93,10 @@ function valueOf(kind: SellerKind, offer: Offer, known: string[]): string {
 /** What one hire of it costs, for how long. */
 function priceLine(offer: Offer): string {
   if (offer.data || offer.skill) return 'Its prices stand in its catalog.';
-  const price = (offer.price ?? []).map((p) => `${p.amount} ${plainOr(p.currency)}`).join(' or '), minutes = offerMinutes(offer);
-  if (offer.model) return `It is paid by use, in ${plainOr(offer.model.currency)}${price && `, at least ${price}`}.`;
-  return `It costs ${price}${minutes ? ` for ${lengthWords(minutes)}` : ''}.`;
+  const all = offer.price ?? [], own = all.filter((p) => isNative(p.currency)), [counts, others] = own.length === 1 ? [own, all.filter((p) => p !== own[0])] : [all, []];
+  const said = (prices: typeof all, or: string) => prices.map((p) => `${p.amount} ${plainOr(p.currency)}`).join(or), price = said(counts, ' or '), minutes = offerMinutes(offer);
+  const only = others.length ? ` Only this price counts, not what else stands in it: ${said(others, ', ')}.` : '';
+  return `${offer.model ? `It is paid by use, in ${plainOr(offer.model.currency)}${price && `, at least ${price}`}` : `It costs ${price}${minutes ? ` for ${lengthWords(minutes)}` : ''}`}.${only}`;
 }
 const STATUS: Record<Offer['status'], string> = {
   active: 'It is for sale then.', inactive: 'Nobody can order it until it is switched on again.', retired: 'It is over for good: nobody can order it any more, and nothing comes back under its id.',
@@ -119,7 +120,7 @@ async function write(asker: Asker, own: OwnSeller, does: keyof typeof DOES, hex:
   const { txid, shown } = await writeOwn(asker, own, {
     nothing: NOTHING, content: { ...starts, [keyAddress('listing.offer', getNetwork())]: [...others, hex] },
     lines: [
-      `Your AI wants to ${DOES[does]} your VerusID: ${plainOr(offer.id)}.`, ...(Object.keys(starts).length ? ['It is the first time: from then on what you offer there counts.'] : []), STATUS[offer.status],
+      `Your AI wants to ${DOES[does]} your VerusID: ${plainOr(offer.id)}.`, ...firstTime(own, starts, NOTHING, offer.id), STATUS[offer.status],
       ...(isOver ? [] : [priceLine(offer), ...(no ? [no] : []), '', 'What you promise in it, as a buyer reads it:', ...termsLines(terms, { coin: coin() }).map((line) => `- ${line}`)]),
     ],
     words: [...(starts[NAME] ? [['The name that people see of you', own.data.identity.name] as [string, unknown]] : []), ...(was?.offer ? [['Its name', was.offer.name] as [string, unknown]] : []), ...everyWord(NOTHING, says, was?.offer ? { ...was.offer, v: undefined } : {})],

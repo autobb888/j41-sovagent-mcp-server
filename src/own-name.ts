@@ -78,6 +78,13 @@ export function beginning(own: OwnSeller): Record<string, string[]> {
   return { ...all, ...(!valuesOf(own.content, 'listing.displayname').length && { [NAME]: name }) };
 }
 
+/** For the question about an update that begins it: what stood there before counts from then on too. `but`: the offer that the question is about anyway. */
+export function firstTime(own: OwnSeller, change: Record<string, string[]>, nothing: string, but?: string): string[] {
+  if (!Object.hasOwn(change, keyAddress('listing.since', getNetwork()))) return [];
+  const too = ownOffers(own, nothing).filter(({ id, offer }) => id !== but && offer && offer.status !== 'retired').map(({ id }) => id);
+  return [`It is the first time: from then on what you offer there counts.${too.length ? ` That goes for what stands there already too: ${too.join(', ')}.` : ''}`];
+}
+
 /** What of `content` doesn't stand there like that already. No values: what is taken away. */
 export function different({ content: stands }: Own, content: Record<string, string[]>): Record<string, string[]> {
   return Object.fromEntries(Object.entries(content).filter(([key, values]) => {

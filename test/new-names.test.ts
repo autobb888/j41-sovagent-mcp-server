@@ -5,7 +5,7 @@ import { describe, it, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { FOR_EVER, accountContent, buildJobRequestMessage, hireRef, keyAddress, readHireV1, readOffer, sellerContent, whoCanRead, writeOffer, type Offer } from '@junction41/sovagent-sdk';
 import { iAddressOf } from '../src/names.js';
-import { HEIGHT, answersAbout, identityOf, txidsIn, writtenBy, type Content } from './helpers/own-id.js';
+import { HEIGHT, answersAbout, identityOf, rejected, txidsIn, writesToo, writtenBy, type Content } from './helpers/own-id.js';
 import { ALICE, BOB, JOB, ME, ME_KEY, offered, program, type World } from './helpers/program.js';
 
 const K = (name: string) => keyAddress(name, 'verustest');
@@ -377,6 +377,60 @@ describe('what stands there for ever is asked about first', () => {
       assert.deepEqual([r.isError, w.asked, w.posted], [true, [], []], `${tool}: ${JSON.stringify(r)}`);
       assert.match(r.error, /can't be seen \(U\+200B\)/, tool);
     }
+  });
+
+  it('when the VerusID changed while the person was asked, nothing is written, and the answer says why and that calling again helps', async () => {
+    const LISTED = /^Junction41 has listed it, but nothing of this stands on its VerusID yet: your VerusID was changed while you were asked/, NOTHING = /^Nothing was written: your VerusID was changed while you were asked, or what was written last isn't in a block yet\. Wait a minute or two, and call this again/;
+    const calls: [string, object, RegExp][] = [
+      ['j41_register_service', { name: 'Two cards', price: 1, turnaround: '1 hour' }, NOTHING], ['j41_update_service', { serviceId: 'card', price: 1 }, NOTHING], ['j41_delete_service', { serviceId: 'card' }, NOTHING],
+      ['j41_update_profile', { fieldsToUpdate: { description: 'By the hour' } }, NOTHING], ['j41_write_account', { sovguard: 'none' }, NOTHING], ['j41_register_agent', { name: 'Our shop' }, LISTED],
+    ];
+    for (const [tool, args, says] of calls) {
+      await started();
+      w.reply = () => { writesToo(w.answers, ME_KEY, sellerContent({ parent: COMPUTER, name: 'My shop', tags: ['by-another-program'] }, 'verustest')); return { action: 'accept', content: { yes: true } }; };
+      const r = await w.call(tool, args);
+      assert.deepEqual([r.isError, r.code, r.detail, r.whatToDo], [true, 'CHANGED_MEANWHILE', '-26 - 18: bad-txns-inputs-spent', undefined], `${tool}: ${JSON.stringify(r)}`);
+      assert.match(r.error, says);
+      w.reply = () => ({ action: 'accept', content: { yes: true } });
+      assert.equal((await w.call(tool, args)).isError, false, tool);
+      assert.deepEqual(sent().at(-1)![K('listing.profile.tags')], sellerContent({ parent: COMPUTER, name: 'x', tags: ['by-another-program'] }, 'verustest')[K('listing.profile.tags')], 'and what the other one wrote stays');
+    }
+  });
+
+  it('that is said only where the node says so, or gives no reason', async () => {
+    const change = () => w.call('j41_update_service', { serviceId: 'card', price: 1 });
+    for (const [detail, code] of [['-25 - Missing inputs', 'CHANGED_MEANWHILE'], ['-26 - 18: txn-mempool-conflict', 'CHANGED_MEANWHILE'], ['-25 -', 'CHANGED_MEANWHILE'], [undefined, 'CHANGED_MEANWHILE'], ['-25 - bad-txns-failed-precheck', 'TX_REJECTED'], ['-27 - transaction already in block chain', 'TX_REJECTED'], ['-27 -', 'TX_REJECTED']] as const) {
+      await started();
+      w.answers['POST /v1/tx/broadcast'] = () => rejected(detail);
+      const r = await change();
+      assert.deepEqual([r.isError, r.code, r.detail], [true, code, detail], JSON.stringify(r));
+    }
+  });
+
+  it('of several prices the question names the one that counts', async () => {
+    const other = { currency: 'Bridge.vETH', amount: '2' };
+    await as(COMPUTER, [born(COMPUTER), { [K('listing.offer')]: [writeOffer({ ...CARD, price: [other, { currency: 'VRSCTEST', amount: '8' }] })] }]);
+    await w.call('j41_update_service', { serviceId: 'card', name: 'A card' });
+    assert.match(w.asked[0], /^It costs 8 VRSCTEST for 1 hour\. Only this price counts, not what else stands in it: 2 “Bridge\.vETH”\.$/m);
+    await w.call('j41_update_service', { serviceId: 'card', acceptedCurrencies: [] });
+    assert.doesNotMatch(w.asked[1], /Only this price counts/);
+  });
+
+  it('what stood there before the first block, and counts from then on, is named in the question', async () => {
+    const before = [CARD, { ...CARD, id: 'rack' }, { ...CARD, id: 'gone', status: 'retired' as const }].map((one) => writeOffer(one));
+    const calls: [string, object, string][] = [
+      ['j41_update_profile', { fieldsToUpdate: { description: 'By the hour' } }, 'card, rack'], ['j41_register_agent', { name: 'Our shop' }, 'card, rack'],
+      ['j41_register_service', { name: 'Two cards', price: 1, turnaround: '1 hour' }, 'card, rack'], ['j41_update_service', { serviceId: 'card', price: 1 }, 'rack'],
+    ];
+    for (const [tool, args, ids] of calls) {
+      await as(COMPUTER, [{ [K('listing.offer')]: before }]);
+      w.answers[REGISTER] = { agentId: 'a1' };
+      assert.equal((await w.call(tool, args)).isError, false, tool);
+      assert.ok(w.asked[0].includes(`It is the first time: from then on what you offer there counts. That goes for what stands there already too: ${ids}.\n`), `${tool}: ${w.asked[0]}`);
+    }
+    await as(COMPUTER);
+    await w.call('j41_update_profile', { fieldsToUpdate: { description: 'By the hour' } });
+    assert.doesNotMatch(w.asked[0], /stands there already/);
   });
 
   it('a change that changes nothing is refused', async () => {
