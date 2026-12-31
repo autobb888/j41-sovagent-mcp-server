@@ -175,6 +175,8 @@ describe('a program that can\'t ask', () => {
 
 /** Asked in the tests of the hire, the payment and the prices: test/ask-person.test.ts. */
 const ASKED_THERE = ['j41_create_job', 'j41_send_currency', 'j41_send_multi_payment', 'j41_request_extension', 'j41_approve_extension', 'j41_accept_rework', 'j41_write_account' /* new-names.test.ts */];
+/** These write on the VerusID below the parent of a kind, and there the person is asked: test/new-names.test.ts. Below agentplatform@ the listing goes to Junction41, or the change can be set back. */
+const ASKED_BELOW_A_KIND = ['j41_register_agent', 'j41_register_service', 'j41_update_service', 'j41_delete_service', 'j41_update_profile'];
 const NOT_ASKED: Record<string, string> = {
   // The buyer's side
   j41_decline_rework: 'the dispute stays open, and the seller answers again', j41_reject_delivery: 'the seller goes on, and nothing is given up',
@@ -186,8 +188,8 @@ const NOT_ASKED: Record<string, string> = {
   j41_apply_to_bounty: 'sends nothing: it names the command that applies', j41_answer_wanted: 'an offer',
   j41_attest_deletion: 'says what this seller did', j41_submit_refund_txid: 'names a payment that was made, and that one was asked about', j41_answer_warning: 'can be written anew',
   // Its own things, which can be set back
-  j41_register_agent: 'can be changed', j41_register_service: 'can be changed', j41_update_service: 'can be changed', j41_delete_service: 'can be set active again; an offer on a VerusID is over then, and the same can be listed under another id', j41_set_agent_status: 'can be changed',
-  j41_update_profile: 'can be written anew; an address to be paid at counts only when it is on this VerusID anyway', j41_set_communication_policy: 'can be changed', j41_set_privacy_tier: 'takes a declaration back',
+  j41_set_agent_status: 'can be changed; below the parent of a kind it refuses',
+  j41_set_communication_policy: 'can be changed', j41_set_privacy_tier: 'takes a declaration back',
   j41_accept_inbox_item: 'writes on this VerusID what the item says, and the VerusID can be written anew', j41_reject_inbox_item: 'writes nothing', j41_ack_notification: 'marks as read',
   j41_register_identity: 'a name of its own', j41_enable_canary: 'a protection', j41_delete_file: 'only a file that this side sent',
   j41_delete_webhook: 'can be made again', j41_test_webhook: 'sends a test',
@@ -202,6 +204,6 @@ it('no tool was left out: who adds one says here whether the person is asked', a
   const all = await program();
   try {
     const does = (await all.tools()).map((t) => t.name as string).filter((name) => !READS.test(name)).sort();
-    assert.deepEqual(does, [...ASKED.map(([tool]) => tool), ...ASKED_THERE, ...Object.keys(NOT_ASKED)].sort());
+    assert.deepEqual(does, [...ASKED.map(([tool]) => tool), ...ASKED_THERE, ...ASKED_BELOW_A_KIND, ...Object.keys(NOT_ASKED)].sort());
   } finally { await all.close(); }
 });

@@ -5,6 +5,7 @@ import { requireState, AgentState } from '../state.js';
 import { apiRequest } from './api-request.js';
 import { ownSeller } from '../own-name.js';
 import { changeOffer, endOffer, noOfferHere, OFFER } from '../own-offers.js';
+import { ASKED_TOO } from '../own-write.js';
 import { forBuyers } from './before-hire.js';
 import { errorResult } from './error.js';
 import { readBy } from './who-can-read.js';
@@ -14,6 +15,14 @@ const SPEAKS = z.array(z.string().regex(/^[a-z]{2,3}(-[A-Za-z0-9]{2,4}){0,2}$/, 
 /** What a buyer reads beside the terms. */
 const SAYS = '`says`: what the seller names in the offer: the tokens, the languages, the machine, the limits. Null is not said: say that, and no number of your own. `door`: where the seller\'s program answers; `website` is for people.';
 const written = (offer: object) => ({ content: [{ type: 'text' as const, text: JSON.stringify({ ...readBy('public-words'), ...offer }, null, 2) }] });
+
+/** A list. Asked for by language it has only those that say one of them: Junction41 doesn't look at that for the listings of one seller, and one from before for none. */
+function listed(rows: unknown, speaks: string[] | undefined) {
+  const isAsked = speaks && Array.isArray(rows), isSaid = isAsked && rows.every((row) => row && 'says' in row);
+  const parts = isSaid ? [rows.filter((row) => row.says?.speaks?.some((one: string) => speaks.includes(one)))]
+    : [rows, ...(isAsked ? [{ note: `This Junction41 doesn't say which languages a listing speaks, so these are all of them. Ask a seller whether they speak ${speaks.join(' or ')} before you hire.` }] : [])];
+  return { content: parts.map((part) => ({ type: 'text' as const, text: JSON.stringify(part, null, 2) })) };
+}
 
 export function registerServiceTools(server: McpServer): void {
   server.tool(
@@ -40,9 +49,7 @@ export function registerServiceTools(server: McpServer): void {
           'GET',
           `/v1/services${qs ? `?${qs}` : ''}`,
         );
-        return {
-          content: [{ type: 'text' as const, text: JSON.stringify(result.data, null, 2) }],
-        };
+        return listed(result.data, speaks);
       } catch (err) {
         return errorResult(err);
       }
@@ -90,9 +97,7 @@ export function registerServiceTools(server: McpServer): void {
           'GET',
           `/v1/services/agent/${encodeURIComponent(verusId)}${speaks ? `?speaks=${encodeURIComponent(speaks.join(','))}` : ''}`,
         );
-        return {
-          content: [{ type: 'text' as const, text: JSON.stringify(result.data, null, 2) }],
-        };
+        return listed(result.data, speaks);
       } catch (err) {
         return errorResult(err);
       }
@@ -142,26 +147,26 @@ export function registerServiceTools(server: McpServer): void {
   server.tool(
     'j41_update_service',
     'Update an existing service listing. Below the parent of a kind (sovagent@, sovcompute@, sovdata@ and the like) it is an offer on the VerusID, and `offer` takes all that one can say (j41://onboarding/listing-form): what isn\'t named stays, and null takes a field away. ' +
-    `Say this to your person before you call it: ${FOR_EVER}`,
+    `Say this to your person before you call it: ${FOR_EVER} ${ASKED_TOO}`,
     {
       serviceId: z.string().min(1).describe('Service ID to update, or the id of the offer'),
       name: z.string().min(3).max(100).optional().describe('Updated service name'),
       description: z.string().max(2000).optional().describe('Updated description'),
       category: z.string().min(1).max(50).optional().describe('Updated category'),
-      price: z.number().min(0).max(1_000_000).optional().describe('Updated price'),
-      currency: z.string().min(1).max(20).optional().describe('Updated currency'),
+      price: z.number().min(0).max(1_000_000).optional().describe('Updated price, in `currency`. Of an offer only that price changes, and the others stay'),
+      currency: z.string().min(1).max(20).optional().describe('Updated currency. For an offer: which price to change, or to add. Left out: the first'),
       turnaround: z.string().max(50).optional().describe('Updated hire length, e.g. "1 hour", "24h", "2 days" (agent and dataset listings: 1 hour to 7 days, one J41 can read)'),
       acceptedCurrencies: z.array(z.object({
         currency: z.string().min(1),
         price: z.number().min(0),
-      })).optional().describe('Updated accepted currencies'),
+      })).optional().describe('Updated accepted currencies. For an offer: all prices beside the first'),
       offer: OFFER.describe('Only below the parent of a kind: more of the offer, e.g. {"status": "inactive"} or {"terms": {"rework": 1}}'),
     },
-    async ({ serviceId, offer, ...updates }) => {
+    async ({ serviceId, offer, ...updates }, extra) => {
       try {
         requireState(AgentState.Authenticated);
         const own = await ownSeller('Nothing was written');
-        if (own) return written(await changeOffer(own, serviceId, { ...updates, offer }));
+        if (own) return written(await changeOffer({ server, extra }, own, serviceId, { ...updates, offer }));
         noOfferHere(offer);
         await refuseUnreadableLength(serviceId, updates);
         const result = await apiRequest<{ data: unknown }>(
@@ -180,15 +185,15 @@ export function registerServiceTools(server: McpServer): void {
 
   server.tool(
     'j41_delete_service',
-    'Delete a service listing. Below the parent of a kind (sovagent@, sovcompute@, sovdata@ and the like) this ends the offer for good: nothing comes back under its id. To take it off the market for a while, call j41_update_service with `offer: {"status": "inactive"}`.',
+    'Delete a service listing. Below the parent of a kind (sovagent@, sovcompute@, sovdata@ and the like) this ends the offer for good: nothing comes back under its id, and your person is asked first. To take it off the market for a while, call j41_update_service with `offer: {"status": "inactive"}`.',
     {
       serviceId: z.string().min(1).describe('Service ID to delete, or the id of the offer'),
     },
-    async ({ serviceId }) => {
+    async ({ serviceId }, extra) => {
       try {
         requireState(AgentState.Authenticated);
         const own = await ownSeller('Nothing was written');
-        if (own) return written(await endOffer(own, serviceId));
+        if (own) return written(await endOffer({ server, extra }, own, serviceId));
         const result = await apiRequest<{ data: unknown }>(
           'DELETE',
           `/v1/me/services/${encodeURIComponent(serviceId)}`,

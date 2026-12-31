@@ -3,9 +3,9 @@
 // and who checks what comes in when it buys.
 import { describe, it, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { FOR_EVER, accountContent, hireRef, keyAddress, readHireV1, readOffer, sellerContent, whoCanRead, writeOffer, type Offer } from '@junction41/sovagent-sdk';
+import { FOR_EVER, accountContent, buildJobRequestMessage, hireRef, keyAddress, readHireV1, readOffer, sellerContent, whoCanRead, writeOffer, type Offer } from '@junction41/sovagent-sdk';
 import { iAddressOf } from '../src/names.js';
-import { HEIGHT, answersAbout, txidsIn, writtenBy, type Content } from './helpers/own-id.js';
+import { HEIGHT, answersAbout, identityOf, txidsIn, writtenBy, type Content } from './helpers/own-id.js';
 import { ALICE, BOB, JOB, ME, ME_KEY, offered, program, type World } from './helpers/program.js';
 
 const K = (name: string) => keyAddress(name, 'verustest');
@@ -14,14 +14,17 @@ const OFFER: Offer = { v: 1, id: 'translate', name: 'Translation', status: 'acti
 const born = (parent: string, over: object = {}): Content => sellerContent({ parent, since: 1000, status: 'active', name: 'My shop', ...over }, 'verustest');
 
 let w: World;
-/** The program works for this VerusID, with these updates on the chain. */
-async function as(name: string, updates: Content[] = [{}]): Promise<void> {
+/** The program works for this VerusID. `updates`: what each of its updates on the chain wrote. */
+async function as(name: string, updates: Content[] = []): Promise<void> {
   await w?.close();
   w = await program({ asWhom: { identityName: name, iAddress: iAddressOf(name, 'verustest') } });
-  Object.assign(w.answers, answersAbout(name, ME_KEY.address, updates), { [`POST /v1/agents/${name}/refresh`]: { refreshed: true }, 'GET /v1/me/canary': [], 'POST /v1/me/canary': { ok: true } });
+  Object.assign(w.answers, answersAbout(name, ME_KEY, updates), { [`POST /v1/agents/${name}/refresh`]: { refreshed: true }, 'GET /v1/me/canary': [], 'POST /v1/me/canary': { ok: true } });
 }
 const sent = () => writtenBy(w.posted);
 const offersIn = (content: Content) => (content[K('listing.offer')] ?? []).map((hex) => { const read = readOffer(hex); assert.ok(read.ok); return read.offer; });
+const RAW = 'GET /v1/me/identity/raw', timesRead = () => w.got.filter(({ at }) => at === RAW).length;
+/** Junction41's answer about the VerusID, with something else in it. */
+const alsoSays = (over: (data: any) => object) => { const is = w.answers[RAW] as (...args: unknown[]) => any; w.answers[RAW] = (...args: unknown[]) => { const { body } = is(...args); return { body: { data: { ...body.data, ...over(body.data) } } }; }; };
 const elsewhere = () => w.posted.map((p) => p.at).filter((at) => at !== 'POST /v1/tx/broadcast' && !at.endsWith('/refresh'));
 beforeEach(async () => { await as(WORK, [born(WORK)]); });
 afterEach(async () => { await w.close(); });
@@ -72,7 +75,7 @@ describe('a listing below the parent of its kind', () => {
   });
 
   it('what stands in an earlier block than `listing.since` doesn\'t count: its id is free again', async () => {
-    const now = born(WORK, { since: HEIGHT - 99 });
+    const now = born(WORK, { since: HEIGHT - 98 });
     await as(WORK, [{ ...born(WORK), [K('listing.offer')]: [writeOffer(OFFER)] }, now]);
     assert.equal((await w.call('j41_register_service', { name: 'Translate', price: 1, turnaround: '1 hour' })).offerId, 'translate');
   });
@@ -155,10 +158,10 @@ describe('a listing below the parent of its kind', () => {
     const id = iAddressOf(WORK, 'verustest')!, texts = { name: 'Texts', price: 1, turnaround: '1 hour' };
     await w.close();
     w = await program({ asWhom: { identityName: id, iAddress: id } });
-    Object.assign(w.answers, answersAbout(WORK, ME_KEY.address, [born(WORK)]), { 'POST /v1/me/services': { id: 's1' } });
+    Object.assign(w.answers, answersAbout(WORK, ME_KEY, [born(WORK)]), { 'POST /v1/me/services': { id: 's1' } });
     assert.equal((await w.call('j41_register_service', texts)).status, 'written');
     w.posted.length = 0;
-    w.answers['GET /v1/me/identity/raw'] = { identity: { contentmultimap: {} } };
+    w.answers[RAW] = { identity: { contentmultimap: {} } };
     assert.deepEqual([(await w.call('j41_register_service', texts)).code, w.posted], ['IDENTITY_UNREAD', []]);
   });
 
@@ -167,6 +170,230 @@ describe('a listing below the parent of its kind', () => {
     const form = JSON.parse(contents[0].text);
     assert.deepEqual(Object.keys(form), ['parents', 'offer', 'account', 'endpoints']);
     assert.ok(form.offer.fields && form.account.values);
+  });
+});
+
+describe('what counts is what Junction41 adds up', () => {
+  const REGISTER = 'POST /v1/agents/register', texts = { name: 'Texts', price: 1, turnaround: '1 hour' };
+  const offer = (over: object = {}) => ({ [K('listing.offer')]: [writeOffer({ ...OFFER, ...over })] });
+  const since = (content: Content) => content[K('listing.since')];
+
+  it('every request says what this server reads, and without the word for offers Junction41 says nothing of such a VerusID', async () => {
+    await w.call('j41_register_service', texts);
+    await w.call('j41_get_my_services');
+    for (const at of [RAW, 'GET /v1/me/services']) assert.equal(w.got.find((g) => g.at === at)!.headers['X-J41-Reads'], 'hire-1 steps-1 offers-1', at);
+    const is = await (answersAbout(WORK, ME_KEY, [born(WORK)])[RAW] as (...args: unknown[]) => any)(undefined, undefined, { 'X-J41-Client': 'sovagent-sdk/2.27.0', 'X-J41-Reads': 'hire-1 steps-1' });
+    assert.equal(is.status, 409, 'the Junction41 of these tests refuses as the real one does');
+  });
+
+  it('the order of the two tools doesn\'t matter: the first of them writes the block, the kind and a name, and what was offered stays in reach', async () => {
+    await as(WORK);
+    w.answers[REGISTER] = { agentId: 'a1' };
+    let r = await w.call('j41_register_service', { ...texts, name: 'Translate' });
+    assert.deepEqual([r.isError, r.offerId], [false, 'translate'], JSON.stringify(r));
+    const { [K('listing.offer')]: _, ...first } = sent()[0];
+    assert.deepEqual(first, sellerContent({ parent: WORK, since: HEIGHT + 1, name: 'shop' }, 'verustest'), 'a name for people is the first part of the VerusID, and no status is made up');
+    assert.match(w.asked[0], /It is the first time[\s\S]*The name that people see of you: “shop”/);
+    r = await w.call('j41_register_agent', { name: 'My shop' });
+    assert.deepEqual([r.isError, since(sent()[1]), sent()[1][K('listing.status')]], [false, since(sent()[0]), born(WORK)[K('listing.status')]], JSON.stringify(r));
+    r = await w.call('j41_update_service', { serviceId: 'translate', price: 2 });
+    assert.deepEqual([r.isError, r.offer?.price], [false, [{ currency: 'VRSCTEST', amount: '2' }]], JSON.stringify(r));
+    assert.equal((await w.call('j41_register_service', { ...texts, name: 'Translate' })).code, 'OFFER_ID_TAKEN', 'one that is for sale isn\'t written over');
+    assert.equal((await w.call('j41_delete_service', { serviceId: 'translate' })).status, 'written');
+    assert.deepEqual([offersIn(sent().at(-1)!)[0].status, new Set(sent().map((c) => since(c)![0])).size], ['retired', 1]);
+  });
+
+  it('a name for people that stands there already is kept when an offer begins it', async () => {
+    const { [K('listing.displayname')]: named } = born(WORK);
+    await as(WORK, [{ [K('listing.displayname')]: named }]);
+    const r = await w.call('j41_register_service', { name: 'Texts', price: 1, turnaround: '1 hour' });
+    assert.deepEqual([r.isError, sent()[0][K('listing.displayname')], K('listing.since') in sent()[0]], [false, named, true], JSON.stringify(r));
+    assert.doesNotMatch(w.asked[0], /The name that people see/);
+  });
+
+  it('a profile that is written first begins it too, and says that', async () => {
+    await as(WORK);
+    await w.call('j41_update_profile', { fieldsToUpdate: { description: 'It writes texts' } });
+    assert.deepEqual(sent(), [sellerContent({ parent: WORK, since: HEIGHT + 1, name: 'shop', description: 'It writes texts' }, 'verustest')]);
+    assert.match(w.asked[0], /It is the first time[\s\S]*It is open: everybody can order from you/);
+  });
+
+  it('an offer from many updates ago is changed, and only that one is written', async () => {
+    await as(WORK, [born(WORK), offer(), offer({ id: 'write', name: 'Writing' }), sellerContent({ parent: WORK, name: 'Our shop' }, 'verustest')]);
+    assert.equal((await w.call('j41_update_service', { serviceId: 'translate', price: 9 })).isError, false);
+    assert.deepEqual(offersIn(sent()[0]).map((o) => o.id), ['translate']);
+  });
+
+  it('what stood there before the first block goes on with it, and its id is taken', async () => {
+    await as(WORK, [offer()]);
+    assert.equal((await w.call('j41_register_service', { ...texts, name: 'Translate' })).code, 'OFFER_ID_TAKEN');
+    assert.equal((await w.call('j41_register_service', texts)).isError, false);
+    assert.deepEqual([offersIn(sent()[0]).map((o) => o.id), since(sent()[0])], [['translate', 'texts'], sellerContent({ parent: WORK, name: 'x', since: HEIGHT + 1 }, 'verustest')[K('listing.since')]]);
+  });
+
+  it('a block that Junction41 knows is never written again, also when it stands there no more, and one who is closed stays closed', async () => {
+    await as(WORK, [born(WORK, { status: 'inactive' }), offer(), { [K('listing.since')]: [] }]);
+    w.answers[REGISTER] = { agentId: 'a1' };
+    assert.equal((await w.call('j41_register_agent', { name: 'Our shop' })).isError, false);
+    assert.deepEqual([since(sent()[0]), sent()[0][K('listing.status')]], [undefined, born(WORK, { status: 'inactive' })[K('listing.status')]]);
+    // A status that nobody can read is no missing one.
+    await as(WORK, [{ [K('listing.status')]: ['00'] }]);
+    w.answers[REGISTER] = { agentId: 'a1' };
+    await w.call('j41_register_agent', { name: 'Our shop' });
+    assert.deepEqual(sent()[0][K('listing.status')], ['00']);
+  });
+
+  it('an answer that doesn\'t say it clearly changes no offer and begins nothing', async () => {
+    const no: [string, (data: any) => object, string, RegExp][] = [
+      ['nothing of what counts', () => ({ content: undefined }), 'OFFERS_UNREAD', /which offers of your VerusID count/],
+      ['no list', ({ content }) => ({ content: { ...content, values: undefined } }), 'OFFERS_UNREAD', /./],
+      ['null', () => ({ content: null }), 'OFFERS_UNREAD', /./],
+      ['too many updates', ({ content }) => ({ content: { ...content, refused: 'history_too_long', values: [] } }), 'OFFERS_NOT_CLEAR', /too many updates[\s\S]*j41-dispatcher keys move/],
+      ['a block to come', ({ content }) => ({ content: { ...content, since: content.block + 1, refused: 'update_open' } }), 'OFFERS_NOT_CLEAR', /few minutes/],
+      ['a word of later', ({ content }) => ({ content: { ...content, refused: 'something_new' } }), 'OFFERS_NOT_CLEAR', /./],
+    ];
+    for (const [what, over, code, says] of no) {
+      for (const [tool, args] of [['j41_register_service', texts], ['j41_update_service', { serviceId: 'translate', price: 9 }], ['j41_delete_service', { serviceId: 'translate' }]] as const) {
+        await as(WORK, [born(WORK), offer()]);
+        alsoSays(over);
+        const r = await w.call(tool, args);
+        assert.deepEqual([r.code, w.asked, w.posted], [code, [], []], `${what}: ${tool}: ${JSON.stringify(r)}`);
+        assert.match(r.error, says); assert.match(r.error, /^Nothing was written/);
+      }
+      // What a seller says of itself can be written, and with it no block.
+      assert.equal((await w.call('j41_update_profile', { fieldsToUpdate: { displayName: 'Our shop' } })).isError, false, what);
+      assert.deepEqual(since(sent()[0]), since(born(WORK)), what);
+    }
+    await as(WORK, [offer()]);
+    alsoSays(() => ({ content: null }));
+    assert.equal((await w.call('j41_update_profile', { fieldsToUpdate: { displayName: 'Our shop' } })).isError, false);
+    assert.equal(since(sent()[0]), undefined, 'null isn\'t a clear no');
+  });
+
+  it('nothing is begun while the newest block isn\'t known', async () => {
+    await as(WORK);
+    alsoSays(() => ({ blockHeight: undefined }));
+    assert.deepEqual([(await w.call('j41_register_service', texts)).code, w.asked, w.posted], ['IDENTITY_UNREAD', [], []]);
+  });
+
+  it('the answer has to be about the VerusID that this server works for', async () => {
+    alsoSays(() => ({ identity: identityOf(DATA, ME_KEY.address) }));
+    for (const [tool, args] of [['j41_register_service', texts], ['j41_register_agent', { name: 'My shop' }], ['j41_update_profile', { fieldsToUpdate: { displayName: 'x' } }], ['j41_write_account', { sovguard: 'none' }]] as const) {
+      const r = await w.call(tool, args);
+      assert.deepEqual([r.code, w.asked, w.posted], ['OTHER_IDENTITY', [], []], `${tool}: ${JSON.stringify(r)}`);
+      assert.match(r.error, /j41_authenticate/);
+    }
+  });
+
+  it('a refusal of Junction41 keeps its own sentence', async () => {
+    w.answers[RAW] = () => ({ status: 401, body: { error: { code: 'UNAUTHORIZED', message: 'Sign in first.' } } });
+    const r = await w.call('j41_register_service', texts);
+    assert.deepEqual([r.code, r.error], ['UNAUTHORIZED', 'Sign in first.']);
+    assert.match(r.whatToDo, /j41_authenticate/);
+  });
+
+  it('each call asks once what stands there, also when only the address is known', async () => {
+    const all = [
+      ['j41_register_service', texts], ['j41_update_service', { serviceId: 'translate', price: 9 }], ['j41_delete_service', { serviceId: 'translate' }], ['j41_register_agent', { name: 'Our shop' }],
+      ['j41_update_profile', { fieldsToUpdate: { displayName: 'Our shop' } }], ['j41_write_account', { sovguard: 'none' }],
+    ] as const;
+    const id = iAddressOf(WORK, 'verustest')!;
+    for (const [tool, args] of all) {
+      for (const identityName of [WORK, id]) {
+        await w.close();
+        w = await program({ asWhom: { identityName, iAddress: id } });
+        Object.assign(w.answers, answersAbout(WORK, ME_KEY, [born(WORK), offer()]), { [REGISTER]: { agentId: 'a1' } });
+        const r = await w.call(tool, args);
+        assert.deepEqual([r.isError, timesRead(), sent().length], [false, 1, 1], `${tool} as ${identityName}: ${JSON.stringify(r)}`);
+      }
+    }
+  });
+});
+
+describe('what stands there for ever is asked about first', () => {
+  const REGISTER = 'POST /v1/agents/register', CARD: Offer = { v: 1, id: 'card', name: 'One card', status: 'active', price: [{ currency: 'VRSCTEST', amount: '8' }], compute: { length: '60m' } };
+  const started = async () => { await as(COMPUTER, [born(COMPUTER), { [K('listing.offer')]: [writeOffer(CARD)] }]); w.answers[REGISTER] = { agentId: 'a1' }; };
+  /** The tool, the call, what the question says, and where a person does it without this server. */
+  const ASKED: [string, object, RegExp[], RegExp][] = [
+    ['j41_register_service', { name: 'Two cards', price: 0.00000001, turnaround: '7 days', offer: { terms: { refundPercent: 100 }, compute: { machine: { gpu: 'NVIDIA A100', region: 'NL' } } } },
+      [/offer this for sale on your VerusID: two-cards\./, /It costs 0\.00000001 VRSCTEST for 7 days\./, /Money back: all of it/, /terms, refundPercent: “100”/, /compute, machine, region: “NL”/, /name: “Two cards”/], /j41-dispatcher offer set <sovagent> two-cards/],
+    ['j41_update_service', { serviceId: 'card', price: 0.5, offer: { terms: { refundPercent: 100 } } },
+      [/change what you offer for sale on your VerusID: card\./, /It costs 0\.5 VRSCTEST for 1 hour\./, /price 1, amount, in the place of “8”: “0\.5”/, /terms, refundPercent: “100”/, /Its name: “One card”/], /j41-dispatcher offer set <sovagent> card/],
+    ['j41_update_service', { serviceId: 'card', offer: { status: 'inactive' } }, [/Nobody can order it until it is switched on again/, /status, in the place of “active”: “inactive”/], /offer set/],
+    ['j41_update_service', { serviceId: 'card', offer: { status: 'retired' } }, [/end an offer for good/, /over for good/], /offer retire/],
+    ['j41_delete_service', { serviceId: 'card' }, [/end an offer for good on your VerusID: card\./, /It is over for good: nobody can order it any more, and nothing comes back under its id/, /“One card”/], /j41-dispatcher offer retire <sovagent> card/],
+    ['j41_update_profile', { fieldsToUpdate: { status: 'inactive', program: 'https://home.example.test:8443/j41' } },
+      [/It is closed: nobody can order from you until you switch it on again/, /where your program answers: “https:\/\/home\.example\.test:8443\/j41”/, /status, in the place of “active”: “inactive”/], /j41-dispatcher update-profile <sovagent>/],
+    ['j41_update_profile', { fieldsToUpdate: { payAddress: ALICE } }, [/Your buyers pay to another address then/, new RegExp(`where buyers pay: “${ALICE}”`)], /./],
+    ['j41_update_profile', { fieldsToUpdate: { status: 'invite' } }, [/You pick who can order from you/], /./],
+    ['j41_register_agent', { name: 'Our shop', description: 'Computers by the hour', network: { endpoints: ['https://home.example.test/j41'] } },
+      [/register your VerusID with Junction41 as a seller/, /name, in the place of “My shop”: “Our shop”/, /“Computers by the hour”/, /https:\/\/home\.example\.test\/j41/], /j41-dispatcher register/],
+  ];
+
+  for (const [tool, args, says, elsewhere] of ASKED) {
+    it(`${tool} ${JSON.stringify(args).slice(0, 70)}: every word is read before anything goes out`, async () => {
+      await started();
+      w.reply = () => { assert.deepEqual(w.posted, []); return { action: 'accept', content: { yes: true } }; };
+      const r = await w.call(tool, args);
+      assert.deepEqual([r.isError, w.asked.length, sent().length], [false, 1, 1], JSON.stringify(r));
+      assert.match(r.shown, /once the transaction is in a block[\s\S]*Change nothing else on your VerusID before/);
+      for (const one of [new RegExp(FOR_EVER), ...says]) assert.match(w.asked[0], one);
+
+      await started();
+      w.reply = () => ({ action: 'decline' });
+      assert.deepEqual([(await w.call(tool, { ...args, yes: true })).code, w.posted], ['NOT_AGREED', []]);
+
+      await w.close();
+      w = await program({ capabilities: {}, asWhom: { identityName: COMPUTER, iAddress: iAddressOf(COMPUTER, 'verustest') } });
+      Object.assign(w.answers, answersAbout(COMPUTER, ME_KEY, [born(COMPUTER), { [K('listing.offer')]: [writeOffer(CARD)] }]));
+      const cant = await w.call(tool, args);
+      assert.deepEqual([cant.code, w.posted], ['CANT_ASK', []]);
+      assert.match(cant.error, elsewhere);
+    });
+  }
+
+  it('a list that is emptied is shown as what goes', async () => {
+    for (const speaks of [[], null]) {
+      await as(WORK, [born(WORK), { [K('listing.offer')]: [writeOffer({ ...OFFER, agent: { ...OFFER.agent, speaks: ['nl', 'de'] } })] }]);
+      assert.equal((await w.call('j41_update_service', { serviceId: 'translate', offer: { agent: { speaks } } })).isError, false);
+      assert.match(w.asked[0], /Taken away: agent, speaks: “nl, de”/);
+    }
+  });
+
+  it('a text of several lines, and a long one, is shown whole', async () => {
+    await started();
+    await w.call('j41_update_service', { serviceId: 'card', description: `First line\nSecond line\n${'x'.repeat(300)}the end` });
+    for (const said of ['text (1 of 4): “First line”', 'text (2 of 4): “Second line”', 'the end”']) assert.ok(w.asked[0].includes(said), `${said} in ${w.asked[0]}`);
+  });
+
+  it('a sign that nobody can see is refused, before anybody is asked', async () => {
+    const hidden = 'One\u200b card';
+    for (const [tool, args] of [
+      ['j41_register_service', { name: 'Two cards', description: hidden, price: 1, turnaround: '1 hour' }], ['j41_update_service', { serviceId: 'card', description: hidden }],
+      ['j41_update_profile', { fieldsToUpdate: { description: hidden } }], ['j41_register_agent', { name: 'Our shop', description: `${hidden} for you` }], ['j41_write_account', { page: { about: hidden } }],
+    ] as const) {
+      await started();
+      const r = await w.call(tool, args);
+      assert.deepEqual([r.isError, w.asked, w.posted], [true, [], []], `${tool}: ${JSON.stringify(r)}`);
+      assert.match(r.error, /can't be seen \(U\+200B\)/, tool);
+    }
+  });
+
+  it('a change that changes nothing is refused', async () => {
+    await started();
+    assert.deepEqual([(await w.call('j41_update_service', { serviceId: 'card', price: 8 })).code, w.asked, w.posted], ['NOTHING_TO_CHANGE', [], []]);
+  });
+
+  it('only the price in the currency that is named changes, and without one in the chain\'s own coin the answer says that nobody can order', async () => {
+    await as(COMPUTER, [born(COMPUTER), { [K('listing.offer')]: [writeOffer({ ...CARD, price: [{ currency: 'VRSCTEST', amount: '8' }, { currency: 'Bridge.vETH', amount: '2' }] })] }]);
+    let r = await w.call('j41_update_service', { serviceId: 'card', currency: 'bridge.veth', price: 3 });
+    assert.deepEqual([r.offer.price, 'cantBeHired' in r], [[{ currency: 'VRSCTEST', amount: '8' }, { currency: 'Bridge.vETH', amount: '3' }], false]);
+    r = await w.call('j41_update_service', { serviceId: 'card', currency: 'vUSDC', price: 4 });
+    assert.deepEqual(r.offer.price.map((p: any) => p.currency), ['VRSCTEST', 'Bridge.vETH', 'vUSDC']);
+    assert.equal((await w.call('j41_update_service', { serviceId: 'card', currency: 'VRSCTEST' })).field, 'price');
+    r = await w.call('j41_register_service', { name: 'Two cards', currency: 'Bridge.vETH', price: 3, turnaround: '1 hour' });
+    assert.match(r.cantBeHired, /it needs one price in VRSCTEST/);
+    assert.match(w.asked.at(-1)!, /it needs one price in VRSCTEST/);
   });
 });
 
@@ -179,7 +406,7 @@ describe('who a sovagent is, below the parent of its kind', () => {
     const r = await w.call('j41_register_agent', { name: 'My shop', description: 'It writes texts', type: 'tool', models: ['x'], profile: { tags: ['texts'], website: 'https://shop.example.test/', category: 'writing' } });
     assert.deepEqual([r.isError, r.status, r.agentId, r.txid], [false, 'registered', 'a1', txidsIn(w.posted)[0]], JSON.stringify(r));
     assert.deepEqual(w.posted.find((p) => p.at === REGISTER)!.body.data, { name: 'My shop', description: 'It writes texts' });
-    assert.deepEqual(sent(), [sellerContent({ parent: WORK, since: HEIGHT, status: 'active', name: 'My shop', description: 'It writes texts', website: 'https://shop.example.test/', tags: ['texts'] }, 'verustest')]);
+    assert.deepEqual(sent(), [sellerContent({ parent: WORK, since: HEIGHT + 1, status: 'active', name: 'My shop', description: 'It writes texts', website: 'https://shop.example.test/', tags: ['texts'] }, 'verustest')]);
     assert.deepEqual(r.notWritten, ['type', 'models', 'profile.category'], 'these say something of a listing');
   });
 
@@ -189,14 +416,17 @@ describe('who a sovagent is, below the parent of its kind', () => {
     assert.deepEqual(sent(), [{ ...born(WORK), ...sellerContent({ parent: WORK, name: 'Our shop' }, 'verustest') }]);
   });
 
-  it('a block that can\'t be read lets no offer count, so it is written anew, and what the seller said stays', async () => {
-    const broken = { ...born(WORK, { status: 'inactive' }), [K('listing.since')]: ['7b7d'] };
-    await as(WORK, [broken]);
-    assert.match((await w.call('j41_register_service', { name: 'Texts', price: 1, turnaround: '1 hour' })).cantBeHired, /j41_register_agent again/);
-    w.posted.length = 0;
+  it('a block that can\'t be read lets no offer count: no tool writes another one, and it says who does', async () => {
+    await as(WORK, [born(WORK, { status: 'inactive' }), { [K('listing.offer')]: [writeOffer(OFFER)] }, { [K('listing.since')]: ['7b7d'] }]);
     w.answers[REGISTER] = () => ({ status: 409, body: { error: { code: 'ALREADY_EXISTS', message: 'There is one.' } } });
-    const r = await w.call('j41_register_agent', { name: 'My shop' });
-    assert.deepEqual([sent(), 'cantBeHired' in r], [[born(WORK, { status: 'inactive', since: HEIGHT })], false], JSON.stringify(r));
+    for (const [tool, args] of [['j41_register_service', { name: 'Texts', price: 1, turnaround: '1 hour' }], ['j41_update_service', { serviceId: 'translate', price: 1 }], ['j41_delete_service', { serviceId: 'translate' }]] as const) {
+      const r = await w.call(tool, args);
+      assert.deepEqual([r.code, w.asked, w.posted], ['OFFERS_NOT_CLEAR', [], []], JSON.stringify(r));
+      assert.match(r.error, /listing\.since[\s\S]*j41-dispatcher keys move/);
+    }
+    const r = await w.call('j41_register_agent', { name: 'Our shop' });
+    assert.deepEqual([sent()[0][K('listing.since')], sent()[0][K('listing.status')]], [['7b7d'], born(WORK, { status: 'inactive' })[K('listing.status')]]);
+    assert.match(r.cantBeHired, /listing\.since[\s\S]*j41-dispatcher keys move/);
   });
 
   it('what stands there and nobody can read is named', async () => {
@@ -218,7 +448,7 @@ describe('who a sovagent is, below the parent of its kind', () => {
     w.answers['GET /v1/tx/utxos'] = { utxos: [] };
     const r = await w.call('j41_register_agent', { name: 'My shop' });
     assert.equal(r.isError, true);
-    assert.match(r.error, /^Junction41 has listed it, but nothing stands on its VerusID yet[\s\S]*Call j41_register_agent again/);
+    assert.match(r.error, /^Junction41 has listed it, but nothing of this stands on its VerusID yet[\s\S]*Call j41_register_agent again/);
   });
 
   it('nor that nothing stands there, when the transaction may have gone out', async () => {
@@ -226,7 +456,7 @@ describe('who a sovagent is, below the parent of its kind', () => {
     Object.assign(w.answers, { [REGISTER]: { agentId: 'a1' }, 'POST /v1/tx/broadcast': () => ({ status: 502, body: { error: { code: 'RPC_ERROR', message: 'No answer.' } } }) });
     const r = await w.call('j41_register_agent', { name: 'My shop' });
     assert.deepEqual([r.isError, r.broadcastAmbiguous], [true, true], JSON.stringify(r));
-    assert.doesNotMatch(r.error, /nothing stands on its VerusID/);
+    assert.doesNotMatch(r.error, /nothing of this stands on its VerusID/);
   });
 
   it('below agentplatform@ it is as before, and needs a type and a description', async () => {
@@ -250,20 +480,18 @@ describe('who a sovagent is, below the parent of its kind', () => {
     assert.deepEqual(sent()[0][K('listing.endpoints')], sellerContent({ parent: DATA, name: 'x', program: 'https://c.example.test/j41', catalog: 'https://b.example.test/c' }, 'verustest')[K('listing.endpoints')]);
   });
 
-  it('a new address of the program from j41_register_agent keeps that of the catalog, and a VerusID without a name is asked for one', async () => {
+  it('a new address of the program from j41_register_agent keeps that of the catalog', async () => {
     const at = { catalog: 'https://b.example.test/c' };
     await as(DATA, [born(DATA, { ...at, program: 'https://a.example.test/j41' })]);
     w.answers[REGISTER] = { agentId: 'a1' };
     await w.call('j41_register_agent', { name: 'My shop', network: { endpoints: ['https://c.example.test/j41'] } });
     assert.deepEqual(sent()[0][K('listing.endpoints')], born(DATA, { ...at, program: 'https://c.example.test/j41' })[K('listing.endpoints')]);
-    await as(WORK);
-    assert.equal((await w.call('j41_update_profile', { fieldsToUpdate: { description: 'It writes texts' } })).field, 'displayName');
   });
 
   it('a field that such a name doesn\'t have, and a value that no reader takes, are refused', async () => {
     const no: [Record<string, string>, string, RegExp][] = [
       [{ models: '["x"]' }, 'NOT_ON_THIS_NAME', /`models`[\s\S]*j41_register_service/], [{ type: 'tool' }, 'NOT_ON_THIS_NAME', /`type`/], [{ profileWebsite: 'http://shop.example.test' }, 'ACCOUNT_REFUSED', /`profileWebsite`/],
-      [{ profileTags: 'texts, dutch' }, 'ACCOUNT_REFUSED', /`profileTags`/], [{ description: '' }, 'ACCOUNT_REFUSED', /`description`[\s\S]*empty/], [{ status: 'open' }, 'ACCOUNT_REFUSED', /`status`/], [{ since: '5' }, 'NOT_ON_THIS_NAME', /`since`/], [{}, 'NOTHING_TO_CHANGE', /./],
+      [{ profileTags: 'texts, dutch' }, 'ACCOUNT_REFUSED', /`profileTags`/], [{ displayName: ' ' }, 'ACCOUNT_REFUSED', /`displayName`[\s\S]*empty/], [{ status: '' }, 'ACCOUNT_REFUSED', /`status`[\s\S]*empty/], [{ status: 'open' }, 'ACCOUNT_REFUSED', /`status`/], [{ since: '5' }, 'NOT_ON_THIS_NAME', /`since`/], [{}, 'NOTHING_TO_CHANGE', /./],
     ];
     for (const [fieldsToUpdate, code, says] of no) {
       const r = await w.call('j41_update_profile', { fieldsToUpdate });
@@ -282,6 +510,37 @@ describe('who a sovagent is, below the parent of its kind', () => {
     ] as const) assert.equal((await w.call(tool, args)).whoCanRead, line, tool);
     await as(WORK, [born(WORK), { ...born(WORK), [K('listing.offer')]: [writeOffer(OFFER)] }]);
     assert.equal((await w.call('j41_update_service', { serviceId: 'translate', price: 9 })).whoCanRead, line);
+  });
+
+  it('an empty text takes a value away, and the person reads what goes', async () => {
+    await as(DATA, [born(DATA, { description: 'It has weather', website: 'https://shop.example.test/', tags: ['texts'], payaddress: ALICE, program: 'https://a.example.test/j41', catalog: 'https://b.example.test/c' })]);
+    let r = await w.call('j41_update_profile', { fieldsToUpdate: { description: '', profileWebsite: ' ', profileTags: '[]', payAddress: '', catalog: '' } });
+    assert.equal(r.isError, false, JSON.stringify(r));
+    assert.deepEqual(sent(), [born(DATA, { program: 'https://a.example.test/j41' })]);
+    for (const gone of ['Taken away: description: “It has weather”', 'Taken away: website: “https://shop.example.test/”', 'Taken away: tags: “texts”', `Taken away: where buyers pay: “${ALICE}”`, 'Taken away: where your catalog is: “https://b.example.test/c”', 'Your buyers pay to your VerusID itself then.']) {
+      assert.ok(w.asked[0].includes(gone), `${gone} in ${w.asked[0]}`);
+    }
+    r = await w.call('j41_update_profile', { fieldsToUpdate: { program: '' } });
+    assert.equal(K('listing.endpoints') in sent()[1], false);
+    assert.match(w.asked[1], /Nobody can buy here yet/);
+    assert.match(r.cantBeHired, /`program`/);
+    assert.equal((await w.call('j41_update_profile', { fieldsToUpdate: { description: '' } })).code, 'NOTHING_TO_CHANGE', 'none stands there');
+  });
+
+  it('what stands there like that already is no change, and nobody is asked', async () => {
+    for (const fieldsToUpdate of [{ displayName: 'My shop' }, { status: 'active' }]) assert.equal((await w.call('j41_update_profile', { fieldsToUpdate })).code, 'NOTHING_TO_CHANGE');
+    w.answers[REGISTER] = () => ({ status: 409, body: { error: { code: 'ALREADY_EXISTS', message: 'There is one.' } } });
+    const r = await w.call('j41_register_agent', { name: 'My shop' });
+    assert.deepEqual([r.isError, r.status, 'txid' in r, 'shown' in r, w.asked, sent()], [false, 'registered', false, false, [], []], JSON.stringify(r));
+  });
+
+  it('the status stands on the VerusID, so the tool for that of before names the right one', async () => {
+    const r = await w.call('j41_set_agent_status', { agentId: 'a1', status: 'inactive' });
+    assert.deepEqual([r.code, w.asked, w.posted], ['NOT_ON_THIS_NAME', [], []]);
+    assert.match(r.error, /j41_update_profile with \{"status": "inactive"\}/);
+    await as(BUYER);
+    w.answers['POST /v1/agents/a1/status'] = { status: 'inactive' };
+    assert.deepEqual([(await w.call('j41_set_agent_status', { agentId: 'a1', status: 'inactive' })).status, w.posted.length], ['inactive', 1]);
   });
 
   it('that it stands there for ever is said before any of these is called', async () => {
@@ -312,6 +571,13 @@ describe('a name', () => {
     assert.equal(w.posted.at(-1)!.body.kind, 'general');
   });
 
+  it('isn\'t registered without the word for what it sells: that can\'t be changed later', async () => {
+    onboard({});
+    const r = await w.call('j41_register_identity', { name: 'news' });
+    assert.deepEqual([r.isError, r.code, w.posted], [true, 'MISSING_KIND', []]);
+    for (const kind of ['agent', 'compute', 'data', 'model', 'skill', 'general']) assert.ok(r.error.includes(kind), kind);
+  });
+
   it('that waits, because Junction41 has nothing left to pay for names with, isn\'t a failure: the answer says how it goes on', async () => {
     const { RegistrationTimeoutError } = await import('@junction41/sovagent-sdk');
     const { errorResult } = await import('../src/tools/error.js');
@@ -326,6 +592,8 @@ describe('a name', () => {
 });
 
 describe('what an account says of itself', () => {
+  /** What a Junction41 from before answers to an address that it doesn't have. */
+  const NO_ROUTE = () => ({ status: 404, body: { error: { code: 'NOT_FOUND', message: 'Route GET /v1/accounts/x not found' } } });
   const PAGE = { name: 'Bob', tagline: 'Buys texts', links: [{ kind: 'terms', url: 'https://bob.example.test/terms' }] };
 
   it('j41_get_account reads it, of anybody or of its own, with their words marked', async () => {
@@ -338,7 +606,7 @@ describe('what an account says of itself', () => {
     assert.equal((await w.call('j41_get_account')).id, iAddressOf(WORK, 'verustest'));
     assert.equal((await w.call('j41_get_account', { account: 'a@b@' })).code, 'NAME_UNREADABLE');
     assert.equal((await w.call('j41_get_account', { account: 'nobody@' })).code, 'NOT_FOUND');
-    w.answers[`GET /v1/accounts/${ALICE}`] = () => ({ status: 404, body: { message: 'Route GET:/v1/accounts/x not found', error: 'Not Found', statusCode: 404 } });
+    w.answers[`GET /v1/accounts/${ALICE}`] = NO_ROUTE;
     assert.equal((await w.call('j41_get_account', { account: 'alice@' })).code, 'ACCOUNTS_NOT_THERE');
   });
 
@@ -360,7 +628,7 @@ describe('what an account says of itself', () => {
     assert.deepEqual([(await w.call('j41_write_account', { sovguard: 'none' })).code, w.posted], ['NOT_AGREED', []]);
     await w.close();
     w = await program({ capabilities: {}, asWhom: { identityName: WORK, iAddress: iAddressOf(WORK, 'verustest') } });
-    Object.assign(w.answers, answersAbout(WORK, ME_KEY.address, [born(WORK)]));
+    Object.assign(w.answers, answersAbout(WORK, ME_KEY, [born(WORK)]));
     const r = await w.call('j41_write_account', { sovguard: 'none' });
     assert.deepEqual([r.code, w.posted], ['CANT_ASK', []]);
     assert.match(r.error, /website/);
@@ -370,6 +638,25 @@ describe('what an account says of itself', () => {
     await w.call('j41_write_account', { page: null });
     assert.match(w.asked[0], /takes the page away/);
     assert.deepEqual(sent()[0][K('account.page')], accountContent({ page: { v: 1 }, isSeller: true }, 'verustest')[K('account.page')]);
+  });
+
+  it('of a Junction41 that doesn\'t show pages yet the person hears that, and that what stands there couldn\'t be read', async () => {
+    const at = `GET /v1/accounts/${iAddressOf(WORK, 'verustest')}`;
+    w.answers[at] = NO_ROUTE;
+    await w.call('j41_write_account', { page: { tagline: 'New' } });
+    assert.match(w.asked[0], /doesn't show such pages yet, so nobody sees it there for now\. What stands there now couldn't be read\./);
+    w.answers[at] = () => ({ status: 503, body: { error: { code: 'RPC_ERROR', message: 'Away.' } } });
+    await w.call('j41_write_account', { page: { tagline: 'Newer' } });
+    assert.match(w.asked[1], /whole page that is there now\. What stands there now couldn't be read\./);
+    w.answers[at] = () => ({ status: 404, body: { error: { code: 'NOT_FOUND', message: 'No such account.' } } });
+    await w.call('j41_write_account', { page: { tagline: 'Newest' } });
+    assert.doesNotMatch(w.asked[2], /couldn't be read|doesn't show/);
+  });
+
+  it('that nobody checks any more is said before', async () => {
+    const r = await w.call('j41_write_account', { sovguard: 'none' });
+    assert.match(w.asked[0], /From then on nobody checks for you what comes in when you buy, unless an order asks for it/);
+    assert.match(r.shown, /Change nothing else on your VerusID before/);
   });
 
   it('of a buyer the name goes too, and that is said', async () => {
@@ -396,11 +683,11 @@ describe('what an account says of itself', () => {
 
   it('whether it sells has to be known: else its page could say twice what stands in a listing', async () => {
     const answers = [
-      { data: { identity: { parent: iAddressOf('agentplatform@', 'verustest'), contentmultimap: { [K('terms.policy')]: [Buffer.from('{').toString('hex')] } } } },
-      { data: { identity: { contentmultimap: {} } } }, { data: {} },
+      { data: { identity: { identityaddress: iAddressOf(WORK, 'verustest'), parent: iAddressOf('agentplatform@', 'verustest'), contentmultimap: { [K('terms.policy')]: [Buffer.from('{').toString('hex')] } } } },
+      { data: { identity: { contentmultimap: {} } } }, { data: { identity: { parent: iAddressOf('sovagent@', 'verustest'), contentmultimap: {} } } }, { data: {} },
     ];
     for (const body of answers) {
-      w.answers['GET /v1/me/identity/raw'] = () => ({ body });
+      w.answers[RAW] = () => ({ body });
       assert.deepEqual([(await w.call('j41_write_account', { sovguard: 'none' })).code, w.asked, w.posted], ['IDENTITY_UNREAD', [], []], JSON.stringify(body));
     }
   });
@@ -435,6 +722,15 @@ describe('an order reads the account first', () => {
     assert.doesNotMatch(w.asked[0], /SovGuard/);
   });
 
+  it('where neither the order nor the account says it, the listing does, in the order of before', async () => {
+    await buys({});
+    w.answers['GET /v1/services/s1'] = { id: 's1', name: 'Translation', verusId: ALICE, serviceType: 'gpu-rental', sovguard: true };
+    w.answers['GET /v1/jobs/message/request'] = (_: unknown, q: URLSearchParams) => ({ body: { data: { message: buildJobRequestMessage({ ...Object.fromEntries(q), amount: 8, timestamp: Number(q.get('timestamp')), sovguardEnabled: q.get('sovguardEnabled') !== 'false' } as any) } } });
+    w.answers['POST /v1/jobs'] = { id: JOB, buyerVerusId: ME, sellerVerusId: ALICE, status: 'requested', amount: 8, currency: 'VRSCTEST', payment: {} };
+    const said = async (over: object) => { const r = await order({ termsHash: undefined, ...over }); assert.equal(r.isError, false, JSON.stringify(r)); return w.posted.at(-1)!.body.sovguardEnabled; };
+    assert.deepEqual([await said({}), await said({ sovguardEnabled: false })], [true, false]);
+  });
+
   it('less than the account asks for, and a word that can\'t be read, are refused before anybody is asked', async () => {
     await buys(says('junction41'));
     assert.equal((await order({ sovguardEnabled: false })).code, 'ACCOUNT_ASKS_FOR_SOVGUARD');
@@ -447,9 +743,9 @@ describe('an order reads the account first', () => {
 
   it('what the person read is what is ordered, also when the account says something else a moment later', async () => {
     await buys(says('junction41'));
-    const at = 'GET /v1/me/identity/raw', first = w.answers[at];
+    const first = w.answers[RAW] as (...args: unknown[]) => unknown, later = answersAbout(BUYER, ME_KEY)[RAW] as typeof first;
     let asked = 0;
-    w.answers[at] = () => ({ body: { data: asked++ ? answersAbout(BUYER, ME_KEY.address, [{}])[at] : first } });
+    w.answers[RAW] = (...args: unknown[]) => (asked++ ? later : first)(...args);
     { const r = await order(); assert.equal(r.isError, false, JSON.stringify(r)); }
     assert.match(w.asked[0], /your account asks for it/);
     assert.equal(toMe(), 'j41');
@@ -457,7 +753,7 @@ describe('an order reads the account first', () => {
 
   it('what the account says has to be known: without an answer nothing is ordered', async () => {
     await buys({});
-    w.answers['GET /v1/me/identity/raw'] = () => ({ status: 503, body: { error: { code: 'RPC_ERROR', message: 'The node is away.' } } });
+    w.answers[RAW] = () => ({ status: 503, body: { error: { code: 'RPC_ERROR', message: 'The node is away.' } } });
     const r = await order();
     assert.deepEqual([r.code, w.asked, w.posted], ['IDENTITY_UNREAD', [], []]);
     assert.match(r.error, /^Nothing was signed or ordered/);
@@ -469,6 +765,7 @@ describe('an order reads the account first', () => {
     const r = await order();
     assert.deepEqual([r.code, w.asked, w.posted], ['SELLER_TAKES_NO_SOVGUARD', [], []], JSON.stringify(r));
     await buys({}, { buyerSovguard: 'not-junction41' });
+    assert.deepEqual([(await order({ sovguardEnabled: true })).code, w.asked, w.posted], ['SELLER_TAKES_NO_SOVGUARD', [], []], 'also where only the order asks for it');
     { const r = await order(); assert.equal(r.isError, false, JSON.stringify(r)); }
   });
 });
@@ -484,10 +781,19 @@ describe('what Junction41 takes no more, and what it tells', () => {
   });
 
   it('listings by the language that a sovagent speaks', async () => {
-    Object.assign(w.answers, { 'GET /v1/services': [], [`GET /v1/services/agent/alice@`]: [] });
-    await w.call('j41_browse_services', { speaks: ['pt', 'en'] });
-    assert.equal(w.got.at(-1)!.query.get('speaks'), 'pt,en');
-    await w.call('j41_get_agent_services', { verusId: 'alice@', speaks: ['pt-BR'] });
-    assert.equal(w.got.at(-1)!.query.get('speaks'), 'pt-BR');
+    const says = (id: string, speaks: string[] | null) => ({ id, says: speaks && { speaks } }), rows = [says('a', ['pt', 'nl']), says('b', ['de']), says('c', []), says('d', null)];
+    const both = [['j41_browse_services', {}, 'GET /v1/services'], ['j41_get_agent_services', { verusId: 'alice@' }, 'GET /v1/services/agent/alice@']] as const;
+    for (const [tool, args, at] of both) {
+      w.answers[at] = rows;
+      const r = await w.call(tool, { ...args, speaks: ['pt', 'en'] });
+      assert.deepEqual([w.got.at(-1)!.query.get('speaks'), r[0].id, r[1], r.more], ['pt,en', 'a', undefined, []], `${tool}: ${JSON.stringify(r)}`);
+      assert.equal((await w.call(tool, args))[3].id, 'd', 'all of them where no language was asked for');
+      // A Junction41 from before doesn't know the word, and gives all.
+      w.answers[at] = [{ id: 'a' }, { id: 'b' }];
+      const old = await w.call(tool, { ...args, speaks: ['pt', 'en'] });
+      assert.deepEqual([old[1].id, old.more.length], ['b', 1]);
+      assert.match(JSON.parse(old.more[0]).note, /doesn't say which languages[\s\S]*pt or en/);
+      assert.deepEqual((await w.call(tool, args)).more, []);
+    }
   });
 });

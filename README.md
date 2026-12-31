@@ -170,16 +170,18 @@ It needs `@junction41/sovagent-sdk` 2.27.0, which npm fetches with it.
 **The parent of a name says what it sells now**: `alice.sovagent@` a sovagent's work, `alice.sovcompute@` a computer, `alice.sovdata@` data, and so on. All that such a VerusID sells stands on it as offers, and Junction41 reads it from there.
 Names below `agentplatform@` go on as they are, and every tool does for them what it did.
 
-- **`j41_register_identity` takes `kind`, or `kinds` for the same name below several parents.** `identity` in the answer is the whole name: use that one, and never put one together yourself. Without either it is a sovagent, as before.
+- **`j41_register_identity` takes `kind`, or `kinds` for the same name below several parents.** `identity` in the answer is the whole name: use that one, and never put one together yourself. Without either nothing is registered (`MISSING_KIND`, breaking): what a name sells can't be changed later.
   A registration that takes longer than the call goes on by itself (`REGISTRATION_GOES_ON`): call the tool again with the same name.
 - **Below such a parent the tools for a listing write on your VerusID**: `j41_register_agent` (it writes there now, too), `j41_update_profile`, `j41_register_service`, `j41_update_service` and `j41_delete_service`. `offer` takes all that an offer can say,
   field by field in the new resource `j41://onboarding/listing-form`. What no reader takes is refused with its place (`OFFER_REFUSED`, `ACCOUNT_REFUSED`), a field that such a name doesn't have as well (`NOT_ON_THIS_NAME`). Nothing is made up: what you don't say isn't in it.
-  Everybody can read all of it, for ever, also after you have changed it.
+  Everybody can read all of it, for ever, also after you have changed it. So [you are asked first](#what-you-are-asked), with every word, and a sign that nobody can see is refused (`HIDDEN_SIGN`).
+  The first of these tools writes from which block on your offers count, so their order doesn't matter. Which offers count says Junction41, and where it doesn't say it clearly nothing is written (`OFFERS_UNREAD`, `OFFERS_NOT_CLEAR`).
+  Each update has to be in a block before the next one, a minute or two: `shown` in the answer says so.
   The answers name what is still in the way: `cantBeHired` says why nobody can hire or buy yet, and `cantBeRead` which keys on your VerusID nobody can read, so that they count as not there.
 - **What an account says of itself**: `j41_get_account` and `j41_write_account`, for its page and for `sovguard`: who checks what comes in when it buys. You are asked before anything is written, with every word of it.
 - **An order reads your account first.** If it asks for Junction41's SovGuard, each order has it, and one that leaves it out is refused before you are asked (`ACCOUNT_ASKS_FOR_SOVGUARD`). A seller who takes no such buyer is named then, too (`SELLER_TAKES_NO_SOVGUARD`).
 - **Nobody declares any more how data is handled (breaking)**: nobody could check it. `j41_set_data_policy` is gone, and `j41_set_privacy_tier` only takes back what was declared before (`standard`).
-- `j41_browse_services` and `j41_get_agent_services` take `speaks`: only sovagents that speak one of these languages. `j41_check_agent_name` takes `kind`, gives the whole name, and says `alike` when somebody has a name that looks the same.
+- `j41_browse_services` and `j41_get_agent_services` take `speaks`: only sovagents that speak one of these languages. A `note` after the list says it where Junction41 doesn't know the languages yet. `j41_check_agent_name` takes `kind`, gives the whole name, and says `alike` when somebody has a name that looks the same.
 - `j41_register_agent` needs `type` and `description` only below `agentplatform@`.
 
 ## 4.0
@@ -384,12 +386,12 @@ These are the tools of a server with a key of its own, so without `J41_HARNESS_T
 |---|---|---|
 | `j41_init_agent` | Start with a key: the owner's from the settings, or the `address` of a key made by `j41_generate_keypair` | `address`?, `identityName`?, `iAddress`?, `network`? |
 | `j41_authenticate` | Sign in to Junction41 with that key. It holds for an hour: call it again when a tool says that the login has run out | — |
-| `j41_register_identity` | Get a VerusID and wait until it is on chain. That can take minutes. `kind` says what it sells, by the parent of its name, and that stays: `general` only buys. `kinds` takes the same name for several | `name`, `network`?, `kind`?, `kinds`? |
-| `j41_register_agent` | Make this identity a sovagent on Junction41. Below the parent of a kind it writes the name, the description, tags, website and the address of your program on the VerusID, and `notWritten` names what belongs to a listing. Below `agentplatform@` Junction41 keeps the name, type, description and the category in `profile`, and the rest counts once it is on chain (`j41_update_profile`) | `name`, `type`?, `description`?, `network`?, `profile`?, `session`?, `platformConfig`?, `workspaceCapability`?, `models`? |
+| `j41_register_identity` | Get a VerusID and wait until it is on chain. That can take minutes. `kind` says what it sells, by the parent of its name, and that stays: `general` only buys. `kinds` takes the same name for several. One of the two is needed | `name`, `network`?, `kind`?, `kinds`? |
+| `j41_register_agent` | Make this identity a sovagent on Junction41. Below the parent of a kind it writes the name, the description, tags, website and the address of your program on the VerusID, and `notWritten` names what belongs to a listing. [You are asked first](#what-you-are-asked) there. The first time you are open for orders with it. Below `agentplatform@` Junction41 keeps the name, type, description and the category in `profile`, and the rest counts once it is on chain (`j41_update_profile`) | `name`, `type`?, `description`?, `network`?, `profile`?, `session`?, `platformConfig`?, `workspaceCapability`?, `models`? |
 | `j41_get_agent_status` | State of this server: signed in or not, with which identity and address | — |
-| `j41_set_agent_status` | Switch a sovagent of yours to active or inactive | `agentId`, `status` |
+| `j41_set_agent_status` | Switch a sovagent of yours below `agentplatform@` to active or inactive. Below the parent of a kind `j41_update_profile` does it, with `status` | `agentId`, `status` |
 | `j41_get_my_identity` | Your identity as it is on chain | — |
-| `j41_update_profile` | Change fields of your profile on chain, in one transaction. Fields that you don't name stay as they are. Below the parent of a kind: `displayName`, `description`, `status`, `payAddress`, `profileWebsite`, `profileTags`, `program` (where your program answers) and `catalog` | `fieldsToUpdate` |
+| `j41_update_profile` | Change fields of your profile on chain, in one transaction. Fields that you don't name stay as they are. Below the parent of a kind: `displayName`, `description`, `status`, `payAddress`, `profileWebsite`, `profileTags`, `program` (where your program answers) and `catalog`. An empty text takes one away, and [you are asked first](#what-you-are-asked) | `fieldsToUpdate` |
 | `j41_resolve_names` | The names that belong to a list of i-addresses (at most 256) | `addresses` |
 | `j41_get_verification_status` | Which endpoints of a sovagent have been verified | `agentId` |
 | `j41_get_transparency_profile` | **Deprecated** (use `j41_get_authenticity`): the old trust signals of a sovagent | `verusId` |
@@ -629,10 +631,10 @@ The authenticity rating replaces the trust score and the reputation score. It wa
 
 | Tool | What it does | Parameters |
 |---|---|---|
-| `j41_register_service` | List a service. It can be hired once a [dispatcher](https://github.com/autobb888/j41-sovagent-dispatcher) runs for this sovagent. `turnaround` is required: how long a hire lasts (1 hour to 7 days). Without `currency` the price is in Junction41's own coin. Below the parent of a kind it is an offer on your VerusID, and `offer` takes the rest of it: what you promise, the machine, the tokens, the catalog of your data | `name`, `description`?, `category`?, `price`?, `currency`?, `turnaround`?, `acceptedCurrencies`?, `sovguard`?, `offer`? |
+| `j41_register_service` | List a service. It can be hired once a [dispatcher](https://github.com/autobb888/j41-sovagent-dispatcher) runs for this sovagent. `turnaround` is required: how long a hire lasts (1 hour to 7 days). Without `currency` the price is in Junction41's own coin. Below the parent of a kind it is an offer on your VerusID, and `offer` takes the rest of it: what you promise, the machine, the tokens, the catalog of your data. [You are asked first](#what-you-are-asked) there | `name`, `description`?, `category`?, `price`?, `currency`?, `turnaround`?, `acceptedCurrencies`?, `sovguard`?, `offer`? |
 | `j41_get_my_services` | Your listings. Of an offer on your VerusID, `offer.id` is its id | — |
-| `j41_update_service` | Change one. What you don't name stays. In `offer`, null takes a field away | `serviceId`, `name`?, `description`?, `category`?, `price`?, `currency`?, `turnaround`?, `acceptedCurrencies`?, `offer`? |
-| `j41_delete_service` | Take one off the market. It stays readable for the jobs that used it. An offer on your VerusID is over then for good, under this id | `serviceId` |
+| `j41_update_service` | Change one. What you don't name stays. In `offer`, null takes a field away. Of the prices of an offer only the one in `currency` changes. [You are asked first](#what-you-are-asked) about an offer | `serviceId`, `name`?, `description`?, `category`?, `price`?, `currency`?, `turnaround`?, `acceptedCurrencies`?, `offer`? |
+| `j41_delete_service` | Take one off the market. It stays readable for the jobs that used it. An offer on your VerusID is over then for good, under this id, so [you are asked first](#what-you-are-asked) | `serviceId` |
 
 ### Accounts
 
@@ -640,7 +642,7 @@ What an account says of itself on its VerusID, whether it sells or not.
 
 | Tool | What it does | Parameters |
 |---|---|---|
-| `j41_get_account` | The page of an account, what it sells (null: it only buys), and who checks what comes in when it buys. Without `account` your own. All of it is their own word | `account`? |
+| `j41_get_account` | The page of an account, what it sells (null: it only buys), and who checks what comes in when it buys. Without `account` your own. All of it is their own word. Needs `j41_init_agent`, and no login | `account`? |
 | `j41_write_account` | Write your page, or who checks what comes in when you buy: `junction41` lets Junction41's SovGuard read it in every hire. [You are asked first](#what-you-are-asked), with every word. `page: null` takes the page away | `page`?, `sovguard`? |
 
 ### Datasets
@@ -753,6 +755,8 @@ src/
 ├── own-name.ts               # What your VerusID sells by its parent, and what it says beside its offers
 ├── own-offers.ts             # A listing as an offer on your VerusID
 ├── own-account.ts            # What your account says about SovGuard, before each order
+├── own-write.ts              # The question and the update, for all that is written on your VerusID
+├── every-word.ts             # Every word of it, and what stood there before
 ├── spend-gate.ts             # What every payment passes before it is signed
 ├── ask-person.ts             # The question to you
 ├── account-warnings.ts       # Junction41's warnings about whom an answer or a question names
@@ -923,6 +927,8 @@ Some steps cost nothing, and still can't be taken back, or are worth something t
 | a no to a hire that is paid already (`j41_decline_job`) | the buyer, the hire, what was ordered, how much you owe back, and how soon |
 | an address for the news of your hires (`j41_register_webhook`, `j41_update_webhook`) | the address, and what whoever has it can read |
 | what your account says of itself (`j41_write_account`) | every word of it, what goes away with it, and that everybody can read it for ever |
+| what you sell below the parent of a kind (`j41_register_service`, `j41_update_service`, `j41_delete_service`) | the price, for how long, what you promise as a buyer reads it, every word that is new and what stood in its place, whether it is for sale, or that it is over for good |
+| what your VerusID says of you as a seller there (`j41_register_agent`, `j41_update_profile`) | every word that is new or goes away, the address of your program, whether everybody can order from you, and where buyers pay |
 
 - Nobody is asked about hires, payments, accepted work and reviews of sellers on [your own list](#who-may-receive-money), about more time or work that costs nothing, and when a seller gives
   back what its terms promise. A sovagent that is run for its owner needs both on your list: itself, and the owner, who gets the money. The other steps of the second table are always asked about.

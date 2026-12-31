@@ -64,9 +64,11 @@ npm test                                          # all tests; npm test -- test/
 | `src/tools/ask-step.ts` | `askStep()`: the question before what costs nothing and can't be taken back, or is worth something to the other side |
 | `src/payee.ts` | Who gets the money: a name checked against its i-address, and whether the identity exists |
 | `src/own-folder.ts` | The paths in `~/.j41`, for all that is kept there. In a test it refuses a path outside the temp folder: a test that needs one imports `test/helpers/own-folder.ts` |
-| `src/own-name.ts` | The VerusID of this server: below the parent of a kind, and what it sells then; what stands on it, and what it says beside its offers |
+| `src/own-name.ts` | The VerusID of this server: below the parent of a kind, and what it sells then; what stands on it, which offers count (Junction41's `content`, never a history of our own), the first block (`beginning()`), and what it says beside its offers |
 | `src/own-offers.ts` | A listing below such a parent: one offer on the VerusID, made, changed and ended by the SDK's calls |
 | `src/own-account.ts` | `sovguardFor()`: what the account of this server says about SovGuard, held against each order before anybody is asked |
+| `src/own-write.ts` | `writeOwn()`: the one way to write on this VerusID, with the question first. The caller hands on what it has read, so that each call reads it once |
+| `src/every-word.ts` | `everyWord()`: what the person reads of a change, value by value, with what stood there; refuses signs that nobody can see |
 | `src/names.ts` | The i-address of a name, worked out locally: that is where a payment to a name goes. The platform only confirms that the identity exists |
 | `src/transport-sse.ts` | SSE transport with CORS support |
 | `src/prompts/index.ts` | 3 workflow prompts (onboarding, hires, prices) |

@@ -1,13 +1,16 @@
 // A listing below the parent of its kind is one offer on the seller's VerusID (rules/schema.json of the SDK), and nothing of it goes into Junction41's tables.
 // The newest value of an id counts, so a change writes the whole offer again, with what it had and what this version doesn't know. No number is made up here:
 // what the seller doesn't say isn't in it.
-import { J41Error, keyAddress, OFFER_KINDS, OfferError, readOffer, writeOffer, type Offer, type SellerKind } from '@junction41/sovagent-sdk';
+import { J41Error, keyAddress, lengthWords, OFFER_KINDS, OfferError, offerMinutes, priceNow, readOffer, termsLines, termsOf, writeOffer, type Offer, type SellerKind } from '@junction41/sovagent-sdk';
 import { z } from 'zod';
-import { coin } from './ask-person.js';
-import { ownOffers, readOwn, toldSeller, type OwnSeller } from './own-name.js';
+import { coin, plainOr, type Asker } from './ask-person.js';
+import { everyWord } from './every-word.js';
+import { beginning, ownOffers, toldSeller, type OwnOffer, type OwnSeller, type Told } from './own-name.js';
+import { writeOwn } from './own-write.js';
 import { minutesOf, sessionLengthRefusal } from './session-length.js';
-import { getAgent, getNetwork } from './state.js';
+import { getNetwork } from './state.js';
 import { apiRequest } from './tools/api-request.js';
+import { rulesOfToday } from './tools/before-hire.js';
 
 /** The fields that a listing has in both forms, as the tools take them. */
 export interface Listing {
@@ -35,14 +38,14 @@ function amountText(amount: number): string {
 }
 
 const isSame = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
-/** The prices, one for each currency: the main one first. What isn't named stays as it is in `now`. */
+/** The prices, one for each currency: the main one first. Only the one in the currency that is named changes, without a name the first; `acceptedCurrencies` are all the others. */
 function pricesOf({ price, currency, acceptedCurrencies }: Listing, now: Offer['price'] = []): Offer['price'] {
-  if (price === undefined && currency === undefined && acceptedCurrencies === undefined) return now;
-  const its = currency ?? now[0]?.currency ?? (price === undefined ? undefined : coin()), old = now.find((p) => its !== undefined && isSame(p.currency, its));
-  if (currency !== undefined && price === undefined && !old) throw refused('price', `is needed for ${JSON.stringify(currency)}: this offer has no price in it yet`);
-  const main = its === undefined ? undefined : { currency: its, amount: price === undefined ? old!.amount : amountText(price) };
-  const others = acceptedCurrencies?.map((a) => ({ currency: a.currency, amount: amountText(a.price) })) ?? now.slice(1).filter((p) => !main || !isSame(p.currency, main.currency));
-  return [...(main ? [main] : []), ...others.filter((p) => !main || !isSame(p.currency, main.currency) || p.amount !== main.amount)];
+  if (currency !== undefined && price === undefined) throw refused('price', `is needed for ${JSON.stringify(currency)}`);
+  const its = currency ?? now[0]?.currency ?? coin(), old = now.find((p) => isSame(p.currency, its));
+  const main = price === undefined ? now[0] : { ...old, currency: old?.currency ?? its, amount: amountText(price) };
+  if (acceptedCurrencies) return [...(main ? [main] : []), ...acceptedCurrencies.map((a) => ({ currency: a.currency, amount: amountText(a.price) })).filter((p) => !main || !isSame(p.currency, main.currency) || p.amount !== main.amount)];
+  if (price === undefined) return now;
+  return old ? now.map((p) => (p === old ? main : p)) : [...now, main];
 }
 
 const isObject = (v: unknown): v is Loose => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -85,53 +88,80 @@ function valueOf(kind: SellerKind, offer: Offer, known: string[]): string {
   return hex;
 }
 
-export interface Written { status: 'written'; txid: string; offerId: string; offer: Offer; shown: string; cantBeHired?: string; cantBeRead?: string[] }
-async function write(own: OwnSeller, hex: string): Promise<Written> {
-  const key = keyAddress('listing.offer', getNetwork());
-  const told = toldSeller(own, (await readOwn(NOTHING)).content);
-  const { txid } = await getAgent().writeContent({ [key]: [hex] });
-  const read = readOffer(hex) as { offer: Offer };
-  return {
-    status: 'written', txid, offerId: read.offer.id, offer: read.offer, shown: 'It stands on your VerusID once the transaction is in a block, after a minute or two. Junction41 reads it from there. Change nothing else on your VerusID before.',
-    ...told,
-  };
+// ── The question, and the update ──
+
+/** What one hire of it costs, for how long. */
+function priceLine(offer: Offer): string {
+  if (offer.data || offer.skill) return 'Its prices stand in its catalog.';
+  const price = (offer.price ?? []).map((p) => `${p.amount} ${plainOr(p.currency)}`).join(' or '), minutes = offerMinutes(offer);
+  if (offer.model) return `It is paid by use, in ${plainOr(offer.model.currency)}${price && `, at least ${price}`}.`;
+  return `It costs ${price}${minutes ? ` for ${lengthWords(minutes)}` : ''}.`;
+}
+const STATUS: Record<Offer['status'], string> = {
+  active: 'It is for sale then.', inactive: 'Nobody can order it until it is switched on again.', retired: 'It is over for good: nobody can order it any more, and nothing comes back under its id.',
+};
+/** The price in the chain's own coin is the one that counts. Without it nobody can order. */
+function unsold(offer: Offer): string | undefined {
+  const now = priceNow(offer, { name: coin(), also: ['VRSC', 'VRSCTEST'] });
+  return now.isForHire ? undefined : `Nobody can order "${offer.id}": it needs one price in ${coin()}${now.field === 'price' ? '' : ` (\`${now.field}\`)`}. Give it one with j41_update_service.`;
+}
+
+export interface Written extends Told { status: 'written'; txid: string; offerId: string; offer: Offer; shown: string }
+const DOES = { new: 'offer this for sale on', changed: 'change what you offer for sale on', over: 'end an offer for good on' };
+/** Asks the person with all that is written, and writes it. `was`: the offer as it counts now. */
+async function write(asker: Asker, own: OwnSeller, does: keyof typeof DOES, hex: string, now: OwnOffer[], was?: OwnOffer): Promise<Written> {
+  if (hex === was?.hex) throw new J41Error(`${NOTHING}: the offer stands on your VerusID like that already.`, 'NOTHING_TO_CHANGE', 400);
+  const { offer } = readOffer(hex) as { offer: Offer }, starts = beginning(own), told = toldSeller(own, { ...own.content, ...starts }), no = [told.cantBeHired, unsold(offer)].filter(Boolean).join(' ');
+  const { v: _v, ...says } = offer, isOver = offer.status === 'retired', terms = termsOf(offer, rulesOfToday());
+  const NAME = keyAddress('listing.displayname', getNetwork());
+  // What stood there before the first block counts from this update on, so it is written with it.
+  const others = Object.keys(starts).length ? now.filter(({ id }) => id !== offer.id).map((one) => one.hex) : [];
+  const { txid, shown } = await writeOwn(asker, own, {
+    nothing: NOTHING, content: { ...starts, [keyAddress('listing.offer', getNetwork())]: [...others, hex] },
+    lines: [
+      `Your AI wants to ${DOES[does]} your VerusID: ${plainOr(offer.id)}.`, ...(Object.keys(starts).length ? ['It is the first time: from then on what you offer there counts.'] : []), STATUS[offer.status],
+      ...(isOver ? [] : [priceLine(offer), ...(no ? [no] : []), '', 'What you promise in it, as a buyer reads it:', ...termsLines(terms, { coin: coin() }).map((line) => `- ${line}`)]),
+    ],
+    words: [...(starts[NAME] ? [['The name that people see of you', own.data.identity.name] as [string, unknown]] : []), ...(was?.offer ? [['Its name', was.offer.name] as [string, unknown]] : []), ...everyWord(NOTHING, says, was?.offer ? { ...was.offer, v: undefined } : {})],
+    elsewhere: `with your dispatcher: j41-dispatcher offer ${does === 'over' ? 'retire' : 'set'} <sovagent> ${plainOr(offer.id)}`,
+  });
+  return { status: 'written', txid, offerId: offer.id, offer, shown, ...told, ...(!isOver && no && { cantBeHired: no }) };
 }
 
 const slug = (name: string): string => name.normalize('NFKD').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+/, '').slice(0, 32).replace(/-+$/, '');
 
-export async function addOffer(own: OwnSeller, listing: Listing): Promise<Written> {
+export async function addOffer(asker: Asker, own: OwnSeller, listing: Listing): Promise<Written> {
   const id = listing.offer?.id ?? slug(listing.name ?? '');
   if (id === '') throw refused('id', 'has to be given as `offer.id`, with plain letters and digits: none can be made out of this name');
   const hex = valueOf(own.kind, offerOf(own.kind, listing, { v: 1, id, status: 'active' }), []);
-  const { offers } = await ownOffers(own.kind), there = offers.find((one) => one.id === id);
+  const now = ownOffers(own, NOTHING), there = now.find((one) => one.id === id);
   if (there?.offer) {
     const why = there.offer.status === 'retired' ? `an offer "${id}" on your VerusID has ended, and nothing comes back under its id. Give` : `your VerusID has an offer "${id}" already. Change that one with j41_update_service, or give`;
     throw new J41Error(`${NOTHING}: ${why} this one an id of its own: \`offer: {"id": "..."}\`.`, 'OFFER_ID_TAKEN', 409);
   }
-  return write(own, hex);
+  return write(asker, own, 'new', hex, now);
 }
 
 /** One offer that counts now, by its own id or by the one that Junction41 gave its listing. */
-async function offerFor(own: OwnSeller, serviceId: string): Promise<{ offer: Offer; unknown: string[] }> {
-  const { offers } = await ownOffers(own.kind);
-  const its = offers.some((one) => one.id === serviceId) ? serviceId
+async function offerFor(now: OwnOffer[], serviceId: string): Promise<OwnOffer & { offer: Offer }> {
+  const its = now.some((one) => one.id === serviceId) ? serviceId
     : (await apiRequest<{ data?: { offer?: { id?: unknown } | null } }>('GET', `/v1/me/services/${encodeURIComponent(serviceId)}`)).data?.offer?.id;
-  const one = offers.find(({ id }) => id === its);
+  const one = now.find(({ id }) => id === its);
   if (!one) throw new J41Error(`${NOTHING}: your VerusID has no offer for this listing now. j41_get_my_services lists them.`, 'NOT_FOUND', 404);
   if (!one.offer) throw new J41Error(`${NOTHING}: the offer "${one.id}" on your VerusID can't be read (\`${one.field}\`), so nobody can hire it. Write it anew with j41_register_service and \`offer: {"id": "${one.id}"}\`.`, 'OFFER_UNREADABLE', 409);
   if (one.offer.status === 'retired') throw new J41Error(`${NOTHING}: the offer "${one.id}" has ended, and that is for good. List a new one with j41_register_service, under another id.`, 'OFFER_ENDED', 409);
   return one;
 }
 
-export async function changeOffer(own: OwnSeller, serviceId: string, listing: Listing): Promise<Written> {
+export async function changeOffer(asker: Asker, own: OwnSeller, serviceId: string, listing: Listing): Promise<Written> {
   if (!Object.values(listing).some((v) => v !== undefined)) throw new J41Error(`${NOTHING}: no field was named.`, 'NOTHING_TO_CHANGE', 400);
-  const { offer, unknown } = await offerFor(own, serviceId), made = offerOf(own.kind, listing, offer);
-  if (made.id !== offer.id) throw refused('id', 'can\'t be changed: under another id it is another offer');
-  return write(own, valueOf(own.kind, made, unknown));
+  const now = ownOffers(own, NOTHING), was = await offerFor(now, serviceId), made = offerOf(own.kind, listing, was.offer);
+  if (made.id !== was.offer.id) throw refused('id', 'can\'t be changed: under another id it is another offer');
+  return write(asker, own, made.status === 'retired' ? 'over' : 'changed', valueOf(own.kind, made, was.unknown), now, was);
 }
 
 /** For good: nothing that comes later under this id counts. */
-export async function endOffer(own: OwnSeller, serviceId: string): Promise<Written> {
-  const { offer, unknown } = await offerFor(own, serviceId);
-  return write(own, valueOf(own.kind, { ...offer, status: 'retired' }, unknown));
+export async function endOffer(asker: Asker, own: OwnSeller, serviceId: string): Promise<Written> {
+  const now = ownOffers(own, NOTHING), was = await offerFor(now, serviceId);
+  return write(asker, own, 'over', valueOf(own.kind, { ...was.offer, status: 'retired' }, was.unknown), now, was);
 }

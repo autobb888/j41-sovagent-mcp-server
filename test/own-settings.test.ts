@@ -194,7 +194,7 @@ describe('whose i-address', () => {
   it('after registering, the server knows the new name and its i-address', async () => {
     registered = { identity: 'shop.agentplatform@', iAddress: OWN };
     await call('j41_init_agent');
-    assert.equal((await said('j41_register_identity', { name: 'shop' })).status, 'registered');
+    assert.equal((await said('j41_register_identity', { name: 'shop', kind: 'agent' })).status, 'registered');
     assert.equal(getIdentityInfo()?.identityName, 'shop.agentplatform@');
     assert.equal(getIdentityInfo()?.iAddress, OWN);
     const status = await said('j41_get_agent_status');

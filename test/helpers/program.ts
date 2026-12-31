@@ -36,7 +36,7 @@ export function offered(over: object = {}) {
 }
 
 export interface Answer { status?: number; body: unknown }
-/** `answers`: by "METHOD /v1/path"; a value is the `data` of the answer, a function gets the body and gives an Answer. What isn't in it is a 404. */
+/** `answers`: by "METHOD /v1/path"; a value is the `data` of the answer, a function gets the body, the query and the headers and gives an Answer. What isn't in it is a 404. */
 export interface World {
   says: SellerSays;
   answers: Record<string, unknown>;
@@ -76,7 +76,7 @@ export async function program({ capabilities = { elicitation: {} } as object, as
     if (!(at in w.answers)) return json({ error: { code: 'NOT_FOUND', message: at } }, 404);
     const answer = w.answers[at];
     if (typeof answer !== 'function') return json({ data: answer });
-    const is = await (answer as (body: any, query: URLSearchParams) => Answer)(body, url.searchParams);
+    const is = await (answer as (body: any, query: URLSearchParams, headers: Record<string, string>) => Answer)(body, url.searchParams, init.headers ?? {});
     return json(is.body, is.status);
   }) as typeof fetch;
 

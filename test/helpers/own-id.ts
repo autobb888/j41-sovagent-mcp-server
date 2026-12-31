@@ -1,7 +1,7 @@
-// The VerusID that this server works for, as it stands on the chain, for the tools that write on it: a node's answer about it, its history, and what a
-// transaction that was sent out writes. The transaction is the real one of the SDK, and is read back out of its bytes.
+// The VerusID that this server works for, as it stands on the chain, for the tools that write on it: a small chain of its updates, Junction41's answer about it, and
+// what a transaction that was sent out writes. Every transaction is the real one of the SDK, and is read back out of its bytes.
 import { createRequire } from 'node:module';
-import { PARENTS } from '@junction41/sovagent-sdk';
+import { addUp, buildIdentityUpdateTx, keyAddress, kindOfParent, PARENTS, sinceNow, type OffersContent, type RawIdentityData } from '@junction41/sovagent-sdk';
 import { identityInOutput } from '@junction41/sovagent-sdk/dist/identity/carried.js';
 import { iAddressOf } from '../../src/names.js';
 
@@ -9,6 +9,7 @@ const sdk = createRequire(createRequire(import.meta.url).resolve('@junction41/so
 const utxolib = sdk('@bitgo/utxo-lib');
 const { Identity, IdentityScript } = sdk('verus-typescript-primitives');
 const CHAIN = 'iJhCezBExJHvtyH3fGhNnt2NhU4Ztkf2yq'; // verustest
+/** The newest block, before a tool has written anything. */
 export const HEIGHT = 1_400_000;
 
 /** The parent of a whole name, as an i-address. */
@@ -27,16 +28,51 @@ export function identityOf(name: string, key: string, contentmultimap: Content =
   };
 }
 
-/** The answers about it. `updates`: what each of its updates held, the oldest first, each a block after the other; the last one is what stands there now. */
-export function answersAbout(name: string, key: string, updates: Content[] = [{}]): Record<string, unknown> {
-  const now = identityOf(name, key, updates.at(-1)), { identityaddress: _, ...json } = now;
-  const scriptHex = IdentityScript.fromIdentity(Identity.fromJson(json)).toBuffer().toString('hex');
+interface Update { height: number; txid: string; scriptHex: string; content: Content }
+const under = (content: Content, name: string) => (content[keyAddress(name, 'verustest')] ?? []) as string[];
+
+/** What counts of a seller, as Junction41 adds it up: undefined for one who never wrote `listing.since`. Each update holds all that stood there, so an offer counts again in every one. */
+function contentOf(updates: Update[], parent: string): OffersContent | undefined {
+  const since = sinceNow(updates.flatMap((u) => under(u.content, 'listing.since')));
+  if (since === undefined) return undefined;
+  const last = updates.at(-1)!, head = { key: 'listing.since', item: '', value: updates.flatMap((u) => under(u.content, 'listing.since')).at(-1)!, block: last.height };
+  const from = since === null || since > last.height ? [] : updates.filter((u) => u.height >= since);
+  const { offers } = addUp(from.flatMap((u) => under(u.content, 'listing.offer').map((value) => ({ value, height: u.height }))), since, kindOfParent(parent, 'verustest'));
   return {
-    'GET /v1/me/identity/raw': { identity: now, txid: '11'.repeat(32), blockHeight: HEIGHT - 10, prevOutput: { txid: '11'.repeat(32), vout: 0, scriptHex, value: 0 } },
-    'GET /v1/me/identity/history': { history: updates.map((held, i) => ({ height: HEIGHT - 100 + i, identity: identityOf(name, key, held) })) },
-    'GET /v1/tx/info': { blockHeight: HEIGHT, chain: 'VRSCTEST' },
-    'GET /v1/tx/utxos': { address: key, utxos: [{ txid: '22'.repeat(32), vout: 0, satoshis: 5_000_000, address: key }] },
-    'POST /v1/tx/broadcast': (body: { rawhex: string }) => ({ body: { data: { txid: transaction(body.rawhex).getId() } } }),
+    since: since ?? 0, block: last.height, updates: from.length, refused: offers.length ? null : 'update_open',
+    values: [head, ...offers.map((o) => ({ key: 'listing.offer', item: o.id, value: o.hex, block: Math.max(...from.filter((u) => under(u.content, 'listing.offer').includes(o.hex)).map((u) => u.height)) }))],
+  } as OffersContent;
+}
+
+const refuses = (message: string) => ({ status: 409, body: { error: { code: 'KEY_NAMES_TOO_NEW', message } } });
+/**
+ * Junction41's answers about it. `updates`: what each of its updates wrote, the oldest first, each a block after the other. They are made by the SDK's own writer, as
+ * those of every program are, and what a tool sends out is the next one. The answer about the VerusID is refused as Junction41 refuses it.
+ */
+export function answersAbout(name: string, key: { address: string; wif: string }, updates: Content[] = []): Record<string, unknown> {
+  const first = identityOf(name, key.address), { identityaddress: _, ...json } = first, coins = { txid: '22'.repeat(32), vout: 0, satoshis: 5_000_000, address: key.address };
+  const chain: Update[] = [{ height: HEIGHT - 100, txid: '11'.repeat(32), scriptHex: IdentityScript.fromIdentity(Identity.fromJson(json)).toBuffer().toString('hex'), content: {} }];
+  let tip = HEIGHT;
+  const now = () => {
+    const { height: _height, txid, scriptHex, content } = chain.at(-1)!;
+    return { identity: identityOf(name, key.address, content), txid, blockHeight: tip, prevOutput: { txid, vout: 0, scriptHex, value: 0 } };
+  };
+  const take = (hex: string, height: number) => {
+    const tx = transaction(hex), scriptHex = tx.outs[0].script.toString('hex');
+    chain.push({ height, txid: tx.getId(), scriptHex, content: identityInOutput(scriptHex).toJson().contentmultimap as Content });
+    return tx.getId();
+  };
+  for (const vdxfAdditions of updates) take(buildIdentityUpdateTx({ wif: key.wif, identityData: now() as RawIdentityData, utxos: [coins], vdxfAdditions, expiryHeight: HEIGHT + 100 }), chain.at(-1)!.height + 1);
+  return {
+    'GET /v1/me/identity/raw': (_body: unknown, _query: unknown, headers: Record<string, string>) => {
+      const data = now(), content = contentOf(chain, data.identity.parent), [, major, minor] = /^sovagent-sdk\/(\d+)\.(\d+)/.exec(headers['X-J41-Client'] ?? '') ?? [];
+      if (kindOfParent(data.identity.parent, 'verustest') && !(Number(major) > 2 || Number(minor) >= 27)) return refuses('This program doesn\'t know the parents.');
+      if (content && !(headers['X-J41-Reads'] ?? '').split(' ').includes('offers-1')) return refuses('This program doesn\'t read offers.');
+      return { body: { data: { ...data, ...(content && { content }) } } };
+    },
+    'GET /v1/tx/info': () => ({ body: { data: { blockHeight: tip, chain: 'VRSCTEST' } } }),
+    'GET /v1/tx/utxos': { address: key.address, utxos: [coins] },
+    'POST /v1/tx/broadcast': (body: { rawhex: string }) => ({ body: { data: { txid: take(body.rawhex, ++tip) } } }),
   };
 }
 

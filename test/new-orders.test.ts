@@ -39,7 +39,7 @@ describe('a hire of an offer', () => {
     await hire();
     await w.call('j41_get_service', { serviceId: 's1' });
     assert.ok(w.got.length > 3);
-    for (const { at, headers } of w.got) assert.equal(new Headers(headers).get('x-j41-reads'), 'hire-1 steps-1', at);
+    for (const { at, headers } of w.got) assert.equal(new Headers(headers).get('x-j41-reads'), 'hire-1 steps-1 offers-1', at);
   });
 
   it('nobody orders one without having its terms: the refusal has them, and the hash to say it with', async () => {

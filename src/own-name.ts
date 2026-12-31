@@ -2,48 +2,101 @@
 // on it as offers, in the SDK's form (rules/schema.json): so there the tools for a listing write on the VerusID. Below agentplatform@, and everywhere else, a
 // listing goes to Junction41, as before.
 import {
-  AccountError, addUp, extractVdxfHistory, J41Error, keyAddress, kindOfParent, readSellerContent, sellerContent, sinceNow, type IdentityHistorySnapshot, type OffersNow, type SellerKind, type SellerSays, type SellerSetup, type SellerStatus,
+  AccountError, addUp, J41Error, keyAddress, kindOfParent, readOffer, readSellerContent, sellerContent, type Offer, type RawIdentityData, type SellerKind, type SellerSays, type SellerSetup, type SellerStatus,
 } from '@junction41/sovagent-sdk';
-import { isAddress, isName } from './names.js';
+import { iAddressOf, isAddress, isName } from './names.js';
 import { getAgent, getIdentityInfo, getNetwork } from './state.js';
 
-/** What stands on it now, and the parent that decides about it. */
-export interface Own { parent: string; content: Record<string, unknown> }
-export interface OwnSeller { parent: string; kind: SellerKind }
+type Content = Record<string, unknown>;
+/** What stands on it now, and the parent that decides about it. `data`: the whole answer, which the writer takes too, so that it is asked for once. */
+export interface Own { parent: string; content: Content; data: RawIdentityData }
+export interface OwnSeller extends Own { kind: SellerKind }
+
+/** The i-address of the VerusID that this server works for, or null. */
+export function ownAddress(): string | null {
+  const { iAddress, identityName } = getIdentityInfo() ?? {};
+  return iAddress ?? (identityName ? iAddressOf(isName(identityName) ? identityName : `${identityName}@`, getNetwork()) : null);
+}
 
 /** @throws where Junction41 doesn't say it: what can't be read is never taken for nothing. */
 export async function readOwn(nothing: string): Promise<Own> {
   const unread = new J41Error(`${nothing}: Junction41 doesn't say now what stands on your VerusID. Try again in a minute.`, 'IDENTITY_UNREAD', 503);
   const { data } = await getAgent().client.getIdentityRaw().catch((e: unknown) => { throw e instanceof J41Error && e.statusCode >= 400 && e.statusCode < 500 ? e : unread; });
-  const identity = data?.identity as { parent?: unknown; contentmultimap?: Record<string, unknown> | null } | undefined;
-  if (!identity || typeof identity.parent !== 'string') throw unread;
-  return { parent: identity.parent, content: identity.contentmultimap ?? {} };
+  const identity = data?.identity;
+  if (typeof identity?.parent !== 'string' || typeof identity.identityaddress !== 'string') throw unread;
+  // It answers for whoever is signed in, and that can still be the one of before.
+  if (identity.identityaddress !== ownAddress()) throw new J41Error(`${nothing}: Junction41 answered for another VerusID than the one that this server works for now. Call j41_authenticate, and repeat this.`, 'OTHER_IDENTITY', 409);
+  return { parent: identity.parent, content: identity.contentmultimap ?? {}, data };
 }
 
-/** Null: its parent is none of the five. The name says it, and where only the address is known, what Junction41's node says of it. */
+/** Null: its parent is none of the five. The name says that, so nothing is read then; where only the address is known, Junction41's node says it. */
 export async function ownSeller(nothing: string): Promise<OwnSeller | null> {
-  const name = getIdentityInfo()?.identityName;
-  const parent = name && isName(name) ? name : name && isAddress(name) ? (await readOwn(nothing)).parent : '';
-  const kind = kindOfParent(parent, getNetwork());
-  return kind && { parent, kind };
+  const { identityName, iAddress } = getIdentityInfo() ?? {}, name = identityName ?? iAddress ?? '';
+  if (isName(name) ? !kindOfParent(name, getNetwork()) : !isAddress(name)) return null;
+  const own = await readOwn(nothing), kind = kindOfParent(own.parent, getNetwork());
+  return kind && { ...own, kind };
 }
 
-/** Everything that it ever offered, and what of it counts now. `since`: from which block on, as sinceNow says it. */
-export async function ownOffers(kind: SellerKind): Promise<OffersNow & { since: number | null | undefined }> {
-  const { data } = await getAgent().client.getIdentityHistory({ heightStart: 0 });
-  if (!Array.isArray(data?.history)) throw new J41Error('Nothing was written: Junction41 doesn\'t say now what your VerusID has offered until today. Try again in a minute.', 'IDENTITY_UNREAD', 503);
-  const under = (key: string) => extractVdxfHistory(data.history as IdentityHistorySnapshot[], keyAddress(key, getNetwork()), getNetwork()) as { height: number | null; value: string }[];
-  const since = sinceNow(under('listing.since'));
-  return { ...addUp(under('listing.offer'), since, kind), since };
+// ── From which block on it sells, and what counts of its offers ──
+
+const valuesOf = (content: Content, key: string): unknown[] => (content[keyAddress(key, getNetwork())] as unknown[] | undefined) ?? [];
+/** Junction41 says clearly that it never wrote `listing.since`, and none stands there. */
+const hasNotBegun = ({ content, data }: Own): boolean => data.content === undefined && !valuesOf(content, 'listing.since').length;
+
+/** One that counts now. `offer` is null for one that nobody can read, and `field` says where. */
+export type OwnOffer = { id: string; hex: string; offer: Offer; unknown: string[] } | { id: string; hex: string; offer: null; field: string };
+/**
+ * Every offer that counts now, as Junction41 adds them up out of the whole history (`content`). Only it says that: an offer that was written long ago counts too, and one
+ * from before `listing.since` doesn't. @throws where it doesn't say it clearly.
+ */
+export function ownOffers(own: OwnSeller, nothing: string): OwnOffer[] {
+  // What stands there before the first block counts from it on, because every update writes it again.
+  if (hasNotBegun(own)) return addUp(valuesOf(own.content, 'listing.offer') as string[], undefined, own.kind).offers;
+  const { since = 0, block = 0, refused, values } = own.data.content ?? {};
+  if (!Array.isArray(values)) throw new J41Error(`${nothing}: Junction41 didn't say which offers of your VerusID count. Try again in a minute.`, 'OFFERS_UNREAD', 503);
+  // Where the block is there and no offer yet it says `update_open` too, and that is no fault.
+  if (refused && !(refused === 'update_open' && since > 0 && since <= block)) {
+    throw new J41Error(`${nothing}: ${refused === 'history_too_long' ? 'your VerusID has had too many updates since its offers began, so Junction41 doesn\'t add them up any more. Your dispatcher writes them anew: j41-dispatcher keys move <sovagent>'
+      : since === 0 ? UNREADABLE_SINCE : 'what was written last isn\'t in a block that Junction41 has read, so nobody can say yet which of your offers count. Try again in a few minutes'}.`, 'OFFERS_NOT_CLEAR', 409);
+  }
+  return values.filter(({ key }) => key === 'listing.offer').map(({ item: id, value: hex }): OwnOffer => {
+    const read = readOffer(hex);
+    if (!read.ok) return { id, hex, offer: null, field: read.field };
+    return Object.hasOwn(read.offer, own.kind) ? { id, hex, offer: read.offer, unknown: read.unknown } : { id, hex, offer: null, field: 'kind' };
+  });
 }
 
+/**
+ * What the first update that says something of a listing writes beside it: from which block on that counts (the next one), what is sold, and a name for people, the first part of
+ * the VerusID, where there is none. Empty once it has begun: another block would cut off every offer of before.
+ */
+export function beginning(own: OwnSeller): Record<string, string[]> {
+  if (!hasNotBegun(own)) return {};
+  const { data: { identity, blockHeight } } = own, NAME = keyAddress('listing.displayname', getNetwork());
+  if (!Number.isSafeInteger(blockHeight) || blockHeight <= 0) throw new J41Error('Nothing was written: Junction41 doesn\'t say which block is the newest. Try again in a minute.', 'IDENTITY_UNREAD', 503);
+  const { [NAME]: name, ...all } = sellerContent({ parent: own.parent, name: identity.name, since: blockHeight + 1 }, getNetwork());
+  return { ...all, ...(!valuesOf(own.content, 'listing.displayname').length && { [NAME]: name }) };
+}
+
+/** What of `content` doesn't stand there like that already. No values: what is taken away. */
+export function different({ content: stands }: Own, content: Record<string, string[]>): Record<string, string[]> {
+  return Object.fromEntries(Object.entries(content).filter(([key, values]) => {
+    const were = (stands[key] as unknown[] | undefined) ?? [];
+    return values.length !== were.length || values.some((value, i) => value !== were[i]);
+  }));
+}
+/** What stands there after it. */
+export const after = ({ content }: Own, change: Record<string, string[]>): Content => Object.fromEntries(Object.entries({ ...content, ...change }).filter(([, values]) => (values as unknown[])?.length !== 0));
+
+const UNREADABLE_SINCE = 'the block from which your offers count (listing.since) can\'t be read, so none of them does. Your dispatcher writes them anew: j41-dispatcher keys move <sovagent>';
 const REPAIR: Record<string, string> = {
   'listing.endpoints': 'nobody knows where your program answers. Write it with j41_update_profile, field `program`',
   'listing.displayname': 'your VerusID has no name for people that can be read. Write it with j41_update_profile, field `displayName`',
-  'listing.since': 'the block from which your offers count can\'t be read. Call j41_register_agent again, and then list what you offer once more',
+  'listing.since': UNREADABLE_SINCE,
 };
+export interface Told { cantBeHired?: string; cantBeRead?: string[] }
 /** For the seller to read. `cantBeHired`: why nobody can hire or buy here, whatever the offers say. `cantBeRead`: the keys whose value isn't right, so it counts as not there. */
-export function toldSeller({ parent }: OwnSeller, content: Record<string, unknown>): { cantBeHired?: string; cantBeRead?: string[] } {
+export function toldSeller({ parent }: Own, content: Content): Told {
   const { closed, wrong } = readSellerContent(parent, content, getNetwork());
   return {
     ...(closed.length && { cantBeHired: `Nobody can buy here yet: ${closed.map((key) => REPAIR[key] ?? `what stands under ${key} on your VerusID can't be read. Write it again with j41_update_profile`).join('; and ')}.` }),
@@ -73,23 +126,36 @@ export const PROFILE_FIELDS: Record<string, keyof typeof SAYS> = {
 const refused = (field: string, why: string) => Object.assign(new J41Error(`Nothing was written: \`${field}\` ${why}.`, 'ACCOUNT_REFUSED', 400), { field });
 const jsonOf = (said: string): unknown => { try { return JSON.parse(said); } catch { return undefined; } };
 
-/** What `fields` change of what the seller says now, as address → values. @throws for a field that such a name doesn't have, and for a value that no reader takes. */
-export function changedProfile({ parent }: OwnSeller, says: SellerSays, fields: Record<string, string>): Record<string, string[]> {
-  const names = Object.keys(fields);
+/** A seller always has these. */
+const NEEDED = ['displayName', 'status'];
+/**
+ * What `fields` change of what the seller says now, as address → values. An empty text takes a value away: its key then has none.
+ * @throws for a field that such a name doesn't have, and for a value that no reader takes.
+ */
+export function changedProfile(own: OwnSeller, fields: Record<string, string>): Record<string, string[]> {
+  const names = Object.keys(fields), { parent, content } = own, network = getNetwork(), { says } = readSellerContent(parent, content, network);
   if (!names.length) throw new J41Error('Nothing was written: no field was named.', 'NOTHING_TO_CHANGE', 400);
-  const isKnown = (field: string) => Object.hasOwn(PROFILE_FIELDS, field);
-  const strange = names.filter((field) => !isKnown(field));
+  const strange = names.filter((field) => !Object.hasOwn(PROFILE_FIELDS, field));
   if (strange.length) {
     throw new J41Error(`Nothing was written: a VerusID like yours has no ${strange.map((f) => `\`${f}\``).join(', ')}. It has ${Object.keys(PROFILE_FIELDS).map((f) => `\`${f}\``).join(', ')}. What belongs to one listing, such as its models, its type or its category, goes with j41_register_service.`, 'NOT_ON_THIS_NAME', 400);
   }
-  const empty = names.find((field) => fields[field].trim() === '');
-  if (empty) throw refused(empty, 'is empty, and an empty value takes nothing away here. Leave it out, or say something else');
-  const { program, catalog, ...rest } = fields;
-  const said = Object.fromEntries(Object.entries(rest).map(([field, value]) => [SAYS[PROFILE_FIELDS[field]][0], field === 'profileTags' ? jsonOf(value) : value])) as Partial<SellerSetup>;
-  const isAt = program !== undefined || catalog !== undefined;
-  if ('tags' in said && !(Array.isArray(said.tags) && said.tags.length)) throw refused('profileTags', `has to be ${SAYS['listing.profile.tags'][1]}`);
-  if (says.name === null && said.name === undefined) throw refused('displayName', 'is needed too: your VerusID has no name for people yet');
-  return checked(() => sellerContent({ parent, name: says.name!, ...said, ...(isAt && { program: program ?? says.endpoints?.program, catalog: catalog ?? says.endpoints?.catalog }) }, getNetwork()), names);
+  const isEmpty = (field: string) => fields[field].trim() === '' || (field === 'profileTags' && fields[field].trim() === '[]');
+  const needed = NEEDED.find((field) => names.includes(field) && isEmpty(field));
+  if (needed) throw refused(needed, 'can\'t be empty: a seller always has one');
+  const said = Object.fromEntries(names.filter((f) => !isEmpty(f) && f !== 'program' && f !== 'catalog').map((f) => [SAYS[PROFILE_FIELDS[f]][0], f === 'profileTags' ? jsonOf(fields[f]) : fields[f]])) as Partial<SellerSetup>;
+  if ('tags' in said && !Array.isArray(said.tags)) throw refused('profileTags', `has to be ${SAYS['listing.profile.tags'][1]}`);
+  // The two addresses stand under one key, so the one that isn't named is written again.
+  const at = Object.fromEntries((['program', 'catalog'] as const).map((f) => [f, names.includes(f) ? (isEmpty(f) ? undefined : fields[f]) : says.endpoints?.[f]]));
+  const isAt = names.includes('program') || names.includes('catalog');
+  const taken = Object.fromEntries(names.filter(isEmpty).map((f) => [keyAddress(PROFILE_FIELDS[f], network), [] as string[]]));
+  const { [keyAddress('listing.displayname', network)]: name, ...made } = checked(() => sellerContent({ parent, name: 'x', ...said, ...(isAt && at) }, network), names);
+  return { ...taken, ...made, ...(said.name !== undefined && { [keyAddress('listing.displayname', network)]: name }) };
+}
+
+/** What it says as a seller, by the names that the tools have for it: for the person who reads what changes. */
+export function saysAsSeller({ parent }: Own, content: Content): Record<string, unknown> {
+  const { says } = readSellerContent(parent, content, getNetwork());
+  return { name: says.name, description: says.description, status: says.status, 'where buyers pay': says.payaddress, 'where your program answers': says.endpoints?.program, 'where your catalog is': says.endpoints?.catalog, website: says.website, tags: says.tags.length ? says.tags : null };
 }
 
 /** The SDK's refusal of a value, with the name of the field that the caller knows. */
@@ -103,11 +169,9 @@ export function checked<T>(make: () => T, given: string[]): T {
 }
 
 export interface Registered { name: string; description?: string; website?: string; tags?: string[]; program?: string; status?: SellerStatus }
-/** What a sovagent writes when it is registered: all that it says, and the first time also from which block on its offers count, and that it is open. */
-export async function firstContent({ parent, kind }: OwnSeller, before: Own['content'], says: Registered): Promise<Record<string, string[]>> {
-  const { since } = await ownOffers(kind);
-  const catalog = says.program ? readSellerContent(parent, before, getNetwork()).says.endpoints?.catalog : undefined;
-  // One that nobody can read lets no offer count, so it gets a new one, and what it says of itself stays.
-  const from = typeof since === 'number' ? {} : { since: (await getAgent().client.getChainInfo()).blockHeight, ...(since === undefined && { status: 'active' as const }) };
-  return checked(() => sellerContent({ parent, ...says, ...(catalog && { catalog }), ...from }, getNetwork()), Object.keys(says));
+/** What a sovagent writes when it is registered: all that it says, the first time also from which block on its offers count, and that it is open where it doesn't say whether it is. */
+export function firstContent(own: OwnSeller, says: Registered): Record<string, string[]> {
+  const { parent, content } = own, catalog = says.program ? readSellerContent(parent, content, getNetwork()).says.endpoints?.catalog : undefined;
+  const status = valuesOf(content, 'listing.status').length ? {} : { status: 'active' as const };
+  return { ...beginning(own), ...checked(() => sellerContent({ parent, ...status, ...says, ...(catalog && { catalog }) }, getNetwork()), Object.keys(says)) };
 }
