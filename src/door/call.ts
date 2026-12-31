@@ -83,10 +83,13 @@ export function about(): Promise<About> {
   return known.is;
 }
 
-/** What a dispatcher from before doesn't sell yet. It would call that a call that isn't right; this says what helps, and nothing was sent. */
+/** Computers and models, which a dispatcher from before doesn't sell yet. It would call that a call that isn't right; this says what helps, and nothing was sent. */
 export async function hasKind({ kind, seller, listingId }: { kind: string; seller: string; listingId: string }): Promise<void> {
-  const { kinds } = await about();
-  if (!Array.isArray(kinds) || kinds.includes(kind)) return;
+  if (!['compute', 'model'].includes(kind)) return;
+  const sells = async () => { const { kinds } = await about(); return !Array.isArray(kinds) || kinds.includes(kind); };
+  if (await sells()) return;
+  known = undefined; // it may have been updated while this server runs
+  if (await sells()) return;
   const whom = /^i[1-9A-HJ-NP-Za-km-z]{33}$/.test(seller) ? seller : '<seller>', what = /^\w[\w-]{0,63}$/.test(listingId) ? listingId : '<listing>';
   throw new DoorError('Nothing was bought or asked: your dispatcher is too old to buy this here. Your person updates it (npm install -g @junction41/dispatcher), or orders this themselves with `command`; <buyer> is one of `j41-dispatcher buyers`.',
     'kind_not_available', { command: `j41-dispatcher hire <buyer> ${whom} --service ${what} --amount <amount> --description-file <file> --pay` });

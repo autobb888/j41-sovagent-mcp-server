@@ -307,6 +307,9 @@ describe('what it answers', () => {
     }
     assert.deepEqual(calls().filter((c) => c.startsWith('POST')), []);
     assert.equal((await p.call('gateway_purchase', wish)).isError, false, 'what it sells goes on');
+    says['GET /v1/harness/about'] = { body: { data: { ...ABOUT, kinds: ['agent', 'compute', 'model'] } } };
+    for (const kind of ['compute', 'model']) assert.equal((await p.call('gateway_purchase', { ...wish, kind })).isError, false, `${kind}: updated while this server ran`);
+    assert.equal((await p.call('gateway_purchase', { ...wish, kind: 'data' })).isError, false, 'that no data is sold there says the dispatcher itself: it isn\'t too old for it');
   });
   it('a rating of what is completed already is only a review, and one that is taken comes with the purchase', async () => {
     says[`GET /v1/harness/purchases/${ID}`] = { body: { data: { id: ID, state: 'completed' } } };
