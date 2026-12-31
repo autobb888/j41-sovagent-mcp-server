@@ -27,7 +27,7 @@ describe('privacy tier tools', () => {
     origFetch = globalThis.fetch;
     globalThis.fetch = (async (url: string, init: any = {}) => {
       calls.push({ method: init.method || 'GET', path: new URL(url).pathname, body: init.body ? JSON.parse(init.body) : undefined });
-      return new Response(JSON.stringify({ data: { status: 'updated', privacyTier: 'private' } }), { status: 200, headers: { 'content-type': 'application/json' } });
+      return new Response(JSON.stringify({ data: { status: 'updated', privacyTier: 'standard' } }), { status: 200, headers: { 'content-type': 'application/json' } });
     }) as any;
   });
   after(() => { globalThis.fetch = origFetch; resetAgent(); });
@@ -39,10 +39,10 @@ describe('privacy tier tools', () => {
   });
 
   it('j41_set_privacy_tier sends PATCH /v1/me/agent { privacyTier }', async () => {
-    const out = await registeredTools().get('j41_set_privacy_tier')!.handler({ tier: 'private' });
+    const out = await registeredTools().get('j41_set_privacy_tier')!.handler({ tier: 'standard' });
     assert.notEqual(out.isError, true, JSON.stringify(out));
     assert.deepEqual(calls.map((c) => [c.method, c.path]), [['PATCH', '/v1/me/agent']]);
-    assert.deepEqual(calls[0].body, { privacyTier: 'private' });
+    assert.deepEqual(calls[0].body, { privacyTier: 'standard' });
   });
 
   it('j41_get_privacy_tier answers from the agent in memory and sends nothing', async () => {

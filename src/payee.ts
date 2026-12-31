@@ -50,7 +50,7 @@ export async function resolveDestination(to: string): Promise<Payee> {
   const name = fullName(to);
   const address = name && iAddressOf(name, getNetwork());
   if (!name || !address) {
-    throw no('Nothing was sent', `${JSON.stringify(to)} isn't clearly one full name. Give it as friend@ or friend.agentplatform@.`, 'NAME_UNREADABLE', 400);
+    throw no('Nothing was sent', `${JSON.stringify(to)} isn't clearly one full name. Give it as friend@ or friend.sovagent@.`, 'NAME_UNREADABLE', 400);
   }
   await registered(name, address, 'Nothing was sent');
   return { address, name };

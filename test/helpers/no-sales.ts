@@ -1,3 +1,8 @@
-/** The list of your sales, empty: it is looked at before a payment that is for no hire, for a refund that may be paid already. */
-export const noSales = (url: string): Response | undefined => (new URL(url).pathname === '/v1/me/jobs'
-  ? new Response('{"data":[]}', { status: 200, headers: { 'content-type': 'application/json' } }) : undefined);
+const json = (body: string) => new Response(body, { status: 200, headers: { 'content-type': 'application/json' } });
+/**
+ * An account that has sold nothing and says nothing of itself. The list of its sales is looked at before a payment that is for no hire, for a refund that may be
+ * paid already; and its VerusID before each order, for what it says about SovGuard.
+ */
+export const noSales = (url: string): Response | undefined => ({
+  '/v1/me/jobs': () => json('{"data":[]}'), '/v1/me/identity/raw': () => json('{"data":{"identity":{"parent":"iJhCezBExJHvtyH3fGhNnt2NhU4Ztkf2yq","contentmultimap":{}}}}'),
+}[new URL(url).pathname]?.());

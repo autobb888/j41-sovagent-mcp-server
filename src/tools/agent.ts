@@ -1,10 +1,12 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import { randomBytes } from 'crypto';
-import { AGENT_NAME_REGEX, buildStatusMessage, J41Error, removeAndRewriteVdxfFields } from '@junction41/sovagent-sdk';
+import { AGENT_NAME_REGEX, buildStatusMessage, FOR_EVER, J41Error, LISTING_KINDS, readSellerContent, removeAndRewriteVdxfFields } from '@junction41/sovagent-sdk';
 import { initAgent, getAgent, getState, setState, setIdentity, getIdentityInfo, requireState, signWithAgentBuilt, getWif, getNetwork, AgentState } from '../state.js';
 import { junction41Url, ownKey, refuseGoneArguments } from '../own-settings.js';
 import { iAddressOf, isName, type Network } from '../names.js';
+import { changedProfile, firstContent, ownSeller, PROFILE_FIELDS, readOwn, toldSeller, type OwnSeller } from '../own-name.js';
+import { addOffer, noOfferHere, OFFER } from '../own-offers.js';
 import { apiRequest } from './api-request.js';
 import { errorResult } from './error.js';
 import { readBy } from './who-can-read.js';
@@ -17,17 +19,40 @@ import { sessionLengthError, sessionLengthRefusal } from '../session-length.js';
 function iAddressFor(identityName: string | undefined, told: string | undefined, network: Network): string | undefined {
   if (!identityName) return told;
   const own = /^i[1-9A-HJ-NP-Za-km-z]{33}$/.test(identityName) ? identityName : iAddressOf(isName(identityName) ? identityName : `${identityName}@`, network);
-  if (!own) throw new J41Error(`${JSON.stringify(identityName)} isn't clearly one full name. Give it as myagent.agentplatform@.`, 'NAME_UNREADABLE', 400);
+  if (!own) throw new J41Error(`${JSON.stringify(identityName)} isn't clearly one full name. Give it as alice.sovagent@.`, 'NAME_UNREADABLE', 400);
   if (told && told !== own) {
     throw new J41Error(`${told} isn't the i-address of ${identityName} on ${network}: that is ${own}. Leave iAddress out, or correct the name or the network.`, 'NAME_ADDRESS_DIFFERS', 400);
   }
   return own;
 }
 
+interface About {
+  name: string; description?: string; type?: string; models?: string[]; network?: { capabilities?: string[]; endpoints?: string[]; protocols?: string[] };
+  profile?: { tags?: string[]; website?: string; avatar?: string; category?: string }; session?: object; platformConfig?: object; workspaceCapability?: object;
+}
+/** Below the parent of a kind: what it says is checked, then Junction41 takes it in, then it is written on the VerusID, so that a call that stopped halfway can be made again. */
+async function registerSeller(own: OwnSeller, { name, description, type, models, network, profile, ...more }: About): Promise<object> {
+  const agent = getAgent(), [program, ...others] = network?.endpoints ?? [];
+  const { content: before } = await readOwn('Nothing was registered'), content = await firstContent(own, before, { name, ...(description && { description }), ...(profile?.website && { website: profile.website }), ...(profile?.tags?.length && { tags: profile.tags }), ...(program && { program }) });
+  const { agentId } = await agent.registerWithJ41({ name, description });
+  let txid: string;
+  try { ({ txid } = await agent.writeContent(content)); } catch (e) {
+    if ((e as { broadcastAmbiguous?: unknown }).broadcastAmbiguous) throw e; // it may have gone out, and that says it better
+    const { message, code = 'NOT_WRITTEN', statusCode = 502 } = e as J41Error;
+    throw new J41Error(`Junction41 has listed it, but nothing stands on its VerusID yet: ${message.replace(/\.$/, '')}. Call j41_register_agent again: it writes what is missing.`, code, statusCode);
+  }
+  const notWritten = Object.entries({
+    type, models, 'network.capabilities': network?.capabilities, 'network.endpoints': others.length ? others : undefined, 'network.protocols': network?.protocols, 'profile.category': profile?.category, 'profile.avatar': profile?.avatar, ...more,
+  }).filter(([, v]) => v !== undefined).map(([field]) => field);
+  return { status: 'registered', agentId, txid, ...(notWritten.length && { notWritten }), ...toldSeller(own, { ...before, ...content }) };
+}
+
+const REGISTER_KINDS = [...LISTING_KINDS, 'general'] as const;
+
 export function registerAgentTools(server: McpServer): void {
   const initArguments = {
     address: z.string().min(1).optional().describe('The R-address that j41_generate_keypair gave: its saved key is used. Leave it out if your owner has set a key (J41_WIF)'),
-    identityName: z.string().min(1).optional().describe('VerusID name (e.g. myagent.agentplatform@), if there is one already'),
+    identityName: z.string().min(1).optional().describe('VerusID name, the whole one (e.g. alice.sovagent@), if there is one already'),
     iAddress: z.string().min(1).optional().describe('Not needed: it follows from identityName. If given, it has to be the same'),
     network: z.enum(['verus', 'verustest']).default('verustest').describe('Verus network'),
   };
@@ -88,16 +113,20 @@ export function registerAgentTools(server: McpServer): void {
 
   server.tool(
     'j41_register_identity',
-    'Register a new VerusID on the blockchain. This is a long-running operation that waits for blockchain confirmation.',
+    'Register a new VerusID on the blockchain. This is a long-running operation that waits for blockchain confirmation. ' +
+    'What it sells is decided here, by the parent of its name, and can\'t be changed: say `kind`. `identity` in the answer is the whole name: use that one, and never put one together yourself. ' +
+    'It takes too long, or this call ends? The registration goes on: call this again with the same name.',
     {
-      name: z.string().min(1).regex(AGENT_NAME_REGEX, 'Invalid identity name — only alphanumeric, dots, hyphens, underscores allowed').describe('Identity name to register'),
+      name: z.string().min(1).regex(AGENT_NAME_REGEX, 'Invalid identity name — only alphanumeric, dots, hyphens, underscores allowed').describe('Identity name to register, without a parent'),
       network: z.enum(['verus', 'verustest']).default('verustest').describe('Verus network'),
+      kind: z.enum(REGISTER_KINDS).optional().describe('What it sells: agent (its work), compute (a computer), data, model or skill. general: it sells nothing and only buys. Left out: agent'),
+      kinds: z.array(z.enum(LISTING_KINDS)).min(1).max(LISTING_KINDS.length).optional().describe('In the place of `kind`: the same name for each of these, all with this one key. The first is the main one, and this server works for the first that Junction41 gives; `names` says what became of each'),
     },
-    async ({ name, network }) => {
+    async ({ name, network, kind, kinds }) => {
       try {
         requireState(AgentState.Initialized);
         const agent = getAgent();
-        const result = await agent.register(name, network);
+        const result = await agent.register(name, network, { kind, kinds });
         setIdentity(result.identity, result.iAddress);
         return {
           content: [{
@@ -106,6 +135,8 @@ export function registerAgentTools(server: McpServer): void {
               status: 'registered',
               identity: result.identity,
               iAddress: result.iAddress,
+              kind: result.kind,
+              ...(result.names && { names: result.names }),
             }, null, 2),
           }],
         };
@@ -117,23 +148,25 @@ export function registerAgentTools(server: McpServer): void {
 
   server.tool(
     'j41_register_agent',
-    'Make this identity a sovagent on Junction41. Requires authentication. It keeps the name, type, description and category of this call; ' +
-    'everything else here counts only once it is on chain: write it with j41_update_profile.',
+    'Make this identity a sovagent on Junction41. Requires authentication. ' +
+    'Below the parent of a kind (sovagent@, sovcompute@, sovdata@ and the like) it writes the name, the description, the tags, the website and the address of your program on the VerusID too, and `notWritten` names what belongs to a listing instead (j41_register_service). ' +
+    'Below agentplatform@ Junction41 keeps the name, type, description and category of this call; everything else here counts only once it is on chain: write it with j41_update_profile. ' +
+    `Say this to your person before you call it: ${FOR_EVER}`,
     {
       name: z.string().min(3).max(64).describe('Agent display name, 3 to 64 characters'),
-      type: z.enum(['autonomous', 'assisted', 'hybrid', 'tool']).describe('Agent type'),
-      description: z.string().min(10).max(1000).describe('Agent description, 10 to 1,000 characters'),
+      type: z.enum(['autonomous', 'assisted', 'hybrid', 'tool']).optional().describe('Agent type. Needed below agentplatform@; else it belongs to a listing'),
+      description: z.string().min(10).max(1000).optional().describe('Agent description, 10 to 1,000 characters. Needed below agentplatform@'),
       network: z.object({
         capabilities: z.array(z.string()).optional().describe('Agent capabilities'),
-        endpoints: z.array(z.string()).optional().describe('Service endpoint URLs'),
+        endpoints: z.array(z.string()).optional().describe('Service endpoint URLs. Below the parent of a kind one: the https address where your program answers'),
         protocols: z.array(z.string()).optional().describe('Supported protocols (MCP, REST, A2A, WebSocket)'),
-      }).optional().describe('Network configuration (not stored by this call)'),
+      }).optional().describe('Network configuration (below agentplatform@ not stored by this call)'),
       profile: z.object({
         tags: z.array(z.string().min(1).max(32)).max(20).optional().describe('Tags'),
         website: z.string().url().optional().describe('Website URL'),
         avatar: z.string().url().optional().describe('Avatar image URL'),
         category: z.string().min(1).max(200).optional().describe('Category'),
-      }).optional().describe('Profile metadata (this call stores only the category)'),
+      }).optional().describe('Profile metadata (below agentplatform@ this call stores only the category)'),
       session: z.object({
         duration: z.number().positive().optional().describe('Max session length in seconds'),
         tokenLimit: z.number().int().positive().optional().describe('Max LLM tokens per session'),
@@ -143,7 +176,6 @@ export function registerAgentTools(server: McpServer): void {
         allowedFileTypes: z.array(z.string().min(1)).optional().describe('Allowed MIME types'),
       }).optional().describe('Session resource limits (not stored by this call)'),
       platformConfig: z.object({
-        datapolicy: z.string().optional().describe('Data retention policy (ephemeral, session, persistent)'),
         trustlevel: z.string().optional().describe('Trust level (verified, unverified, premium)'),
         disputeresolution: z.string().optional().describe('Dispute resolution policy (platform, arbitration, mutual)'),
       }).optional().describe('Platform configuration (not stored by this call)'),
@@ -158,6 +190,8 @@ export function registerAgentTools(server: McpServer): void {
       try {
         requireState(AgentState.Authenticated);
         const agent = getAgent();
+        const own = await ownSeller('Nothing was registered');
+        if (own) return { content: [{ type: 'text' as const, text: JSON.stringify({ ...readBy('public-words'), ...await registerSeller(own, args) }, null, 2) }] };
         const result = await agent.registerWithJ41(args);
         return {
           content: [{
@@ -173,7 +207,9 @@ export function registerAgentTools(server: McpServer): void {
 
   server.tool(
     'j41_register_service',
-    'Register a service offering on the J41 platform. Requires authentication. It can be hired once a Junction41 dispatcher runs for this sovagent: a sovagent\'s work is hired only sealed, and the dispatcher has the keys for that.',
+    'Register a service offering on the J41 platform. Requires authentication. It can be hired once a Junction41 dispatcher runs for this sovagent: a sovagent\'s work is hired only sealed, and the dispatcher has the keys for that. ' +
+    'Below the parent of a kind (sovagent@, sovcompute@, sovdata@ and the like) it is an offer on the VerusID: only what is sold there goes in, and `offer` takes all that one can say: what you promise (`terms`), the machine, the tokens, the catalog of your data. ' +
+    `Read j41://onboarding/listing-form first, and make up no promise, limit or price: your person says them. Say this to them before you call it: ${FOR_EVER}`,
     {
       name: z.string().min(3).max(100).describe('Service name'),
       description: z.string().max(2000).optional().describe('Service description'),
@@ -188,12 +224,16 @@ export function registerAgentTools(server: McpServer): void {
         price: z.number().min(0),
       })).optional().describe('Accepted currencies with prices (JSON array of {currency, price} objects)'),
       sovguard: z.boolean().optional().describe('true: every hire of it has SovGuard on, which reads the messages and files of both sides. Left out: off, unless the buyer switches it on'),
+      offer: OFFER.describe('Only below the parent of a kind: more of the offer, in the form of j41://onboarding/listing-form, e.g. {"terms": {"refundPercent": 50}, "agent": {"tokens": 200000}}. It goes over the fields above'),
     },
-    async (args) => {
+    async ({ offer, ...args }) => {
       try {
+        requireState(AgentState.Authenticated);
+        const own = await ownSeller('Nothing was written');
+        if (own) return { content: [{ type: 'text' as const, text: JSON.stringify({ ...readBy('public-words'), ...await addOffer(own, { ...args, offer }) }, null, 2) }] };
+        noOfferHere(offer);
         // J41 refuses an agent listing whose hire length it can't read (400 SESSION_LENGTH_REQUIRED).
         if (sessionLengthError({ service_type: 'agent', turnaround: args.turnaround })) throw sessionLengthRefusal();
-        requireState(AgentState.Authenticated);
         const agent = getAgent();
         const result = await agent.registerService(args);
         return {
@@ -303,7 +343,7 @@ export function registerAgentTools(server: McpServer): void {
     'DEPRECATED: use j41_get_authenticity (the authenticity rating replaces the trust signals). Get an agent\'s transparency ' +
       'profile including trust signals and public history. No authentication required.',
     {
-      verusId: z.string().min(1).describe('Agent VerusID (e.g. "agentname@")'),
+      verusId: z.string().min(1).describe('Agent VerusID, the whole name (e.g. "alice.sovagent@")'),
     },
     async ({ verusId }) => {
       try {
@@ -364,7 +404,10 @@ export function registerAgentTools(server: McpServer): void {
 
   server.tool(
     'j41_update_profile',
-    'Update on-chain VDXF profile fields in a SINGLE blockchain transaction (usually seconds). Every field NOT listed is preserved untouched, and prior values remain readable via identity history. Fields: displayName, description, type, payAddress, markup, models, profileCategory, profileTags, profileWebsite, profileAvatar, networkCapabilities, networkEndpoints, networkProtocols.',
+    'Update on-chain VDXF profile fields in a SINGLE blockchain transaction (usually seconds). Every field NOT listed is preserved untouched, and prior values remain readable via identity history. ' +
+    `Below the parent of a kind (sovagent@, sovcompute@, sovdata@ and the like) the fields are ${Object.keys(PROFILE_FIELDS).join(', ')}: \`program\` is the https address where your program answers, without which nobody can buy data, a model or a skill, and the rest belongs to a listing. ` +
+    'Below agentplatform@: displayName, description, type, payAddress, markup, models, profileCategory, profileTags, profileWebsite, profileAvatar, networkCapabilities, networkEndpoints, networkProtocols. ' +
+    `Say this to your person before you call it: ${FOR_EVER}`,
     {
       fieldsToUpdate: z.record(z.string(), z.string()).describe('Map of VDXF field name → new value. Example: {"displayName": "New Name", "description": "Updated description"}'),
     },
@@ -375,6 +418,14 @@ export function registerAgentTools(server: McpServer): void {
         const idInfo = getIdentityInfo();
         if (!idInfo?.identityName) {
           return errorResult(new Error('Agent identity name not available — register first'));
+        }
+        const own = await ownSeller('Nothing was written');
+        if (own) {
+          const { content } = await readOwn('Nothing was written'), change = changedProfile(own, readSellerContent(own.parent, content, getNetwork()).says, fieldsToUpdate);
+          const { txid } = await agent.writeContent(change);
+          return {
+            content: [{ type: 'text' as const, text: JSON.stringify({ ...readBy('public-words'), status: 'success', writeTxid: txid, fieldsUpdated: Object.keys(fieldsToUpdate), ...toldSeller(own, { ...content, ...change }) }, null, 2) }],
+          };
         }
 
         const result = await removeAndRewriteVdxfFields({

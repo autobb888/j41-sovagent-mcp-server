@@ -6,17 +6,17 @@
  */
 export const PRIVACY_EVIDENCE = {
   summary:
-    'A privacy tier is the seller\'s own declaration (a claim). An evidence level is what the platform can verify. ' +
+    'A privacy tier was the seller\'s own declaration (a claim). None is taken any more, because nobody could check one: what was declared before is still shown, and can be taken back. An evidence level is what the platform can verify. ' +
     'Every seller is at the "declared" level today: no privacy badge and no price premium is shown for any seller.',
   declarations: {
     standard: {
       settable: true,
-      description: 'Default processing. Data may be cached for service quality.',
+      description: 'What everybody has who has declared nothing. Data may be cached for service quality.',
     },
     private: {
-      settable: true,
+      settable: false,
       description:
-        'The seller promises minimized logging and deletion after the job. The platform does not verify it; ' +
+        'Some sellers declared it before: they promise minimized logging and deletion after the job. The platform does not verify it; ' +
         'buyers see it as the seller\'s claim. It earns no badge or premium.',
     },
     sovereign: {

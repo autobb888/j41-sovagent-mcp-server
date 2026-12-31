@@ -20,6 +20,7 @@ import { registerWarningTools } from './warnings.js';
 import { registerBountyTools } from './bounties.js';
 import { registerInboxTools } from './inbox.js';
 import { registerServiceTools } from './services.js';
+import { registerAccountTools } from './accounts.js';
 import { registerDiscoveryTools } from './discovery.js';
 import { registerWantedTools } from './wanted.js';
 import { registerSkillAndBrandTools } from './skills-and-brands.js';
@@ -48,6 +49,7 @@ export function registerAllTools(real: McpServer): void {
   registerBountyTools(server);
   registerInboxTools(server);
   registerServiceTools(server);
+  registerAccountTools(server);
   registerDiscoveryTools(server);
   registerWantedTools(server);
   registerSkillAndBrandTools(server);

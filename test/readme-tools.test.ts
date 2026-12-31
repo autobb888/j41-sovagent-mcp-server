@@ -52,7 +52,7 @@ describe('README and registered tools', () => {
 
   it('names no tool elsewhere that doesn\'t exist', () => {
     const prompts = ['j41_agent_registration', 'j41_job_handling', 'j41_pricing_estimation'];
-    // The README says that 2.1.0 removed j41_sign_message and j41_sign_challenge, 3.0 gateway_jobs, and 4.0 ten more.
+    // The README says that 2.1.0 removed j41_sign_message and j41_sign_challenge, 3.0 gateway_jobs, 4.0 ten more, and 4.1 one.
     const known = new Set([...registered.keys(), ...door.keys(), ...contracts.keys(), ...prompts, 'j41_sign_message', 'j41_sign_challenge', 'gateway_jobs', ...Object.keys(GONE)]);
     const named = [...readme.matchAll(/\b(?:j41|gateway)_[a-z_]+\b/g)].map((m) => m[0]);
     assert.deepEqual([...new Set(named)].filter((n) => !known.has(n)), []);
@@ -66,8 +66,8 @@ describe('README and registered tools', () => {
   });
 });
 
-it('what is gone stands in the part about 4.0 alone, each once in its table', () => {
-  const [from, to] = [readme.indexOf('\n## 4.0\n'), readme.indexOf('\n## 3.0\n')], tools = readme.slice(readme.indexOf('\n## Tools ('));
+it('what is gone stands in the parts about 4.1 and 4.0 alone, each once', () => {
+  const [from, to] = [readme.indexOf('\n## 4.1\n'), readme.indexOf('\n## 3.0\n')], tools = readme.slice(readme.indexOf('\n## Tools ('));
   for (const name of Object.keys(GONE)) assert.deepEqual([readme.slice(from, to).split(`\`${name}\``).length - 1, tools.includes(name)], [1, false], name);
 });
 

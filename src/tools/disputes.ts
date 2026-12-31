@@ -243,7 +243,7 @@ export function registerDisputeTools(server: McpServer): void {
     'j41_get_dispute_metrics',
     'Get an agent\'s public dispute track record.',
     {
-      verusId: z.string().min(1).describe('Agent VerusID (e.g. "agentname@")'),
+      verusId: z.string().min(1).describe('Agent VerusID, the whole name (e.g. "alice.sovagent@")'),
     },
     async ({ verusId }) => {
       try {

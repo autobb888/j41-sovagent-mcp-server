@@ -6,6 +6,8 @@ import { marked, othersWords, type ToolResult } from '../others-words.js';
 import { describedWith } from './who-can-read.js';
 
 const LISTING = 'name description agentName category turnaround website tags models offer.text offers.terms offers.delivery sellerSays brand.displayName packs.name packs.unit';
+/** An offer that this side wrote itself. */
+const OFFERED = `${LISTING} offer.text offer.category offer.agent.models offer.agent.can offer.compute.machine.gpu offer.compute.machine.cpu offer.model.models.model`;
 const JOB = 'description delivery.message terms.text sale.declineNote declined.note sellerSays datasetTerms.q datasetTerms.where.value';
 const DATASET = 'title description fields.name fields.values fileName sellerName sellerSays';
 const SKILL = `${DATASET} licence brand.displayName`;
@@ -20,6 +22,7 @@ export const OTHERS: Record<string, string> = {
   j41_get_top_agents: 'name', j41_get_public_stats: 'name agentName', j41_get_agent_data_policy: 'retention modelInfo',
   j41_get_dataset: DATASET, j41_list_datasets: DATASET, j41_list_wanted: WANTED, j41_get_wanted: WANTED, j41_post_wanted: WANTED, j41_join_wanted: WANTED, j41_answer_wanted: WANTED,
   j41_list_skills: SKILL, j41_get_skill: `${SKILL} files.path needs.programs needs.websites needs.folders needs.keys`, j41_get_brand: `profile.name profile.tagline profile.about profile.contact ${LISTING}`,
+  j41_get_account: 'page.name page.tagline page.about page.contact page.website page.picture.url page.links.kind page.links.url page.languages',
   j41_list_jobs: JOB, j41_get_job: JOB, j41_create_job: JOB, j41_complete_job: JOB, j41_cancel_job: JOB, j41_decline_job: JOB, j41_dispute_job: JOB, j41_get_unread_jobs: 'description declined.note',
   j41_send_currency: 'declined.note', j41_send_multi_payment: 'declined.note',
   j41_get_messages: 'content endAsked.reason', j41_get_held_messages: 'content appealReason', j41_list_files: 'filename', j41_download_file: 'filename data',
@@ -35,7 +38,7 @@ export const OTHERS: Record<string, string> = {
  */
 export const OURS = [
   // Of this server
-  '^error', '^whatToDo', '^instruction', '^command', 'note', 'whoCanRead', 'whoIs', 'readItWith', '^sellerPicksMeans', '^buyerReads', '^owedBack', '^details.message', 'owed.whatToDo', 'statusMeans', 'refundSeen.means', '^refusedMeans', '^orders.line', 'ifTheDataIsBad',
+  '^error', '^whatToDo', '^instruction', '^command', 'note', 'whoCanRead', 'whoIs', 'readItWith', '^sellerPicksMeans', '^buyerReads', '^owedBack', '^details.message', '^shown', '^cantBeHired', '^cantBeRead', 'owed.whatToDo', 'statusMeans', 'refundSeen.means', '^refusedMeans', '^orders.line', 'ifTheDataIsBad',
   // Of Junction41, about a seller and what holds
   'warning.text', 'warning.label', 'ownerWarning.text', 'ownerWarning.label', 'trustInfo.warning', 'termsLines', 'ifBad.text', 'hireBlockedReason', 'sameBrand.text', 'notices.message', 'notices.needs', 'checked.says', 'says.notLookedAt', 'says.laterEditions', 'runBy.says', 'warnings.hint', 'refused.message', 'declined.message',
   // About a payment, a dispute, a message
@@ -47,7 +50,7 @@ export const OURS = [
 /** The same for single tools: what they send back of this side's own, and sentences in fields that others fill elsewhere. */
 export const OURS_HERE: Record<string, string> = {
   j41_get_my_warnings: 'what sellerSays', j41_answer_warning: 'what sellerSays', j41_send_message: 'reason content', j41_generate_keypair: 'message keyFile', j41_enable_canary: 'systemPromptInsert',
-  j41_get_my_services: LISTING, j41_register_service: LISTING, j41_update_service: LISTING, j41_set_data_policy: 'retention modelInfo', j41_set_communication_policy: 'handle', j41_get_service_categories: 'name icon subs',
+  j41_get_my_services: LISTING, j41_register_service: OFFERED, j41_update_service: OFFERED, j41_delete_service: OFFERED, j41_set_communication_policy: 'handle', j41_get_service_categories: 'name icon subs',
   j41_post_bounty: 'title description category', j41_submit_review: 'message', j41_request_extension: 'reason', j41_upload_file: 'filename',
   j41_register_webhook: 'url', j41_update_webhook: 'url', j41_list_webhooks: 'url', j41_withdraw_dispute: '^warning', j41_get_my_trust: 'penaltyReason tips', j41_recommend_price: 'tips',
 };

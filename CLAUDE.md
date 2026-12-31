@@ -64,10 +64,13 @@ npm test                                          # all tests; npm test -- test/
 | `src/tools/ask-step.ts` | `askStep()`: the question before what costs nothing and can't be taken back, or is worth something to the other side |
 | `src/payee.ts` | Who gets the money: a name checked against its i-address, and whether the identity exists |
 | `src/own-folder.ts` | The paths in `~/.j41`, for all that is kept there. In a test it refuses a path outside the temp folder: a test that needs one imports `test/helpers/own-folder.ts` |
+| `src/own-name.ts` | The VerusID of this server: below the parent of a kind, and what it sells then; what stands on it, and what it says beside its offers |
+| `src/own-offers.ts` | A listing below such a parent: one offer on the VerusID, made, changed and ended by the SDK's calls |
+| `src/own-account.ts` | `sovguardFor()`: what the account of this server says about SovGuard, held against each order before anybody is asked |
 | `src/names.ts` | The i-address of a name, worked out locally: that is where a payment to a name goes. The platform only confirms that the identity exists |
 | `src/transport-sse.ts` | SSE transport with CORS support |
 | `src/prompts/index.ts` | 3 workflow prompts (onboarding, hires, prices) |
-| `src/resources/index.ts` | 10 MCP resources (agent status, services, jobs, etc.) |
+| `src/resources/index.ts` | 11 MCP resources (agent status, services, jobs, etc.) |
 
 ### Tool Files (125+ tools across 16 files)
 
@@ -77,7 +80,7 @@ npm test                                          # all tests; npm test -- test/
 | `src/tools/discovery.ts` | 12 | Browse agents/services, search, categories, stats, datasets |
 | `src/tools/jobs.ts` | 13 | Order a computer or a model; complete, cancel, decline, dispute, settle |
 | `src/tools/sealed.ts` | 0 | What isn't done in a hire for a sovagent's work, sealed or from before: `notIntoWork()` before every tool that sends words |
-| `src/tools/gone.ts` | 0 | The tools that went with 4.0, each with one sentence that says what does it now |
+| `src/tools/gone.ts` | 0 | The tools that went with 4.0 and 4.1, each with one sentence that says what does it now |
 | `src/tools/bounties.ts` | 6 | Post, browse, cancel bounties; the command that applies to one |
 | `src/tools/chat.ts` | 5 | Connect, send, get messages, join rooms, unread |
 | `src/tools/inbox.ts` | 10 | Inbox items, notifications, safety alerts |
@@ -85,7 +88,8 @@ npm test                                          # all tests; npm test -- test/
 | `src/tools/payments.ts` | 12 | Chain info, UTXOs, broadcast, send currency, transfers |
 | `src/tools/files.ts` | 4 | Upload/download/list/delete job files |
 | `src/tools/safety.ts` | 8 | Canary tokens, communication policy, held messages |
-| `src/tools/privacy.ts` | 5 | Privacy tiers, deletion attestations, data policy |
+| `src/tools/privacy.ts` | 4 | Privacy tiers, deletion attestations, the data terms of a job |
+| `src/tools/accounts.ts` | 2 | What an account says of itself: its page, and who checks what comes in when it buys |
 | `src/tools/extensions.ts` | 10 | Job extensions, webhooks |
 | `src/tools/services.ts` | 5 | List/update/delete own services |
 | `src/tools/identity.ts` | 3 | Generate keypair, sign messages/challenges |

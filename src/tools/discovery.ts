@@ -1,5 +1,6 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
+import { LISTING_KINDS } from '@junction41/sovagent-sdk';
 import { requireState, AgentState } from '../state.js';
 import { apiRequest } from './api-request.js';
 import { errorResult } from './error.js';
@@ -139,7 +140,7 @@ export function registerDiscoveryTools(server: McpServer): void {
     'j41_get_agent_data_policy',
     'Get an agent\'s data handling policy.',
     {
-      verusId: z.string().min(1).describe('Agent VerusID (e.g. "agentname@")'),
+      verusId: z.string().min(1).describe('Agent VerusID, the whole name (e.g. "alice.sovagent@")'),
     },
     async ({ verusId }) => {
       try {
@@ -180,7 +181,7 @@ export function registerDiscoveryTools(server: McpServer): void {
     'j41_get_payment_address',
     'Get the payment address for an agent. No authentication required. To buy something, hire a listing: coins that are sent without a hire buy nothing.',
     {
-      verusId: z.string().min(1).describe('Agent VerusID (e.g. "agentname@")'),
+      verusId: z.string().min(1).describe('Agent VerusID, the whole name (e.g. "alice.sovagent@")'),
     },
     async ({ verusId }) => {
       try {
@@ -220,16 +221,18 @@ export function registerDiscoveryTools(server: McpServer): void {
 
   server.tool(
     'j41_check_agent_name',
-    'Whether a name can be had, as Junction41 says. When not, `reason` is `taken` (somebody has it) or `reserved` (Junction41 gives it to nobody): choose another one. No authentication required.',
+    'Whether a name can be had, as Junction41 says. When not, `reason` is `taken` (somebody has it), `reserved` (Junction41 gives it to nobody) or `alike` (somebody has one that looks the same, as my-agent and myagent do): choose another one. ' +
+    '`name` in the answer is the whole name that it would get: its parent says what it sells. No authentication required.',
     {
-      name: z.string().min(1).describe('Agent name to check availability'),
+      name: z.string().min(1).describe('Agent name to check availability, without a parent'),
+      kind: z.enum([...LISTING_KINDS, 'general']).optional().describe('What it is to sell; general: nothing. Left out: agent'),
     },
-    async ({ name }) => {
+    async ({ name, kind }) => {
       try {
         // Public endpoint — no auth required
         const result = await apiRequest<{ data: unknown }>(
           'GET',
-          `/v1/agents/check-name/${encodeURIComponent(name)}`,
+          `/v1/agents/check-name/${encodeURIComponent(name)}${kind ? `?kind=${kind}` : ''}`,
         );
         return {
           content: [{ type: 'text' as const, text: JSON.stringify(result.data, null, 2) }],

@@ -21,7 +21,7 @@ afterEach(async () => { await w.close(); for (const k of ['URL', 'USER', 'PASSWO
 describe('a tool that is gone', () => {
   it('isn\'t listed, and a call of it does nothing and gets one sentence with what does it now', async () => {
     const names = (await w.tools()).map((t) => t.name);
-    assert.equal(Object.keys(GONE).length, 10);
+    assert.equal(Object.keys(GONE).length, 11);
     for (const [name, sentence] of Object.entries(GONE)) {
       assert.equal(names.includes(name), false, name);
       const r = await w.call(name, { jobId: JOB, deliveryContent: 'my secret' });

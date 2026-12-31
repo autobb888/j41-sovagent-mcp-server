@@ -45,6 +45,8 @@ export interface BeforeHire {
   whoCanRead: string;
   runBy?: RunBy;
   brand?: Brand;
+  /** By the seller's own offer: they take no buyer whose side Junction41's SovGuard reads. */
+  takesNoSovguard?: boolean;
   /** What the new order names; absent where the order of before is signed. */
   order?: { payTo: string; termsHash?: string };
 }
@@ -118,7 +120,7 @@ export async function beforeHire(seller: string, listing: any, { serviceId, dead
   if (!paidAt.includes(facts.payTo)) {
     throw new J41Error(`${NOTHING}: the address to pay that Junction41 names, ${facts.payTo}, ${runner ? 'isn\'t the owner of this sovagent on the chain' : 'isn\'t one of the seller\'s on the chain'}. Ask the seller.`, 'PAYMENT_ADDRESS_NOT_SELLER', 409);
   }
-  return { ...is, terms, warning, order: { payTo: facts.payTo, termsHash: facts.termsHash ?? undefined } };
+  return { ...is, terms, warning, takesNoSovguard: own?.ok === true && own.offer.buyerSovguard === 'not-junction41', order: { payTo: facts.payTo, termsHash: facts.termsHash ?? undefined } };
 }
 
 /** The same for the question to a person: lines that hold, and words of the seller, which stand apart. */

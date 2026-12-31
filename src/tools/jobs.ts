@@ -11,6 +11,7 @@ import { payeeOf, resolveDestination } from '../payee.js';
 import { isOwnersEntry, passPayment } from '../spend-gate.js';
 import { blockedResult } from './payments.js';
 import { guardedSend, ambiguousResult } from './money-guard.js';
+import { sovguardFor } from '../own-account.js';
 import { readSeller } from '../seller-on-chain.js';
 import { beforeHire, PICKS, rulesOfToday, toldBefore, type BeforeHire } from './before-hire.js';
 import { askStep, ordered, sellerAddress, sellerOf, type Hire } from './ask-step.js';
@@ -38,7 +39,7 @@ const workIsSealed = (seller: string, { serviceId, amount, currency }: { service
   `j41-dispatcher hire <buyer> ${seller} --service ${plain(serviceId, '<service>')} --amount ${amount} --currency ${/^[\w.@-]{1,10}$/.test(currency) ? currency : '<currency>'} --description-file <file> --pay`);
 
 /** What the call asks for, as its words stand in it. */
-interface Order { description: string; amount: number; currency: string; deadline?: string }
+interface Order { description: string; amount: number; currency: string; deadline?: string; sovguard?: string }
 
 /** Before a hire is signed: the person says yes to it, unless they have this seller on their own list. Throws otherwise. */
 async function askAboutHire(asker: Asker, seller: string, named: string, order: Order, before: BeforeHire): Promise<void> {
@@ -58,7 +59,7 @@ async function askAboutHire(asker: Asker, seller: string, named: string, order: 
       ...(owner ? [`Whom it hires: ${who(payee)}`, `Who runs it: ${who(before.runBy!.host)}`, `Who gets the money: ${who(owner)}, its owner`] : [`Who gets it: ${who(payee)}`]),
       `Price: ${inFull(sats)} ${money}, and Junction41's fee of ${inFull(fee)} ${money}`,
       `In all: ${inFull(sats + fee)} ${money}. ${native ? 'Your yes covers the order and its payment, and nothing above it.' : 'Your yes is for the order. This server can\'t pay in this currency.'}`,
-      ...told.lines,
+      ...told.lines, ...(order.sovguard ? [order.sovguard] : []),
     ],
     words: [
       ...told.words,
@@ -218,14 +219,14 @@ export function registerJobTools(server: McpServer): void {
     'An offer (the listing has `offer`) is ordered only with its termsHash. Where the seller picks who can order (`sellerPicks`), nothing can be paid before they have accepted it. ' +
     'Not for a dataset: read it with j41_get_dataset, which says where it is ordered.',
     {
-      sellerVerusId: z.string().min(1).describe('The seller: the full name (shop.agentplatform@) or the i-address'),
+      sellerVerusId: z.string().min(1).describe('The seller: the full name (shop.sovcompute@) or the i-address'),
       serviceId: z.string().min(1).describe('Service ID of the listing to hire (required: every job names a listing)'),
       description: z.string().min(1).max(2000).describe('Job description'),
       amount: z.number().positive().describe('Payment amount'),
       currency: z.string().min(1).max(20).optional().describe('Left out: the coin of this network'),
       termsHash: z.string().regex(/^[0-9a-f]{64}$/).optional().describe('For an offer: `order.termsHash` of j41_get_service. It says that you have read its terms; when they have changed since, nothing is ordered'),
       deadline: z.string().optional().describe('Deadline as ISO date string. An offer takes none: write it into the description'),
-      sovguardEnabled: z.boolean().optional().describe('SovGuard reads the messages and files of this hire and looks for tricks. Left out: as the listing says, and off unless that says yes'),
+      sovguardEnabled: z.boolean().optional().describe('SovGuard reads the messages and files of this hire and looks for tricks. Left out: as the listing says, and as your account says on its VerusID (j41_get_account), and off unless one of them says yes. An order can\'t ask for less than your account does'),
     },
     // No paymentTerms: every J41 hire is paid in full before work starts, and the SDK signs the
     // platform's default (prepay) message. A different value made the POST disagree with the
@@ -241,7 +242,8 @@ export function registerJobTools(server: McpServer): void {
         if (kind !== 'computer' && kind !== 'model') throw workIsSealed(seller, { serviceId, amount, currency });
         const { paidAt, runner } = await readSeller(seller, getNetwork());
         const before = await beforeHire(seller, listing, { serviceId, deadline, termsHash }, { paidAt, runner });
-        await askAboutHire({ server, extra }, seller, sellerVerusId, { description, amount, currency, deadline }, before);
+        const sovguard = await sovguardFor(sovguardEnabled, before.takesNoSovguard === true);
+        await askAboutHire({ server, extra }, seller, sellerVerusId, { description, amount, currency, deadline, sovguard: sovguard.line }, before);
         const result = await agent.createJob({
           sellerVerusId: seller,
           serviceId,
@@ -249,7 +251,7 @@ export function registerJobTools(server: McpServer): void {
           amount,
           currency,
           deadline,
-          sovguardEnabled,
+          sovguardEnabled: sovguard.isOn || sovguardEnabled,
           // The new order names the address and the terms that were held against the chain above.
           ...(before.order && { paymentAddress: before.order.payTo, termsHash: before.order.termsHash }),
         });

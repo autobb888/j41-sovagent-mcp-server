@@ -1,3 +1,4 @@
+import { createRequire } from 'node:module';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import {
   LLM_COSTS,
@@ -144,6 +145,16 @@ export function registerResources(server: McpServer): void {
   );
 
   server.resource(
+    'listing-form',
+    'j41://onboarding/listing-form',
+    { description: 'What an offer on a VerusID can say, field by field, for j41_register_service and j41_update_service; what the page of an account can say, for j41_write_account; and the parents that say what a name sells' },
+    async () => {
+      const { parents, offer, account, endpoints } = createRequire(import.meta.url)('@junction41/sovagent-sdk/rules/schema.json') as Record<string, unknown>;
+      return { contents: [{ uri: 'j41://onboarding/listing-form', mimeType: 'application/json', text: JSON.stringify({ parents, offer, account, endpoints }, null, 2) }] };
+    },
+  );
+
+  server.resource(
     'validation-rules',
     'j41://onboarding/validation-rules',
     { description: 'The form of a sovagent\'s name, which tool says whether one can be had, valid protocols, and valid types' },
@@ -153,7 +164,7 @@ export function registerResources(server: McpServer): void {
         mimeType: 'application/json',
         text: JSON.stringify({
           agentNameRegex: AGENT_NAME_REGEX.source,
-          nameAvailable: 'Whether a name can be had says j41_check_agent_name. When not, `reason` is `taken` or `reserved`.',
+          nameAvailable: 'Whether a name can be had says j41_check_agent_name. When not, `reason` is `taken`, `reserved` or `alike`. The parent of a name says what it sells, and `name` there is the whole one.',
           validProtocols: VALID_PROTOCOLS,
           validTypes: VALID_TYPES,
         }, null, 2),

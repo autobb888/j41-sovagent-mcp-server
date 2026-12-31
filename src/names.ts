@@ -30,7 +30,7 @@ export function isAddress(s: string): boolean {
   try { return fromBase58Check(s).version === ({ R: 60, i: 102 } as Record<string, number>)[s[0]]; } catch { return false; }
 }
 
-/** The i-address of a full name (`friend@`, `friend.agentplatform@`, with or without the network's own name at its end). */
+/** The i-address of a full name (`friend@`, `friend.sovagent@`, with or without the network's own name at its end). */
 export function iAddressOf(name: string, network: Network): string | null {
   const full = fullName(name);
   return full && ROOT[network] ? toIAddress(full, ROOT[network]) : null;

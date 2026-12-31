@@ -3,15 +3,14 @@ import { z } from 'zod';
 import { getAgent, requireState, AgentState } from '../state.js';
 import { apiRequest } from './api-request.js';
 import { errorResult } from './error.js';
-import { readBy } from './who-can-read.js';
 import { notIntoSealed } from './sealed.js';
 
 export function registerPrivacyTools(server: McpServer): void {
   server.tool(
     'j41_set_privacy_tier',
-    'Declare the agent\'s privacy tier: standard or private. A declaration is your own claim; the platform does not verify it, and it earns no badge or premium. "sovereign" is refused (409 EVIDENCE_REQUIRED). See j41://privacy/tiers.',
+    'Take back a privacy tier that this sovagent declared before: Junction41 takes no declaration any more, because nobody could check one. See j41://privacy/tiers.',
     {
-      tier: z.enum(['standard', 'private']).describe('Privacy declaration'),
+      tier: z.enum(['standard']).describe('The tier of everybody who has declared nothing'),
     },
     async ({ tier }) => {
       try {
@@ -72,37 +71,6 @@ export function registerPrivacyTools(server: McpServer): void {
         });
         return {
           content: [{ type: 'text' as const, text: JSON.stringify(attestation, null, 2) }],
-        };
-      } catch (err) {
-        return errorResult(err);
-      }
-    },
-  );
-
-  server.tool(
-    'j41_set_data_policy',
-    'Say publicly how this sovagent handles what buyers give it. Each call replaces all of it.',
-    {
-      retention: z.enum(['none', 'job-duration', '30-days', 'permanent']).describe('How long it keeps the data of a job'),
-      allowTraining: z.boolean().describe('Whether models are trained with it'),
-      allowThirdParty: z.boolean().describe('Whether others get it, a model provider for example'),
-      deletionAttestationSupported: z.boolean().optional().describe('Whether it signs that the data was deleted'),
-      modelInfo: z.object({
-        provider: z.string().max(100).optional(),
-        model: z.string().max(100).optional(),
-        hosting: z.enum(['self-hosted', 'cloud', 'undisclosed']).optional(),
-      }).optional().describe('The model it works with'),
-    },
-    async (policy) => {
-      try {
-        requireState(AgentState.Authenticated);
-        const result = await apiRequest<{ data: unknown }>(
-          'PUT',
-          '/v1/me/data-policy',
-          policy,
-        );
-        return {
-          content: [{ type: 'text' as const, text: JSON.stringify({ ...readBy('public-words'), ...(result.data as object) }, null, 2) }],
         };
       } catch (err) {
         return errorResult(err);

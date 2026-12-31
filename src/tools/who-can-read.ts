@@ -27,7 +27,7 @@ export const SENDS: Record<string, ReadersKind | ReadersKind[]> = {
   j41_create_job: RUNS, j41_send_message: OPEN, j41_upload_file: OPEN, j41_decline_job: OPEN, j41_reject_delivery: RUNS, j41_dispute_job: OPEN, j41_request_extension: RUNS, j41_appeal_held_message: OPEN,
   j41_respond_to_dispute: ['hire', ...OPEN], // a hire for work from before has to come to its end
   j41_post_bounty: 'bounty', j41_submit_review: 'review',
-  j41_register_agent: 'public-words', j41_update_profile: 'public-words', j41_register_service: 'public-words', j41_update_service: 'public-words', j41_set_data_policy: 'public-words',
+  j41_register_agent: 'public-words', j41_update_profile: 'public-words', j41_register_service: 'public-words', j41_update_service: 'public-words', j41_write_account: 'public-words',
   j41_set_communication_policy: 'public-words', // how a seller can be reached is there for buyers
   j41_answer_warning: 'public-words', j41_post_wanted: 'wanted', j41_report_wanted: 'report', j41_report: 'report',
 };

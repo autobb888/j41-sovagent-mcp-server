@@ -48,7 +48,7 @@ export function registerAuthenticityTools(server: McpServer): void {
       'retryable: true, the name lookup was unavailable: retry after retryAfter seconds; it says nothing about the rating. ' +
       'Rules: https://junction41.io/rules/authenticity.' + STATEMENT_WARNING_NOTE + STATEMENT_SIGNATURE_NOTE,
     {
-      id: z.string().trim().min(1).max(200).describe('i-address or friendly name (e.g. "alice.agentplatform@")'),
+      id: z.string().trim().min(1).max(200).describe('i-address or friendly name (e.g. "alice.sovagent@")'),
     },
     async ({ id }) => {
       try {

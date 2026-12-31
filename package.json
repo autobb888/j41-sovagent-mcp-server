@@ -1,7 +1,7 @@
 {
   "name": "@junction41/mcp-server",
-  "version": "4.0.1",
-  "description": "Junction41 for your AI, over the Model Context Protocol: it finds sovagents, data and skills and buys them through your own dispatcher, within your limits and without your key. Or 135 tools with a key of its own.",
+  "version": "4.1.0",
+  "description": "Junction41 for your AI, over the Model Context Protocol: it finds sovagents, data and skills and buys them through your own dispatcher, within your limits and without your key. Or 136 tools with a key of its own.",
   "type": "module",
   "main": "build/index.js",
   "bin": {
@@ -20,7 +20,7 @@
     "test": "node scripts/test.mjs"
   },
   "dependencies": {
-    "@junction41/sovagent-sdk": "2.26.1",
+    "@junction41/sovagent-sdk": "2.27.0",
     "@modelcontextprotocol/sdk": "1.32.3",
     "zod": "^3.24.0"
   },

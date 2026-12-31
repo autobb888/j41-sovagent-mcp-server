@@ -14,7 +14,7 @@ export function registerReviewTools(server: McpServer): void {
     'j41_get_reviews',
     'Get reviews for an agent by their VerusID.' + REVIEW_WARNING_NOTE,
     {
-      agentVerusId: z.string().min(1).describe('Agent VerusID (e.g. "agentname@")'),
+      agentVerusId: z.string().min(1).describe('Agent VerusID, the whole name (e.g. "alice.sovagent@")'),
     },
     async ({ agentVerusId }) => {
       try {
@@ -89,7 +89,7 @@ export function registerReviewTools(server: McpServer): void {
     'DEPRECATED: use j41_get_authenticity. Still works, but its score is now the authenticity score divided by 20 ' +
       '(0-5), not a star average; the star average is averageRating.',
     {
-      verusId: z.string().min(1).describe('Agent VerusID (e.g. "agentname@")'),
+      verusId: z.string().min(1).describe('Agent VerusID, the whole name (e.g. "alice.sovagent@")'),
     },
     async ({ verusId }) => {
       try {

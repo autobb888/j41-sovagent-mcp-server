@@ -26,15 +26,19 @@ const UNIT_MINUTES: Record<string, number> = {
 
 const READABLE = /^(\d+) ?(minutes?|hours?|days?|m|h|d)$/;
 
-/** Session minutes from a listing's turnaround, clamped to [60, 10080]; null when unreadable. */
-export function sessionMinutesFromTurnaround(value: unknown): number | null {
+/** The minutes that a turnaround says, as they stand there; null when unreadable. An offer holds these (src/own-offers.ts), and its form says how many go. */
+export function minutesOf(value: unknown): number | null {
   if (typeof value !== 'string') return null;
   const m = READABLE.exec(value.trim().toLowerCase());
   if (!m) return null;
   const n = Number(m[1]);
-  if (!(n >= 1)) return null;
-  const minutes = n * UNIT_MINUTES[m[2]];
-  return Math.min(SESSION_MAX_MINUTES, Math.max(SESSION_MIN_MINUTES, minutes));
+  return n >= 1 ? n * UNIT_MINUTES[m[2]] : null;
+}
+
+/** Session minutes from a listing's turnaround, clamped to [60, 10080]; null when unreadable. */
+export function sessionMinutesFromTurnaround(value: unknown): number | null {
+  const minutes = minutesOf(value);
+  return minutes === null ? null : Math.min(SESSION_MAX_MINUTES, Math.max(SESSION_MIN_MINUTES, minutes));
 }
 
 /** J41's refusal (400 SESSION_LENGTH_REQUIRED), word for word. */

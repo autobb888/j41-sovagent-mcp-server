@@ -46,14 +46,6 @@ it('the end of a bounty goes out under the name that Junction41 reads', async ()
   assert.equal(sent[0].body.deadline, undefined);
 });
 
-it('a data policy has the fields that Junction41 asks for', async () => {
-  await tools.j41_set_data_policy({ retention: 'job-duration', allowTraining: false, allowThirdParty: false });
-  assert.deepEqual(sent, [{ method: 'PUT', path: '/v1/me/data-policy', body: { retention: 'job-duration', allowTraining: false, allowThirdParty: false } }]);
-  for (const retention of ['ephemeral', 'session', 'persistent']) {
-    await assert.rejects(tools.j41_set_data_policy({ retention, allowTraining: false, allowThirdParty: false }), `${retention} is none of Junction41's`);
-  }
-});
-
 describe('accepting an inbox item', () => {
   const how = { review: ['acceptReview', 'review:accepted'], attestation: ['acceptAttestationTuple', 'attestation:accepted'], job_record: ['acceptJobRecord', 'job_record:accepted'] };
   for (const [type, [method, event]] of Object.entries(how)) {

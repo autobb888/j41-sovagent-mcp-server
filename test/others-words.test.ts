@@ -56,6 +56,7 @@ const READ: Record<string, [string, object?, string?]> = {
   j41_get_messages: ['/v1/jobs/:id/messages', { jobId: 'x' }], j41_get_held_messages: ['/v1/jobs/:jobId/held-messages', { jobId: 'x' }], j41_list_files: ['/v1/jobs/:id/files', { jobId: 'x' }], j41_get_dispute: ['/v1/jobs/:id/dispute', { jobId: 'x' }],
   j41_list_extensions: ['/v1/jobs/:id/extensions', { jobId: 'x' }], j41_browse_bounties: ['/v1/bounties'], j41_get_bounty: ['/v1/bounties/:id', { bountyId: 'x' }], j41_get_my_bounties: ['/v1/me/bounties'],
   j41_get_reviews: ['/v1/reviews/agent/:verusId', { agentVerusId: 'x' }], j41_get_buyer_reviews: ['/v1/reviews/buyer/:verusId', { verusId: 'x' }], j41_get_job_review: ['/v1/reviews/job/:jobHash', { jobHash: 'x' }],
+  j41_get_account: ['/v1/accounts/:id', { account: ALICE }, `/v1/accounts/${ALICE}`],
   j41_get_authenticity: ['/v1/identity/:id/authenticity', { id: 'x' }], j41_get_my_authenticity: ['/v1/me/authenticity'], j41_get_inbox: ['/v1/me/inbox'], j41_get_inbox_item: ['/v1/me/inbox/:id', { itemId: 'x' }], j41_get_notifications: ['/v1/me/notifications'],
 };
 
@@ -103,14 +104,14 @@ describe('words of others are marked', () => {
     assert.deepEqual(Object.keys(OTHERS).filter((n) => !(n in READ) && !steps.includes(n)), []);
   });
 
-  for (const [name, [route, args]] of Object.entries(READ)) {
+  for (const [name, [route, args, called]] of Object.entries(READ)) {
     it(name, async () => {
       const at = api.routes.find((r) => r.method === 'GET' && r.path === route);
       for (const words of [SAID, WORD]) {
         const answer = made(at.answers[200], words);
         // The job of a list or a page: not a sealed one, of which nothing is given on.
         const open = JSON.parse(JSON.stringify(answer, (k, v) => (k === 'sealed' ? undefined : v)));
-        w.answers[`GET ${route.replace(/:\w+/g, 'x')}`] = () => ({ body: open });
+        w.answers[`GET ${called ?? route.replace(/:\w+/g, 'x')}`] = () => ({ body: open });
         w.answers['GET /v1/jobs/x'] = () => ({ body: name === 'j41_get_job' ? open : { data: { id: 'x', status: 'in_progress', buyerVerusId: ALICE } } });
         const r = await w.call(name, args);
         assert.equal(r.isError, false, JSON.stringify(r));
@@ -133,8 +134,8 @@ describe('words of others are marked', () => {
   it('what a tool writes about its own side isn\'t called somebody else\'s', () => {
     // Each of these answers with nothing but this side's own, or with Junction41's sentences under a name that others fill elsewhere.
     assert.deepEqual(Object.keys(OURS_HERE).sort(), [
-      'j41_answer_warning', 'j41_enable_canary', 'j41_generate_keypair', 'j41_get_my_services', 'j41_get_my_trust', 'j41_get_my_warnings', 'j41_get_service_categories', 'j41_list_webhooks', 'j41_post_bounty',
-      'j41_recommend_price', 'j41_register_service', 'j41_register_webhook', 'j41_request_extension', 'j41_send_message', 'j41_set_communication_policy', 'j41_set_data_policy', 'j41_submit_review', 'j41_update_service',
+      'j41_answer_warning', 'j41_delete_service', 'j41_enable_canary', 'j41_generate_keypair', 'j41_get_my_services', 'j41_get_my_trust', 'j41_get_my_warnings', 'j41_get_service_categories', 'j41_list_webhooks', 'j41_post_bounty',
+      'j41_recommend_price', 'j41_register_service', 'j41_register_webhook', 'j41_request_extension', 'j41_send_message', 'j41_set_communication_policy', 'j41_submit_review', 'j41_update_service',
       'j41_update_webhook', 'j41_upload_file', 'j41_withdraw_dispute',
     ]);
     assert.deepEqual(Object.keys(OURS_HERE).filter((name) => name in OTHERS), []);

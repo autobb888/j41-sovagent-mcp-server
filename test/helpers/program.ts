@@ -11,6 +11,7 @@ import { ElicitRequestSchema } from '@modelcontextprotocol/sdk/types.js';
 import { generateKeypair, offerHash, signMessage, writeOffer } from '@junction41/sovagent-sdk';
 import { sayWhatIsGone } from '../../src/tools/gone.js';
 import { registerAllTools } from '../../src/tools/index.js';
+import { registerResources } from '../../src/resources/index.js';
 import { iAddressOf } from '../../src/names.js';
 import * as state from '../../src/state.js';
 import { noSales } from './no-sales.js';
@@ -45,6 +46,7 @@ export interface World {
   reply: (message: string) => unknown;
   call(name: string, args?: object): Promise<any>;
   tools(): Promise<any[]>;
+  read(uri: string): Promise<any>;
   list(): any;
   put(over: object): void;
   close(): Promise<void>;
@@ -85,6 +87,7 @@ export async function program({ capabilities = { elicitation: {} } as object, as
 
   const server = new McpServer({ name: 'test', version: '1' });
   registerAllTools(server);
+  registerResources(server);
   sayWhatIsGone(server);
   const client = new Client({ name: 'program', version: '1' }, { capabilities });
   if ('elicitation' in capabilities) client.setRequestHandler(ElicitRequestSchema, async ({ params }: any) => { w.asked.push(params.message); return w.reply(params.message) as any; });
@@ -97,6 +100,7 @@ export async function program({ capabilities = { elicitation: {} } as object, as
     const more = out.content.slice(1).map((c: any) => c.text), marked = more.find((t: string) => t.startsWith('{"othersWords"'));
     return { isError: out.isError === true, more, ...JSON.parse(out.content[0].text), ...(marked ? { othersWords: JSON.parse(marked).othersWords } : {}) };
   };
+  w.read = (uri) => client.readResource({ uri });
   w.tools = async () => (await client.listTools()).tools;
   w.close = async () => {
     await client.close();

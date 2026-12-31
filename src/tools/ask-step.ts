@@ -42,7 +42,7 @@ export const hireOf = async (jobId: string): Promise<Hire> => await getAgent().c
 /** The i-address that a hire is for: worked out here from a full name, so what is checked is what is hired. */
 export function sellerAddress(seller: string): string {
   const address = isName(seller) ? iAddressOf(fullName(seller) ?? '', getNetwork()) : /^i[1-9A-HJ-NP-Za-km-z]{33}$/.test(seller) ? seller : null;
-  if (!address) throw new J41Error(`Nothing was signed or ordered: ${JSON.stringify(seller)} isn't clearly one seller. Give the full name (shop.agentplatform@) or the i-address.`, 'NAME_UNREADABLE', 400);
+  if (!address) throw new J41Error(`Nothing was signed or ordered: ${JSON.stringify(seller)} isn't clearly one seller. Give the full name (shop.sovcompute@) or the i-address.`, 'NAME_UNREADABLE', 400);
   return address;
 }
 

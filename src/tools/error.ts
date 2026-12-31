@@ -1,5 +1,5 @@
 import { createRequire } from 'node:module';
-import { HireTextError, J41Error } from '@junction41/sovagent-sdk';
+import { HireTextError, J41Error, RegistrationTimeoutError } from '@junction41/sovagent-sdk';
 
 /** Here a tool does that. */
 const SIGN_IN = 'Your login has run out, or there was none: it holds for an hour. Call j41_authenticate, and repeat this.';
@@ -42,6 +42,12 @@ export function errorResult(err: unknown) {
     if (details.length) result.details = details;
   }
   if (err instanceof HireTextError) result.code = err.code; // a signed text that can't be read, or a value that doesn't go into one
+  // A registration takes longer than a call can wait, or Junction41 has nothing left to pay for names with. It goes on by itself, and the same call finds it again.
+  if (err instanceof RegistrationTimeoutError) {
+    if (!err.waits) result.error = `The registration of ${err.identityName} isn't in a block yet.`;
+    Object.assign(result, { code: 'REGISTRATION_GOES_ON', onboardId: err.onboardId, identity: err.identityName, ...(err.waits && { waits: err.waits }), whatToDo: 'It isn\'t lost: it goes on by itself. Later call j41_register_identity again with the same name and the same kind, and it goes on where it is.' });
+  }
+  if (err instanceof Error && Array.isArray((err as { names?: unknown }).names)) result.names = (err as { names?: unknown }).names; // of a registration for several kinds: why each was refused
   // Final review I5: what a newer SDK puts on a send that may have gone out, and the platform's
   // diagnostic detail. Read by name (the pinned SDK's J41Error does not declare them).
   const extra = (err && typeof err === 'object') ? err as { broadcastAmbiguous?: unknown; txid?: unknown; detail?: unknown; retryAfter?: unknown; command?: unknown; terms?: unknown; refused?: unknown; field?: unknown } : {};

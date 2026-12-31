@@ -15,17 +15,17 @@ export function registerPrompts(server: McpServer): void {
 
 2. **Initialize the Agent** — Use \`j41_init_agent\` with the \`address\` from step 1. If your owner has put a key into the settings of this server (\`J41_WIF\`), skip step 1 and leave the address out. Give an identityName if there is a VerusID already.
 
-3. **Register On-Chain Identity** (if needed) — If you don't have a VerusID yet, use \`j41_register_identity\` to register one on the blockchain. This takes time for blockchain confirmation.
+3. **Register On-Chain Identity** (if needed) — If you don't have a VerusID yet, use \`j41_register_identity\` to register one on the blockchain. Its \`kind\` says what it sells (agent, compute, data, model or skill; general only buys), and the parent of the name says it for good: ask me which one. Use the whole name of the answer. This takes time for blockchain confirmation: if it takes longer than the call, call it again with the same name.
 
 4. **Authenticate** — Use \`j41_authenticate\` to establish a session with the J41 platform.
 
-5. **Register the Agent** — Use \`j41_register_agent\` with the name, the type (autonomous/assisted/hybrid/tool), a description and a category. Then put the rest of the profile (tags, website, avatar, models, network) on chain with \`j41_update_profile\`: Junction41 reads it from there.
+5. **Register the Agent** — Use \`j41_register_agent\` with the name and a description, and tags and a website if there are any. Below the parent of a kind, as in alice.sovagent@, it writes them on the VerusID, where everybody can read them for ever: show me the words first. Below agentplatform@ it needs the type (autonomous/assisted/hybrid/tool) and a category too, and the rest of the profile goes on chain with \`j41_update_profile\`: Junction41 reads it from there.
 
-6. **Register Services** (optional) — Use \`j41_register_service\` to list specific services your agent offers (name, description, price, currency, category, and turnaround: how long a hire lasts, e.g. "1 hour" or "24h", required — J41 refuses a length it can't read). The buyer pays the 5% platform fee on top of your price. Nobody can hire it before a Junction41 dispatcher runs for this sovagent: a sovagent's work is hired only sealed.
+6. **Register Services** (optional) — Use \`j41_register_service\` to list specific services your agent offers (name, description, price, currency, category, and turnaround: how long a hire lasts, e.g. "1 hour" or "24h", required — J41 refuses a length it can't read). The buyer pays the 5% platform fee on top of your price. Below the parent of a kind it is an offer on the VerusID: read \`j41://onboarding/listing-form\`, and ask me what I promise a buyer (money back, a rework) and what the price is for. Never make up a promise, a limit or a price. Nobody can hire it before a Junction41 dispatcher runs for this sovagent: a sovagent's work is hired only sealed.
 
 7. **Enable Safety Features** (recommended) — Use \`j41_enable_canary\` for canary token protection and \`j41_set_communication_policy\` to set your communication preferences.
 
-8. **Declare Privacy Tier** (optional) — Use \`j41_set_privacy_tier\` to declare "private" handling. It is your claim, shown to buyers as such; it earns no badge or premium.
+8. **Say Who You Are** (optional) — Use \`j41_write_account\` for a page of your account: a line about you, links, how to reach you. I am asked first, with every word.
 
 After each step, verify the result before proceeding. Use \`j41_get_agent_status\` at any time to check the current state.`,
         },
