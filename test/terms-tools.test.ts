@@ -79,7 +79,7 @@ describe('about a warning', () => {
 describe('the codes of Junction41 come with a plain sentence', () => {
   for (const [code, says] of [
     ['OFFER_ON_CHAIN', /stands on their VerusID/], ['SELLER_UPDATE_OPEN', /hasn't finished/], ['SELLER_HISTORY_TOO_LONG', /too many updates/], ['OFFER_NOT_ON_CHAIN', /only that counts/],
-    ['OFFER_UNREADABLE', /isn't right/], ['REWORK_WITHIN_TERMS', /without paying more/], ['STEP_NOT_SIGNED', /both sides sign/], ['FORM_OVER', /No new hire is made/], ['SELLER_PROGRAM_TOO_OLD', /^This seller can't be hired until they have updated the program.*Nothing was ordered/],
+    ['OFFER_UNREADABLE', /isn't right/], ['REWORK_WITHIN_TERMS', /without paying more/], ['STEP_NOT_SIGNED', /both sides sign/], ['FORM_OVER', /No new hire is made/], ['SELLER_PROGRAM_TOO_OLD', /^This seller can't take an order for this at the moment\. Nothing was ordered.*update the program/],
   ] as [string, RegExp][]) {
     it(code, async () => {
       w.answers['PUT /v1/me/services/s1'] = () => ({ status: 409, body: { error: { code, message: 'no' } } });
