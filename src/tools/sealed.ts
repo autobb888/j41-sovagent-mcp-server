@@ -81,7 +81,7 @@ const STEPS = {
   disputeSale: ['Nothing was signed or filed, because Junction41 could read the reason. With `--send-key` Junction41 can check what came. For that it can then read the order and the delivery of this one hire', (id) => `j41-dispatcher dispute <buyer> ${id} --reason-file <file> --send-key`],
   pay: [NOT_PAID_HERE, payIt],
   record: ['Nothing was recorded. Once its payment is on record, data or a skill is handed over, and only the program that ordered it can look first whether it is what was ordered. If you paid it already, report the transaction with this command', (id) => `${payIt(id)} --txid <txid>`],
-  respond: ['Nothing was signed or sent, because Junction41 could read the answer', (id) => `j41-dispatcher respond-dispute ${id} --agent <sovagent> --action <refund|rework|rejected>`],
+  respond: ['Nothing was signed or sent, because Junction41 could read the answer', (id, job) => `j41-dispatcher respond-dispute ${id} --agent <sovagent> --action <refund|${isRented(job) ? '' : 'rework|'}rejected> --message <text>`],
   extension: ['Nothing was asked for, because Junction41 could read the reason', (id) => `j41-dispatcher extend <buyer> ${id} --amount <coins> --reason-file <file>`],
   approve: ['Nothing was approved. The amount that counts stands in the hire, sealed, and Junction41 may show another one. The seller approves with `j41-dispatcher sealed approve`, the buyer with this command',
     (id) => `j41-dispatcher extend <buyer> ${id} --request <request>`],
@@ -90,7 +90,11 @@ const STEPS = {
   review: ['Nothing was signed or sent. The words of a review are public, also for a sealed hire. The stars alone go from here too: leave out `message`', (id) => `j41-dispatcher review <buyer> ${id} --rating <1-5> --message <text>`],
   attest: ['Nothing was signed. The seller\'s dispatcher deletes what it had and signs that by itself', readIt],
   appeal: ['Nothing was sent, because Junction41 could read the reason. What is held back in a sealed hire is held back at the one who gets it, and only they let it through', readIt],
-} satisfies Record<string, [string, (id: string) => string]>;
+} satisfies Record<string, [string, (id: string, job: Thing) => string]>;
+
+const isRented = (job: Thing) => ['computer', 'model'].includes(kindOfHire(job));
+/** Junction41 and the dispatcher take nothing else back. What is rented has no work to do again, and data and a skill are looked at in a dispute. */
+const ONLY_WORK = 'Only work can be sent back. If this isn\'t what was sold, dispute it. ';
 
 /** Something readable for a sealed hire, or the readable way to one: Junction41's own code for it, and the command that does it. */
 export const sealedRefusal = (why: string, command: string) =>
@@ -102,8 +106,8 @@ export const sealedRefusal = (why: string, command: string) =>
  */
 export function notWhenSealed(job: unknown, step: keyof typeof STEPS): void {
   if (isSealed(job)) {
-    const [why, command] = STEPS[step];
-    throw sealedRefusal(`This hire is sealed. ${why}`, command(plain(job.id)));
+    const isNoWork = step === 'sendBack' && !isWork(job), [why, command] = STEPS[isNoWork ? (isSealedSale(job) ? 'disputeSale' : 'dispute') : step] as [string, (id: string, job: Thing) => string];
+    throw sealedRefusal(`This hire is sealed. ${isNoWork ? ONLY_WORK : ''}${why}`, command(plain(job.id), job));
   }
   if (!isReadable(job)) {
     throw new J41Error('Nothing was signed or sent: Junction41 doesn\'t say whether this hire is sealed. Your login may have run out, or it isn\'t your hire. Log in again with j41_authenticate and repeat this.', 'HIRE_KIND_UNKNOWN', 409);

@@ -4,6 +4,7 @@ import { describe, it, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { generateKeypair, whoCanRead as rules, type ReadersKind, type SovguardFor } from '@junction41/sovagent-sdk';
 import * as state from '../src/state.js';
+import { registerPrompts } from '../src/prompts/index.js';
 import { registerAllTools } from '../src/tools/index.js';
 import { shownHire, whoCanRead } from '../src/tools/sealed.js';
 import { person, lookedUp } from './helpers/person.js';
@@ -121,6 +122,33 @@ describe('nothing readable goes into a sealed hire', () => {
       assert.deepEqual(asked.filter((a) => !a.startsWith('GET ')), []);
     });
   }
+  it('only work is sent back or done again: of anything else the refusal has the command for a dispute, and the answer to one offers no rework', async () => {
+    const ID = () => job.id, kinds: [object, () => string][] = [
+      [{ serviceType: 'gpu-rental' }, () => `j41-dispatcher dispute <buyer> ${ID()} --reason-file <file>`], [{ serviceType: 'api-endpoint' }, () => `j41-dispatcher dispute <buyer> ${ID()} --reason-file <file>`],
+      [{ serviceType: 'dataset', sale: { kind: null } }, () => `j41-dispatcher dispute <buyer> ${ID()} --reason-file <file> --send-key`],
+    ];
+    for (const [over, command] of kinds) {
+      Object.assign(job, over);
+      const r = await run('j41_reject_delivery', { jobId: job.id, reason: 'w' });
+      assert.deepEqual([r.code, r.command], ['SEALED_HIRE_REQUIRED', command()]);
+      assert.match(r.error, /Only work can be sent back/);
+      delete job.sale;
+    }
+    const answer = async (serviceType?: string) => { job.serviceType = serviceType; return (await run('j41_respond_to_dispute', { jobId: job.id, action: 'rejected', message: 'w' })).command; };
+    const first = `j41-dispatcher respond-dispute ${job.id} --agent <sovagent> --action`;
+    assert.deepEqual([await answer('gpu-rental'), await answer('api-endpoint'), await answer('agent'), await answer()], [...Array(2).fill(`${first} <refund|rejected> --message <text>`), ...Array(2).fill(`${first} <refund|rework|rejected> --message <text>`)]);
+    assert.deepEqual(asked.filter((a) => !a.startsWith('GET ')), []);
+  });
+  it('the descriptions and the guide offer it for work alone', async () => {
+    const said = new Map<string, string>(), guides = new Map<string, () => Promise<any>>();
+    registerAllTools({ server: person().server, tool: (name: string, d: string, s: any) => { said.set(name, [d, ...Object.values(s).map((x: any) => x.description ?? '')].join(' ')); } } as any);
+    registerPrompts({ prompt: (name: string, _d: string, make: any) => { guides.set(name, make); } } as any);
+    assert.match(said.get('j41_reject_delivery')!, /^Send back the data of a hire from before[^]*A computer and a model can't be sent back/);
+    assert.match(said.get('j41_respond_to_dispute')!, /A computer or a model can't be done again: answer with refund or rejected\.[^]*rework \(do the work again\)/);
+    const guide = (await guides.get('j41_job_handling')!()).messages[0].content.text as string;
+    assert.match(guide, /When the seller offers to do work again/);
+    assert.match(guide, /\(refund, rejected, or for work also rework\)/);
+  });
   it('stars without words are taken for a sealed hire, too', async () => {
     const r = await run('j41_submit_review', { agentVerusId: SELLER, jobHash: HASH, rating: 5 });
     assert.equal(r.isError, false, JSON.stringify(r));

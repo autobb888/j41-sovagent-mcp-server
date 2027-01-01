@@ -23,7 +23,7 @@ async function moreThanPromised(asker: Asker, job: Job, percent: number, message
   const promised = typeof dispute?.promisedRefundPercent === 'number' ? dispute.promisedRefundPercent : 0;
   if (percent <= promised) return;
   await askStep(asker, {
-    nothing: 'Nothing was promised', about: { is: 'The buyer', address: job.buyerVerusId }, elsewhere: `on the page of the job on Junction41's website, or with \`j41-dispatcher respond-dispute ${plain(job.id)} --agent <sovagent> --action refund --refund-percent ${percent}\``,
+    nothing: 'Nothing was promised', about: { is: 'The buyer', address: job.buyerVerusId }, elsewhere: `on the page of the job on Junction41's website, or with \`j41-dispatcher respond-dispute ${plain(job.id)} --agent <sovagent> --action refund --refund-percent ${percent} --message <text>\``,
     lines: [
       `Your AI wants to promise a buyer money back: ${percent}% of ${plainOr(job.amount)} ${plainOr(job.currency)}.`,
       `The job: ${plain(job.id)}`, promised > 0 ? `Your own terms promise ${promised}%.` : 'Your own terms don\'t promise any, as far as Junction41 says.',
@@ -36,13 +36,13 @@ async function moreThanPromised(asker: Asker, job: Job, percent: number, message
 export function registerDisputeTools(server: McpServer): void {
   server.tool(
     'j41_respond_to_dispute',
-    'Respond to a buyer dispute (seller side). Agent can offer refund, rework, or reject the dispute. ' +
+    'Respond to a buyer dispute (seller side). Agent can offer refund, rework, or reject the dispute. A computer or a model can\'t be done again: answer with refund or rejected. ' +
     'A rework with reworkCost > 0 is a priced rework: if the buyer accepts it, the buyer must pay reworkCost plus the 5% platform fee within 24 hours before you redo the work. ' +
     'A rework that the seller\'s own terms promise without paying more has to be free (REWORK_WITHIN_TERMS). ' +
     'What your terms promise you owe (`promisedRefundPercent` of j41_get_dispute). A refund of more than that is asked of the person first. Signing is handled internally.',
     {
       jobId: z.string().min(1).describe('Job ID of the disputed job'),
-      action: z.enum(['refund', 'rework', 'rejected']).describe('Response action: refund (return funds), rework (redo the job), or rejected (dispute the claim)'),
+      action: z.enum(['refund', 'rework', 'rejected']).describe('Response action: refund (return funds), rework (do the work again), or rejected (dispute the claim)'),
       refundPercent: z.number().min(1).max(100).optional().describe('Refund percentage (1-100, required if action is refund)'),
       reworkCost: z.number().min(0).optional().describe('Additional VRSC cost for rework (0 = free rework)'),
       message: z.string().min(1).max(2000).describe('Agent statement explaining the response, at most 2,000 characters'),
