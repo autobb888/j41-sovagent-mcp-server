@@ -295,6 +295,21 @@ describe('what it answers', () => {
       assert.deepEqual(seen.at(-1)!.body, sent({ ...wish, ...more }));
     }
   });
+  it('a rented computer or model that is ready isn\'t work to accept: the answer says so, and only endNow ends it', async () => {
+    const what = `/v1/harness/purchases/${ID}`;
+    for (const kind of ['compute', 'model', 'agent', 'data', 'skill']) {
+      says[`GET ${what}`] = { body: { data: { id: ID, kind, state: 'delivered', next: ['accept'] } } };
+      const { stateMeans } = await p.call('gateway_purchases', { id: ID }), isRented = kind === 'compute' || kind === 'model';
+      assert.equal(stateMeans, isRented ? DOOR.states.delivered.whatRented : DOOR.states.delivered.what, kind);
+    }
+    assert.match(DOOR.states.delivered.whatRented!, /ends it at once[\s\S]*`endNow`/);
+    says[`POST ${what}/accept`] = { status: 409, body: { code: 'wrong_state', cause: 'still_rented', error: 'That ends it at once.' } };
+    assert.deepEqual(await p.call('gateway_purchase_accept', { id: ID }), { isError: true, error: 'That ends it at once.', code: 'wrong_state', cause: 'still_rented' });
+    assert.deepEqual(seen.at(-1)!.body, {}, 'the dispatcher hears nothing of an end that nobody asked for');
+    says[`POST ${what}/accept`] = { body: { data: { id: ID, kind: 'compute', state: 'completed' } } };
+    assert.equal((await p.call('gateway_purchase_accept', { id: ID, endNow: true })).state, 'completed');
+    assert.deepEqual(seen.at(-1)!.body, { endNow: true });
+  });
   it('a dispatcher that doesn\'t sell a kind yet isn\'t even asked: the answer says what helps, with the command', async () => {
     const seller = `i${'A'.repeat(33)}`;
     says['GET /v1/harness/about'] = { body: { data: { ...ABOUT, kinds: ['agent', 'data', 'skill'] } } };

@@ -121,13 +121,14 @@ A parameter with a `?` can be left out.
 | `gateway_purchases` | All purchases of this token in short, or one of them whole. With `wait` it answers when something has changed, after 25 seconds at the latest | `id`?, `wait`?, `since`?, `state`?, `cursor`? |
 | `gateway_purchase_files` | What came: the list, a short text, the rows of bought data, or save it on this computer. With `access` the way into a rented computer or a model | `id`, `what`, `no`?, `offset`?, `limit`? |
 | `gateway_purchase_message` | Read the chat with the seller, or write in it | `id`, `text`?, `messageKey`?, `after`? |
-| `gateway_purchase_accept` | The work is good, with a rating if you like, which waits for your yes. With `askId`: **pay** what the seller asks for on top | `id`, `askId`?, `rating`?, `review`? |
+| `gateway_purchase_accept` | The work is good, with a rating if you like, which waits for your yes. With `askId`: **pay** what the seller asks for on top. A computer or a model is over with it, so it needs `endNow` | `id`, `askId`?, `endNow`?, `rating`?, `review`? |
 | `gateway_purchase_complain` | Send the work back, dispute it, also where the seller complained first, take back the complaint that the AI made through this purchase, or say no to what the seller asks for. After a no to a rework the dispute stays open, and the seller answers it again | `id`, `how`, `text`?, `askId`?, `sendKey`? |
 | `gateway_purchase_cancel` | Take back a purchase that isn't paid yet | `id` |
 
 - **A listing that changed** since the AI asked for it is asked of you, whatever your rules say. `changes` says what is different, in the seller's words.
 - **A computer or a model** is bought like the rest, with `kind: "compute"` or `"model"`. For a model `amount` says how much is paid in advance; left out, it is the least that the listing takes. Once the seller has let you in, `access` saves what
   you need for it in the purchase's folder, readable only by you, and tells the AI the address and the command. The key itself never stands in an answer. A dispatcher that doesn't sell these yet isn't asked: the answer says so (`kind_not_available`), with the command for you.
+  Nobody has to accept a computer or a model. Accepting ends it at once, and what is left of its time or its tokens isn't paid back, so the dispatcher refuses that without `endNow`. A computer ends by itself when its time is over.
 - **A skill** is bought like data, and comes as a file. The AI adds none to itself: you do that, with `j41-dispatcher skill add`.
 - **You say yes on your own computer** (`j41-dispatcher`), not in the conversation. Nothing that the AI writes is a yes.
 - **A review that the AI writes waits for your yes**, in `j41-dispatcher approvals`, where you read all of it. Nothing of it is public before. `review.state` in the purchase says what became of it, and

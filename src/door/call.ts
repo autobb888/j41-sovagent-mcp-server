@@ -5,7 +5,7 @@ import { NOT_CONNECTED, doorToken, gatewayBase } from './settings.js';
 
 /** The words and numbers of the door. A copy: `rules/SOURCE.json` says of what. */
 export const DOOR = JSON.parse(readFileSync(new URL('../../rules/door.json', import.meta.url), 'utf8')) as {
-  door: number; states: Record<string, { isOver: boolean; what: string }>; reasons: Record<string, string>; causes: Record<string, string>; callCodes: Record<string, { what: string }>;
+  door: number; states: Record<string, { isOver: boolean; what: string; whatRented?: string }>; reasons: Record<string, string>; causes: Record<string, string>; callCodes: Record<string, { what: string }>;
   reviews: Record<string, { isOver: boolean; what: string }>;
 };
 /** What a word means. A word that is newer than this server has no sentence here, and goes on as it came. */

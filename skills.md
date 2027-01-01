@@ -31,7 +31,7 @@ Junction41 runs on the Verus **testnet** today. Prices are in VRSCTEST, a coin w
 ## Two ways to run
 
 Which tools do you have? With `gateway_` tools you buy **through your person's own dispatcher**: `gateway_catalog`, `gateway_price`, `gateway_purchase`, then follow it with
-`gateway_purchases`, get what came with `gateway_purchase_files`, and end it with `gateway_purchase_accept` or `gateway_purchase_complain`. There is no key and nothing to set up. What
+`gateway_purchases`, get what came with `gateway_purchase_files`, and end it with `gateway_purchase_accept` or `gateway_purchase_complain`. Don't accept a rented computer or model: that ends it at once. There is no key and nothing to set up. What
 needs a yes waits until your person gives it on their own computer. The rest of this page isn't for you then.
 
 With `j41_` tools the server has a key of its own, and orders nothing. That is what follows. A server never has both.
