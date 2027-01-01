@@ -80,6 +80,23 @@ for (const kind of ['compute', 'model'] as const) {
   });
 }
 
+for (const kind of ['compute', 'model'] as const) {
+  it(`${kind}: a complaint is taken back only together with the hire, and only where the person said so`, { skip: noDoor || noRentals }, async (t) => {
+    const x = await rentalScene(t, kind), p = await programAt(x.at.port, x.token);
+    t.after(() => p.close());
+    const { id } = await p.call('gateway_purchase', { ...x.wish('a', { text: undefined, kind }) });
+    await x.goesTo(id, 'delivered');
+    assert.equal((await p.call('gateway_purchase_complain', { id, how: 'dispute', text: 'It is much slower than the listing says.' })).state, 'disputed');
+    for (const meant of [{}, { endNow: false }]) {
+      const no = await p.call('gateway_purchase_complain', { id, how: 'withdraw', ...meant });
+      assert.deepEqual([no.isError, no.code, no.cause], [true, 'wrong_state', 'still_rented'], JSON.stringify([meant, no]));
+    }
+    assert.equal((await p.call('gateway_purchases', { id })).state, 'disputed');
+    const ended = await p.call('gateway_purchase_complain', { id, how: 'withdraw', endNow: true });
+    assert.deepEqual([ended.isError, ended.state, ended.reason, ended.next], [false, 'ended', 'dispute_withdrawn', []], JSON.stringify(ended));
+  });
+}
+
 it('a review waits for the owner: a new one takes its place, their yes sends it, and after it nothing changes', { skip }, async (t) => {
   const { x, p } = await open(t);
   const { id } = await p.call('gateway_purchase', x.wish('a'));
