@@ -322,15 +322,16 @@ describe('what it answers', () => {
     says[`GET /v1/harness/purchases/${ID}`] = { body: { data: { id: ID, kind: 'model', state: 'working' } } };
     assert.equal((await p.call('gateway_purchases', { id: ID })).stateMeans, DOOR.states.working.what);
   });
-  it('a dispatcher that doesn\'t sell a kind yet isn\'t even asked: the answer says what helps, with the command', async () => {
-    const seller = `i${'A'.repeat(33)}`;
-    says['GET /v1/harness/about'] = { body: { data: { ...ABOUT, kinds: ['agent', 'data', 'skill'] } } };
+  it('a dispatcher that doesn\'t sell a kind yet isn\'t even asked, and one that names no kinds sells none of the new ones: the answer says to update it', async () => {
     says['POST /v1/harness/purchases'] = says['POST /v1/harness/purchases/price'] = { body: { data: { id: ID, state: 'placed' } } };
-    for (const name of ['gateway_price', 'gateway_purchase']) {
-      const r = await p.call(name, { ...wish, kind: 'compute', seller, listingId: 'gpu-1' });
-      assert.deepEqual([r.isError, r.code, r.command, r.othersWords], [true, 'kind_not_available', `j41-dispatcher hire <buyer> ${seller} --service gpu-1 --amount <amount> --description-file <file> --pay`, undefined], JSON.stringify(r));
-      assert.match(r.error, /^Nothing was bought or asked: your dispatcher is too old/);
-      assert.match((await p.call(name, { ...wish, kind: 'model', seller: 'a; rm -rf ~', listingId: '$(x)' })).command, /hire <buyer> <seller> --service <listing> /);
+    for (const kinds of [undefined, null, 'compute model', ['agent', 'data', 'skill']]) {
+      says['GET /v1/harness/about'] = { body: { data: { ...ABOUT, kinds } } };
+      for (const kind of ['compute', 'model']) for (const name of ['gateway_price', 'gateway_purchase']) {
+        const r = await p.call(name, { ...wish, kind, seller: 'a; rm -rf ~', listingId: '$(x)' });
+        assert.deepEqual(r, { isError: true, error: 'Nothing was bought or asked: your dispatcher is too old to buy this. Your person updates it: npm install -g @junction41/dispatcher', code: 'kind_not_available' });
+      }
+      for (const kind of ['agent', 'data', 'skill']) assert.equal((await p.call('gateway_price', { ...wish, kind })).isError, false, `${kind}: that it has always sold`);
+      seen = seen.filter((s) => s.at !== 'POST /v1/harness/purchases/price' || ['compute', 'model'].includes(s.body.kind));
     }
     assert.deepEqual(calls().filter((c) => c.startsWith('POST')), []);
     assert.equal((await p.call('gateway_purchase', wish)).isError, false, 'what it sells goes on');
