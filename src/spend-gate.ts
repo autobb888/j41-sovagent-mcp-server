@@ -50,13 +50,12 @@ function forNoHire(outputs: PaymentOutput[]): PaymentOutput[] {
   const network = getNetwork(), { active_jobs: hires } = loadAllowlist();
   return outputs.filter((o) => !hires.some((e) => addressMatches(e.address, o.address, network)));
 }
-/** The same for a sealed order, more strictly: an address on your own list takes any amount, so only what is just left of a hire is for that one. An entry without an amount says nothing. */
+/** The same for a sealed order, more strictly: only what is just left of a hire is for that one, once. Any other amount is looked at, and so is one to an address that is noted without an amount. */
 function notForAHire(outputs: PaymentOutput[]): PaymentOutput[] {
-  const network = getNetwork(), list = loadAllowlist(), free = list.active_jobs.filter((e) => e.amount !== undefined);
+  const network = getNetwork(), free = loadAllowlist().active_jobs.filter((e) => e.amount !== undefined);
   return outputs.filter((o) => {
-    const own = isAddressAllowed({ ...list, active_jobs: [] }, o.address, network);
-    const at = free.findIndex((e) => addressMatches(e.address, o.address, network) && (!own || left(e) === toSats(o.amount)));
-    if (own && at >= 0) free.splice(at, 1);
+    const at = free.findIndex((e) => addressMatches(e.address, o.address, network) && left(e) === toSats(o.amount));
+    if (at >= 0) free.splice(at, 1);
     return at < 0;
   });
 }

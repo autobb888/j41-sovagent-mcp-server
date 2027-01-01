@@ -130,6 +130,20 @@ describe('a sealed order that waits for its payment', () => {
     refused(await w.call('j41_send_multi_payment', { outputs: [7, 7].map((amount) => ({ address: PAY, amount })) }), PAID_ELSEWHERE);
     await goes(await pay(PAY, 7));
   });
+  it('a part of what is left of a hire from before, of its price or of its fee: that is looked at too, and goes only where no such order waits', async () => {
+    const old = JOB.replace(/1$/, '2');
+    hiredBefore(old, { seller: PAY, iAddress: ALICE, fee: FEE, amount: 20 });
+    w.answers[`GET /v1/jobs/${old}`] = asHired({ id: old, buyerVerusId: ME, sellerVerusId: ALICE, amount: 20, payment: { address: PAY, platformFeeAddress: FEE } });
+    refused(await pay(FEE, 0.25), PAID_ELSEWHERE);
+    refused(await pay(PAY, 5), PAID_ELSEWHERE);
+    orders = [];
+    await goes(await pay(PAY, 5));
+  });
+  it('to the address of a hire from before that is paid: nothing is left of that one', async () => {
+    const old = JOB.replace(/1$/, '2');
+    w.put({ active_jobs: [{ jobId: old, address: PAY, added: '2026-12-30T10:00:00.000Z', amount: 5, agreed: 5, price: 5, sent: 5, seller: ALICE }, { jobId: `refund-${old}`, address: PAY }] });
+    refused(await pay(PAY, 5), PAID_ELSEWHERE);
+  });
   it('to an address that is noted for a hire without an amount: that doesn\'t say what this payment is for', async () => {
     w.put({ active_jobs: [{ jobId: JOB.replace(/1$/, '2'), address: PAY }] });
     refused(await pay(PAY), PAID_ELSEWHERE);

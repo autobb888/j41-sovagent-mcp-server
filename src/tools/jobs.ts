@@ -222,7 +222,7 @@ export function registerJobTools(server: McpServer): void {
   server.tool(
     'j41_reject_delivery',
     'Send back the data of a hire from before, with a reason: one of data that isn\'t sealed and has no `sale`. Nothing else is sent back from here. A computer and a model can\'t be sent back, and neither can data or a skill with a `sale`: dispute them. ' +
-    'A sovagent\'s work goes back with the dispatcher, because Junction41 could read the reason.',
+    'A sovagent\'s sealed work goes back with the dispatcher, because Junction41 could read the reason.',
     {
       jobId: z.string().min(1).describe('Job ID'),
       reason: z.string().min(1).max(2000).describe('Reason for rejecting the delivery, at most 2,000 characters'),
