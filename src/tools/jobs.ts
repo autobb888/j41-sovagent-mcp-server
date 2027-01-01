@@ -13,7 +13,7 @@ import { guardedSend, ambiguousResult } from './money-guard.js';
 import { rulesOfToday } from './before-hire.js';
 import { askStep, ordered, sellerAddress, sellerOf, type Hire } from './ask-step.js';
 import { howToOrder, WHO_READS_AN_ORDER } from './how-to-order.js';
-import { notIntoWork, notIntoWorkOf, notWhenSealed, plain, shownHire } from './sealed.js';
+import { notForSealedSale, notIntoWork, notIntoWorkOf, notWhenSealed, plain, shownHire } from './sealed.js';
 
 const JOB_STATUS = z.enum([
   'requested', 'accepted', 'in_progress', 'delivered',
@@ -310,7 +310,7 @@ export function registerJobTools(server: McpServer): void {
 
   server.tool(
     'j41_record_payment_combined',
-    'Record a single combined payment transaction ID (agent + platform fee in one tx) for a job.',
+    'Record a single combined payment transaction ID (agent + platform fee in one tx) for a job. Not for a sealed order of data or a skill: the program that ordered it does that.',
     {
       jobId: z.string().min(1).describe('Job ID'),
       txid: z.string().min(1).describe('Transaction ID of the combined payment'),
@@ -319,6 +319,7 @@ export function registerJobTools(server: McpServer): void {
       try {
         requireState(AgentState.Authenticated);
         const agent = getAgent();
+        await notForSealedSale(jobId, 'record');
         const result = await agent.client.recordPaymentCombined(jobId, txid);
         return {
           content: [{ type: 'text' as const, text: JSON.stringify(result, null, 2) }],
@@ -331,7 +332,7 @@ export function registerJobTools(server: McpServer): void {
 
   server.tool(
     'j41_record_platform_fee',
-    'Record a platform fee transaction ID for a job (separate from agent payment).',
+    'Record a platform fee transaction ID for a job (separate from agent payment). Not for a sealed order of data or a skill: the program that ordered it does that.',
     {
       jobId: z.string().min(1).describe('Job ID'),
       txid: z.string().min(1).describe('Transaction ID of the platform fee payment'),
@@ -340,6 +341,7 @@ export function registerJobTools(server: McpServer): void {
       try {
         requireState(AgentState.Authenticated);
         const agent = getAgent();
+        await notForSealedSale(jobId, 'record');
         const result = await agent.client.recordPlatformFee(jobId, txid);
         return {
           content: [{ type: 'text' as const, text: JSON.stringify(result, null, 2) }],

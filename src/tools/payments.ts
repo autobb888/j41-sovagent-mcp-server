@@ -5,7 +5,7 @@ import { getAgent, requireState, getIdentityInfo, AgentState, getRateLimiter } f
 import { lineToAdd } from '../ask-person.js';
 import { resolveDestination } from '../payee.js';
 import { errorResult } from './error.js';
-import { isSealedSale, notWhenSealed } from './sealed.js';
+import { notForSealedSale } from './sealed.js';
 import { logBlockedOperation } from '../allowlist.js';
 import { isOwnersEntry, passPayment } from '../spend-gate.js';
 import { guardedSend, ambiguousResult } from './money-guard.js';
@@ -150,7 +150,7 @@ export function registerPaymentTools(server: McpServer): void {
 
   server.tool(
     'j41_record_payment',
-    'Record a payment transaction ID for a job.',
+    'Record a payment transaction ID for a job. Not for a sealed order of data or a skill: the program that ordered it does that.',
     {
       jobId: z.string().min(1).describe('Job ID'),
       txid: z.string().min(1).describe('Transaction ID'),
@@ -159,6 +159,7 @@ export function registerPaymentTools(server: McpServer): void {
       try {
         requireState(AgentState.Authenticated);
         const agent = getAgent();
+        await notForSealedSale(jobId, 'record');
         const result = await agent.client.recordPayment(jobId, txid);
         return {
           content: [{ type: 'text' as const, text: JSON.stringify(result, null, 2) }],
@@ -180,8 +181,7 @@ export function registerPaymentTools(server: McpServer): void {
       try {
         requireState(AgentState.Authenticated);
         const agent = getAgent();
-        const job = await agent.client.getJob(jobId);
-        if (isSealedSale(job)) notWhenSealed(job, 'pay');
+        await notForSealedSale(jobId, 'pay');
         const result = await agent.client.getPaymentQr(jobId, type);
         return {
           content: [{ type: 'text' as const, text: JSON.stringify(result, null, 2) }],

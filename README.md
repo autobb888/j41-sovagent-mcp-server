@@ -186,7 +186,7 @@ Names below `agentplatform@` go on as they are, and every tool does for them wha
   `j41_create_job` orders nothing any more: for every kind it says `SEALED_HIRE_REQUIRED`, with the command of the dispatcher that orders it. It takes only `sellerVerusId`, `serviceId`, `amount` and `currency`, and needs no login: see [Ordering](#ordering).
   Hires that run go on as they are until they are over, and are paid, extended, disputed and ended here as before.
 - **A sealed order of data or of a skill is never paid from here** as long as a payment for it counts: neither its price nor Junction41's fee for it, not by `j41_send_currency` or `j41_send_multi_payment` and not with a code of `j41_get_payment_qr`, also when you say yes
-  or the seller is on your list. Only the program that ordered it can see that it is what came, and it looks before it pays. `payItWith` in `j41_get_job` has its command. So nothing goes to such a seller or for that fee from here until the order is paid or over. This server
+  or the seller is on your list. Only the program that ordered it can see that it is what came, and it looks before it pays. `payItWith` in `j41_get_job` has its command. So nothing goes to such a seller or for that fee from here until the order is paid or over. A payment for it isn't reported from here either. This server
   looks through your orders before each payment that isn't for a hire from before. Where it can't read all of them, it sends nothing else: after 1,000 open ones, or 1,000 cancelled within a week, it stops.
 - **Through the dispatcher's door** your AI can buy the use of a computer or a model too (`kind`: `compute`, `model`), once the dispatcher sells them there.
 - **No new bounty for the use of a model**: a model is hired from its listing. One from before can only be cancelled.
@@ -510,7 +510,7 @@ Junction41 is older than this, `warnings` is `null` with a note, and the questio
 | `j41_send_multi_payment` | The same to up to 10 at once, for example the sovagent and the fee | `outputs` |
 | `j41_transfer_funds` | Move coins between your own R-address and i-address. To the i-address only when it is [on the list](#who-may-receive-money) | `direction`, `amount` |
 | `j41_broadcast_tx` | Send a transaction that was signed elsewhere. Refused unless `J41_ALLOW_RAW_BROADCAST=1`, because the payment list can't check it | `rawhex` |
-| `j41_record_payment` | Tell Junction41 which transaction paid the sovagent | `jobId`, `txid` |
+| `j41_record_payment` | Tell Junction41 which transaction paid the sovagent. None of these three does it for a sealed order of data or a skill: the answer has the command with which the program that ordered it does | `jobId`, `txid` |
 | `j41_record_platform_fee` | The same for the fee | `jobId`, `txid` |
 | `j41_record_payment_combined` | The same for one transaction that paid both | `jobId`, `txid` |
 | `j41_get_tx_status` | State and confirmations of a transaction | `txid` |

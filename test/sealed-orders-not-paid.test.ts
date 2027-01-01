@@ -10,6 +10,7 @@ import { ALICE, BOB, FEE, JOB, ME, program, type World } from './helpers/program
 import { SELLER_KEY } from './helpers/seller.js';
 
 const PAY = SELLER_KEY.address, COMMAND = `j41-dispatcher pay <buyer> ${JOB}`, LATER = '2027-01-01T10:00:00.000Z';
+const RECORDS = { j41_record_payment: 'recordPayment', j41_record_payment_combined: 'recordPaymentCombined', j41_record_platform_fee: 'recordPlatformFee' };
 let w: World, sent: string[][], orders: unknown, questions: string[];
 const DAY = 24 * 3600_000, ago = (ms: number) => new Date(Date.now() - ms).toISOString();
 /** An order of ME at alice@, as Junction41 has it before a dispute: it says neither which data it is nor whether it is data. */
@@ -132,6 +133,18 @@ describe('a sealed order that waits for its payment', () => {
     assert.deepEqual([r.isError, r.code, r.command], [true, 'SEALED_HIRE_REQUIRED', COMMAND], JSON.stringify(r));
     assert.ok(!w.got.some((g) => g.at.includes('payment-qr')));
   });
+  for (const [tool, method] of Object.entries(RECORDS)) {
+    it(`${tool} reports no payment for it: that would hand over what nobody has looked at`, async () => {
+      w.answers[`GET /v1/jobs/${JOB}`] = order();
+      (getAgent() as any).client[method] = async () => { sent.push([method]); return {}; };
+      const r = await w.call(tool, { jobId: JOB, txid: 'ef'.repeat(32) });
+      assert.deepEqual([r.isError, r.code, r.command, sent, w.posted], [true, 'SEALED_HIRE_REQUIRED', `${COMMAND} --txid <txid>`, [], []], JSON.stringify(r));
+      assert.match(r.error, /^This hire is sealed\. Nothing was recorded\./);
+      // Nor when the hire can't be looked at.
+      w.answers[`GET /v1/jobs/${JOB}`] = () => ({ status: 503, body: {} });
+      assert.deepEqual([(await w.call(tool, { jobId: JOB, txid: 'ef'.repeat(32) })).isError, sent], [true, []]);
+    });
+  }
   it('j41_get_job and the list say with which command the buyer pays it, as long as it can be paid', async () => {
     const shown = async (job: object) => { w.answers[`GET /v1/jobs/${JOB}`] = job; return (await w.call('j41_get_job', { jobId: JOB })).payItWith; };
     assert.deepEqual([await shown(order()), await shown(order({ sale: { payUntil: null } })), await shown(order({ buyerVerusId: ALICE, sellerVerusId: ME })), await shown(order({ sale: null, serviceType: 'agent' }))], [COMMAND, undefined, undefined, undefined]);
@@ -175,6 +188,16 @@ describe('what isn\'t one goes on', () => {
     await goes(await pay(PAY));
     assert.deepEqual(questions, []);
   });
+  for (const [tool, method] of Object.entries(RECORDS)) {
+    it(`${tool} reports the payment of a hire from before, and of sealed work`, async () => {
+      (getAgent() as any).client[method] = async (...args: string[]) => { sent.push(args); return { ok: true }; };
+      for (const job of [order({ sealed: undefined, sale: null, serviceType: 'gpu-rental' }), order({ sealed: undefined, sale: { kind: 'rows' } }), order({ sale: null, serviceType: 'agent' })]) {
+        sent = []; w.answers[`GET /v1/jobs/${JOB}`] = job;
+        assert.equal((await w.call(tool, { jobId: JOB, txid: 'ef'.repeat(32) })).isError, false);
+        assert.deepEqual(sent, [[JOB, 'ef'.repeat(32)]]);
+      }
+    });
+  }
   it('and a hire from before still gets its code', async () => {
     w.answers[`GET /v1/jobs/${JOB}`] = order({ sealed: undefined, sale: null, serviceType: 'gpu-rental' });
     (getAgent() as any).client.getPaymentQr = async () => ({ qr: 'x' });

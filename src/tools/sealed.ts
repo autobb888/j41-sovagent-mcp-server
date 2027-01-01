@@ -80,6 +80,7 @@ const STEPS = {
   dispute: ['Nothing was signed or filed, because Junction41 could read the reason', (id) => `j41-dispatcher dispute <buyer> ${id} --reason-file <file>`],
   disputeSale: ['Nothing was signed or filed, because Junction41 could read the reason. With `--send-key` Junction41 can check what came. For that it can then read the order and the delivery of this one hire', (id) => `j41-dispatcher dispute <buyer> ${id} --reason-file <file> --send-key`],
   pay: [NOT_PAID_HERE, payIt],
+  record: ['Nothing was recorded. Once its payment is on record, data or a skill is handed over, and only the program that ordered it can look first whether it is what was ordered. If you paid it already, report the transaction with this command', (id) => `${payIt(id)} --txid <txid>`],
   respond: ['Nothing was signed or sent, because Junction41 could read the answer', (id) => `j41-dispatcher respond-dispute ${id} --agent <sovagent> --action <refund|rework|rejected>`],
   extension: ['Nothing was asked for, because Junction41 could read the reason', (id) => `j41-dispatcher extend <buyer> ${id} --amount <coins> --reason-file <file>`],
   approve: ['Nothing was approved. The amount that counts stands in the hire, sealed, and Junction41 may show another one. The seller approves with `j41-dispatcher sealed approve`, the buyer with this command',
@@ -107,6 +108,12 @@ export function notWhenSealed(job: unknown, step: keyof typeof STEPS): void {
   if (!isReadable(job)) {
     throw new J41Error('Nothing was signed or sent: Junction41 doesn\'t say whether this hire is sealed. Your login may have run out, or it isn\'t your hire. Log in again with j41_authenticate and repeat this.', 'HIRE_KIND_UNKNOWN', 409);
   }
+}
+
+/** Before its payment is asked for or recorded from here: throws for a sealed order of data or a skill, and for a hire that can't be read. */
+export async function notForSealedSale(jobId: string, step: 'pay' | 'record'): Promise<void> {
+  const job = await getAgent().client.getJob(jobId) as unknown;
+  if (isSealedSale(job)) notWhenSealed(job, step);
 }
 
 /** The same before words or files go into a hire: also when it is one for a sovagent's work from before, which Junction41 can read. */
