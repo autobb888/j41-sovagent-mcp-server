@@ -311,6 +311,17 @@ describe('what it answers', () => {
     assert.equal((await p.call('gateway_purchase_accept', { id: ID, endNow: true })).state, 'completed');
     assert.deepEqual(seen.at(-1)!.body, { endNow: true });
   });
+  it('each state that means something else for what is rented says that for a computer and a model, and for nothing else', async () => {
+    const own = Object.entries(DOOR.states).filter(([, s]) => s.whatRented);
+    assert.deepEqual(own.map(([state]) => state).sort(), ['delivered', 'disputed']);
+    for (const [state, { what, whatRented }] of own) for (const kind of ['compute', 'model', 'agent', 'data', 'skill', undefined]) {
+      says[`GET /v1/harness/purchases/${ID}`] = { body: { data: { id: ID, kind, state } } };
+      assert.equal((await p.call('gateway_purchases', { id: ID })).stateMeans, kind === 'compute' || kind === 'model' ? whatRented : what, `${state} ${kind}`);
+    }
+    assert.match(DOOR.states.disputed.whatRented!, /`withdraw`[^.]*: it ends the purchase/);
+    says[`GET /v1/harness/purchases/${ID}`] = { body: { data: { id: ID, kind: 'model', state: 'working' } } };
+    assert.equal((await p.call('gateway_purchases', { id: ID })).stateMeans, DOOR.states.working.what);
+  });
   it('a dispatcher that doesn\'t sell a kind yet isn\'t even asked: the answer says what helps, with the command', async () => {
     const seller = `i${'A'.repeat(33)}`;
     says['GET /v1/harness/about'] = { body: { data: { ...ABOUT, kinds: ['agent', 'data', 'skill'] } } };
@@ -376,6 +387,10 @@ describe('a computer or a model isn\'t work', () => {
     const { tools } = await p.client.listTools(), { description } = tools.find((t) => t.name === 'gateway_purchase_complain') as any;
     assert.match(description, /`send-back`: only for work\b/);
     assert.match(description, /`dispute`: [^`]*money back, or work done again/);
+  });
+  it('taking a complaint back ends it, and an AI reads that before it does', async () => {
+    const { tools } = await p.client.listTools();
+    assert.match(tools.find((t) => t.name === 'gateway_purchase_complain')!.description!, /`withdraw`: [^.`]*; compute, model: that ends it\./);
   });
   it('and what is bought is its use', () => {
     assert.match(p.client.getInstructions()!, /^Buys work, data, skills and the use of computers and models\b/);

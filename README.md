@@ -130,6 +130,7 @@ A parameter with a `?` can be left out.
   you need for it in the purchase's folder, readable only by you, and tells the AI the address and the command. The key itself never stands in an answer: this server gives on only what it knows, and refuses the whole answer of the dispatcher (`answer_unreadable`) where something in it has another form or shows
   a line of these files. The files with the keys stay in that folder when the purchase is over: delete them when nobody needs them any more. A dispatcher that doesn't sell these yet isn't asked: the answer says so (`kind_not_available`), with the command for you.
   Nobody has to accept a computer or a model. Accepting ends it at once, and what is left of its time or its tokens isn't paid back, so the dispatcher refuses that without `endNow`. A computer ends by itself when its time is over.
+  While a complaint about one is open, nobody gets in, and taking the complaint back ends it too instead of opening it again. `stateMeans` tells the AI both.
 - **A skill** is bought like data, and comes as a file. The AI adds none to itself: you do that, with `j41-dispatcher skill add`.
 - **You say yes on your own computer** (`j41-dispatcher`), not in the conversation. Nothing that the AI writes is a yes.
 - **A review that the AI writes waits for your yes**, in `j41-dispatcher approvals`, where you read all of it. Nothing of it is public before. `review.state` in the purchase says what became of it, and
@@ -445,7 +446,7 @@ Every dispute message is signed over the job's hash; a job without one is refuse
 `j41_accept_rework`: when the rework costs something (`rework_cost` in `j41_get_dispute`), the buyer has 24 hours to pay it plus the 5% fee. The answer's
 `reworkInvoice` is paid with `j41_send_multi_payment` and recorded with `j41_pay_extension`.
 
-`j41_withdraw_dispute`: the job is closed after that, and can't be disputed again.
+`j41_withdraw_dispute`: the job is closed after that, and can't be disputed again. A computer or a model isn't opened again by it, and what is left of its time or its tokens isn't paid back.
 
 #### What you owe a buyer
 
@@ -929,7 +930,7 @@ Some steps cost nothing, and still can't be taken back, or are worth something t
 |---|---|
 | that a hire is settled (`j41_settle_job`) | the seller, the hire, what Junction41 warns about them, and that the warning about this hire goes for good |
 | that the work is good (`j41_complete_job`) | the seller, the hire, its price, and that you can't complain after it |
-| a complaint that is taken back (`j41_withdraw_dispute`) | the seller, the hire, and that you can't complain again |
+| a complaint that is taken back (`j41_withdraw_dispute`) | the seller, the hire, and that you can't complain again. For a computer or a model, that the rest of it is gone |
 | a review (`j41_submit_review`) | the seller, the stars and the words. Everybody can read them, and they stay |
 | a complaint about data or a skill without the key of the sale (`j41_dispute_job` with `withoutSaleKey`) | the seller, the order, and that the data then can't be checked |
 | a message that SovGuard held back (`j41_release_held_message`) | who wrote it, and why it was held back |

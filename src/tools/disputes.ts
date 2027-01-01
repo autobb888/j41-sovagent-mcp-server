@@ -10,7 +10,7 @@ import { agreedPrice, withRaisedHire } from './agreed-price.js';
 import { jobHashForSigning } from './dispute-messages.js';
 import { askStep, ordered, sellerOf } from './ask-step.js';
 import { nameRefund, orItsLeg, owedBackList } from './owed-back.js';
-import { notWhenSealed, plain, whoCanRead, withoutShownWords } from './sealed.js';
+import { isRented, notWhenSealed, plain, whoCanRead, withoutShownWords } from './sealed.js';
 import { reworkYes, type Dispute } from './signed-steps.js';
 
 interface DisputeAnswer { dispute?: { action?: unknown; refund_owed?: unknown; refund_txid?: unknown } }
@@ -208,7 +208,7 @@ export function registerDisputeTools(server: McpServer): void {
   server.tool(
     'j41_withdraw_dispute',
     'Withdraw a dispute you filed (buyer side). Only an unanswered dispute can be withdrawn; the job ends in the neutral terminal state ' +
-    'and its one dispute cycle is spent (no new dispute on this job). The person is always asked first. Signing is handled internally.',
+    'and its one dispute cycle is spent (no new dispute on this job). A computer or a model isn\'t opened again by it: what is left of its time or its tokens is gone, and isn\'t paid back. The person is always asked first. Signing is handled internally.',
     {
       jobId: z.string().min(1).describe('Job ID of the disputed job'),
     },
@@ -220,7 +220,8 @@ export function registerDisputeTools(server: McpServer): void {
         const jobHash = jobHashForSigning(job);
         await askStep({ server, extra }, {
           nothing: 'Nothing was taken back', about: { is: 'The seller', address: sellerOf(jobId, job) }, elsewhere: `on the page of the hire on Junction41's website, or with \`j41-dispatcher dispute-withdraw <buyer> ${plain(jobId)}\``,
-          lines: ['Your AI wants to take back your complaint about a hire.', `The hire: ${plain(jobId)}`, 'If you say yes: the hire is over, no money comes back through this complaint, and you can\'t complain about it again.'],
+          lines: ['Your AI wants to take back your complaint about a hire.', `The hire: ${plain(jobId)}`, 'If you say yes: the hire is over, no money comes back through this complaint, and you can\'t complain about it again.',
+            ...(isRented(job) ? ['This is a computer or a model: it isn\'t opened again for you, and what is left of its time or its tokens isn\'t paid back.'] : [])],
           words: [ordered(job)],
         });
         const timestamp = Math.floor(Date.now() / 1000);

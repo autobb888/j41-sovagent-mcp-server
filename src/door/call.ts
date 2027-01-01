@@ -8,11 +8,11 @@ export const DOOR = JSON.parse(readFileSync(new URL('../../rules/door.json', imp
   door: number; states: Record<string, { isOver: boolean; what: string; whatRented?: string }>; reasons: Record<string, string>; causes: Record<string, string>; callCodes: Record<string, { what: string }>;
   reviews: Record<string, { isOver: boolean; what: string }>;
 };
-/** What a word means. A word that is newer than this server has no sentence here, and goes on as it came. */
-export const meaningOf = (words: Record<string, string | { what: string }>, word: unknown): string | undefined => {
+/** What a word means; `isRented`: for a computer or a model, where some states mean something else. A word that is newer than this server has no sentence here, and goes on as it came. */
+export const meaningOf = (words: Record<string, string | { what: string; whatRented?: string }>, word: unknown, isRented = false): string | undefined => {
   if (typeof word !== 'string' || !Object.hasOwn(words, word)) return undefined;
   const is = words[word];
-  return typeof is === 'string' ? is : is.what;
+  return typeof is === 'string' ? is : (isRented && is.whatRented) || is.what;
 };
 
 /** What the dispatcher or this server writes. Words in any other field are somebody else's, also in one that is newer than this server. */

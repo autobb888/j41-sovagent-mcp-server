@@ -46,8 +46,8 @@ const isRented = (kind: unknown) => kind === 'compute' || kind === 'model';
 
 /** A purchase or a price, with what its state, its reason and the state of its review mean. */
 const explained = (p: Json) => {
-  // What is rented is used and not accepted: an AI that is told to accept it would end what its person paid for.
-  const stateMeans = (isRented(p.kind) && p.state === 'delivered' && DOOR.states.delivered.whatRented) || meaningOf(DOOR.states, p.state), reasonMeans = meaningOf(DOOR.reasons, p.reason), causeMeans = p.cause === 'SELLER_PROGRAM_TOO_OLD' ? TOO_OLD : p.reason === 'seller_declined' ? meaningOf(DOOR.causes, p.cause) : undefined, reviewMeans = meaningOf(DOOR.reviews, p.review?.state);
+  // What is rented is used: an AI that is told to accept it, or to take a complaint back as if that opened it again, would end what its person paid for.
+  const stateMeans = meaningOf(DOOR.states, p.state, isRented(p.kind)), reasonMeans = meaningOf(DOOR.reasons, p.reason), causeMeans = p.cause === 'SELLER_PROGRAM_TOO_OLD' ? TOO_OLD : p.reason === 'seller_declined' ? meaningOf(DOOR.causes, p.cause) : undefined, reviewMeans = meaningOf(DOOR.reviews, p.review?.state);
   return { ...p, ...(stateMeans ? { stateMeans } : {}), ...(reasonMeans ? { reasonMeans: p.reason === 'no_buyer_agent' ? `${reasonMeans} ${BEGIN}` : reasonMeans } : {}), ...(causeMeans ? { causeMeans } : {}), ...(reviewMeans ? { reviewMeans } : {}), ...anewFrom(p), ...unread(p) };
 };
 const purchase = (p: Json, words: Words) => answer(explained(p), theirs(p, words.purchase));
@@ -71,7 +71,7 @@ const WRITES: ToolAnnotations = { readOnlyHint: false, destructiveHint: false, i
 
 const WISH = {
   kind: z.enum(['agent', 'data', 'skill', 'compute', 'model']),
-  seller: z.string().max(200).describe('i-address, from the catalog'),
+  seller: z.string().max(200).describe('i-address from the catalog'),
   listingId: z.string().max(128),
   text: z.string().optional().describe('agent: the order. compute, model: words for the seller'),
   amount: z.string().max(30).optional().describe('model: paid in advance, else the listing\'s least'),
@@ -111,7 +111,7 @@ export function registerDoorTools(server: McpServer): void {
     `compute: yours until \`reviewUntil\`. The way in: gateway_purchase_files. ${READ_BY} says otherwise. ${READ_DATA_BY}`, {
     idempotencyKey: z.string().max(128).describe('Your own name for this purchase. Same key, same call: the same purchase, never paid twice'),
     ...WISH,
-    maxTotal: z.string().max(30).describe('The most that all of it may cost, with fees and extras: "2.5"'),
+    maxTotal: z.string().max(30).describe('The most that all may cost, with fees and extras: "2.5"'),
     purpose: z.string().optional().describe('Why, for your person. The seller doesn\'t get it'),
   }, SPENDS, async (wish, words) => {
     await hasKind(wish);
@@ -123,7 +123,7 @@ export function registerDoorTools(server: McpServer): void {
   tool('gateway_purchases', 'How your purchases go. Only reads. With `id` one, whole; without, a list in short. `next` names the steps that go now.', {
     id: ID.optional(),
     wait: z.number().int().min(0).max(25).optional().describe('With `id`: answers once its version is above `since`, or after so many seconds'),
-    since: z.number().int().min(0).optional().describe('The `version` that you know'),
+    since: z.number().int().min(0).optional().describe('The `version` you know'),
     state: z.string().max(40).optional().describe('For the list: `open`, or one state'),
     cursor: z.string().max(100).optional(),
   }, READS, async ({ id, wait, since, state, cursor }, words) => {
@@ -172,7 +172,7 @@ export function registerDoorTools(server: McpServer): void {
     id: ID,
     text: z.string().optional(),
     messageKey: z.string().max(100).optional().describe('The same key is one message. Left out, the same text is'),
-    after: z.number().int().min(0).optional().describe('Only what comes after this `no`'),
+    after: z.number().int().min(0).optional().describe('Only after this `no`'),
   }, WRITES, async ({ id, text, messageKey, after }, words) => {
     if (text === undefined) {
       const { data } = await gatewayCall('GET', `/v1/harness/purchases/${at(id)}/messages${query({ after })}`);
@@ -201,13 +201,13 @@ export function registerDoorTools(server: McpServer): void {
     return purchase(p, words);
   });
 
-  tool('gateway_purchase_complain', '`send-back`: only for work that isn\'t there yet, `text` says what is missing. `dispute`: your person wants money back, or work done again, `text` says why; the seller answers. It also takes the place of a complaint of the seller\'s. `withdraw`: takes back only the complaint that you made through this purchase. `no`: refuses what the seller asks for (`askId`). After a no to a rework the dispute stays open, and the seller answers it again. While they redo it, a new dispute goes only from `disputeFrom` on. `wrong_state` with the cause `not_yours`: it is your person\'s, leave it alone. ' +
+  tool('gateway_purchase_complain', '`send-back`: only for work that isn\'t there yet, `text` says what is missing. `dispute`: your person wants money back, or work done again, `text` says why; the seller answers. It also takes the place of a complaint of the seller\'s. `withdraw`: takes back only the complaint that you made through this purchase; compute, model: that ends it. `no`: refuses what the seller asks for (`askId`). After a no to a rework the dispute stays open, and the seller answers it again. While they redo it, a new dispute goes only from `disputeFrom` on. `wrong_state` with the cause `not_yours`: it is your person\'s, leave it alone. ' +
     `${READ_BY} of the purchase says otherwise.`, {
     id: ID,
     how: z.enum(['send-back', 'dispute', 'withdraw', 'no']),
     text: z.string().optional(),
     askId: z.string().max(100).optional(),
-    sendKey: z.boolean().optional().describe('dispute about data or a skill: lets Junction41 read this order and what came. It can\'t be sent later'),
+    sendKey: z.boolean().optional().describe('dispute about data, a skill: lets Junction41 read this order and what came. It can\'t be sent later'),
   }, WRITES, async ({ id, how, text, askId, sendKey }, words) => {
     const { data } = await (() => {
       switch (how) {

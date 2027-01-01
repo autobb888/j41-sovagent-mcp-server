@@ -92,7 +92,8 @@ const STEPS = {
   appeal: ['Nothing was sent, because Junction41 could read the reason. What is held back in a sealed hire is held back at the one who gets it, and only they let it through', readIt],
 } satisfies Record<string, [string, (id: string, job: Thing) => string]>;
 
-const isRented = (job: Thing) => ['computer', 'model'].includes(kindOfHire(job));
+/** A computer or the use of a model. */
+export const isRented = (job: object): boolean => ['computer', 'model'].includes(kindOfHire(job));
 /** Junction41 and the dispatcher take nothing else back. What is rented has no work to do again, and data and a skill are looked at in a dispute. */
 const ONLY_WORK = 'Only work can be sent back. If this isn\'t what was sold, dispute it. ';
 

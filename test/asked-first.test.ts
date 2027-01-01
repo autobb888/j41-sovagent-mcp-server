@@ -152,6 +152,21 @@ describe('a program that can ask', () => {
   });
 });
 
+describe('a complaint about a computer or a model that is taken back', () => {
+  it('the person reads before the yes that the rest of it is gone, and of anything else not', async () => {
+    const own = await program(), LOST = /it isn't opened again[^.]*, and what is left of its time or its tokens isn't paid back/;
+    try {
+      for (const serviceType of ['gpu-rental', 'api-endpoint', 'agent', 'dataset', undefined]) {
+        own.asked.length = 0;
+        own.answers = { [`GET /v1/jobs/${JOB}`]: job({ serviceType }), [`POST /v1/jobs/${JOB}/dispute/withdraw`]: done };
+        assert.equal((await own.call('j41_withdraw_dispute', { jobId: JOB })).isError, false);
+        assert.equal(LOST.test(own.asked[0]), serviceType === 'gpu-rental' || serviceType === 'api-endpoint', `${serviceType}: ${own.asked[0]}`);
+      }
+      assert.match((await own.tools()).find((t) => t.name === 'j41_withdraw_dispute')!.description, /A computer or a model isn't opened again by it: what is left of its time or its tokens is gone/);
+    } finally { await own.close(); }
+  });
+});
+
 describe('a program that can\'t ask', () => {
   before(async () => { w = await program({ capabilities: {} }); });
   after(() => w.close());
