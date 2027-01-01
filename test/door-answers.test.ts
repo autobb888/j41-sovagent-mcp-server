@@ -366,6 +366,22 @@ describe('what it answers', () => {
   });
 });
 
+describe('a computer or a model isn\'t work', () => {
+  it('an AI whose person wants it ended reads how, and one whose person doesn\'t reads not to', async () => {
+    const { tools } = await p.client.listTools(), accept = tools.find((t) => t.name === 'gateway_purchase_accept') as any;
+    assert.match(accept.description, /compute, model: [^.]*only with `endNow`/);
+    assert.match(accept.inputSchema.properties.endNow.description, /^compute, model: true ends it now\b[^]*isn't paid back[^]*Only when your person said so/);
+  });
+  it('sending back and doing it again are said to be for work', async () => {
+    const { tools } = await p.client.listTools(), { description } = tools.find((t) => t.name === 'gateway_purchase_complain') as any;
+    assert.match(description, /`send-back`: only for work\b/);
+    assert.match(description, /`dispute`: [^`]*money back, or work done again/);
+  });
+  it('and what is bought is its use', () => {
+    assert.match(p.client.getInstructions()!, /^Buys work, data, skills and the use of computers and models\b/);
+  });
+});
+
 describe('the way into a rented computer or a model', () => {
   // As the dispatcher makes it: the SDK writes the command and both files.
   const b64 = (parts: (string | Buffer)[]) => Buffer.concat(parts.flatMap((x) => { const b = Buffer.from(x as any), n = Buffer.alloc(4); n.writeUInt32BE(b.length); return [n, b]; })).toString('base64');

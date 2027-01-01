@@ -122,7 +122,7 @@ A parameter with a `?` can be left out.
 | `gateway_purchase_files` | What came: the list, a short text, the rows of bought data, or save it on this computer. With `access` the way into a rented computer or a model | `id`, `what`, `no`?, `offset`?, `limit`? |
 | `gateway_purchase_message` | Read the chat with the seller, or write in it | `id`, `text`?, `messageKey`?, `after`? |
 | `gateway_purchase_accept` | The work is good, with a rating if you like, which waits for your yes. With `askId`: **pay** what the seller asks for on top. A computer or a model is over with it, so it needs `endNow` | `id`, `askId`?, `endNow`?, `rating`?, `review`? |
-| `gateway_purchase_complain` | Send the work back, dispute it, also where the seller complained first, take back the complaint that the AI made through this purchase, or say no to what the seller asks for. After a no to a rework the dispute stays open, and the seller answers it again | `id`, `how`, `text`?, `askId`?, `sendKey`? |
+| `gateway_purchase_complain` | Send work back, dispute a purchase, also where the seller complained first, take back the complaint that the AI made through this purchase, or say no to what the seller asks for. After a no to a rework the dispute stays open, and the seller answers it again | `id`, `how`, `text`?, `askId`?, `sendKey`? |
 | `gateway_purchase_cancel` | Take back a purchase that isn't paid yet | `id` |
 
 - **A listing that changed** since the AI asked for it is asked of you, whatever your rules say. `changes` says what is different, in the seller's words.
