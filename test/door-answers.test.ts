@@ -232,8 +232,8 @@ describe('what it answers', () => {
     for (const reason of ['seller_unavailable', 'error']) {
       says[`GET /v1/harness/purchases/${ID}`] = { body: { data: { id: ID, state: 'refused', reason, cause: 'SELLER_PROGRAM_TOO_OLD' } } };
       const r = await p.call('gateway_purchases', { id: ID });
-      assert.deepEqual([r.causeMeans, r.reasonMeans, r.othersWords], ['This seller can\'t be hired until they have updated the program that takes their hires.', DOOR.reasons[reason], undefined], reason);
-      assert.ok(codes.SELLER_PROGRAM_TOO_OLD.startsWith(r.causeMeans), 'as the rules say it');
+      assert.deepEqual([r.causeMeans, r.reasonMeans, r.othersWords], [codes.SELLER_PROGRAM_TOO_OLD, DOOR.reasons[reason], undefined], reason);
+      assert.match(r.causeMeans, /^This seller can't take an order .* update the program/, 'as the rules say it');
     }
     says['GET /v1/harness/purchases'] = { body: { data: [{ id: ID, state: 'refused', reason: 'seller_unavailable', cause: 'SELLER_PROGRAM_TOO_OLD' }], meta: {} } };
     assert.equal((await p.call('gateway_purchases')).othersWords, undefined, 'a code of Junction41 is nobody else\'s words, however long');

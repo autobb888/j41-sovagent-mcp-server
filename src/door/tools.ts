@@ -40,7 +40,7 @@ const READ_BY = 'Who can read it: No server of Junction41 can read this hire, un
 const READ_DATA_BY = 'Data, a skill: Junction41 doesn\'t get your order or what you buy, but what was paid and its size often tell which data it was, and nearly always which skill.';
 
 /** A seller whose program Junction41 calls too old for a hire. The door's own causes are those of a seller who says no. */
-const TOO_OLD = 'This seller can\'t be hired until they have updated the program that takes their hires.';
+const TOO_OLD = 'This seller can\'t take an order for this at the moment. Nothing was ordered: try again in a few minutes, or take another one. If it stays so, they have to update the program that takes their hires first.';
 
 const isRented = (kind: unknown) => kind === 'compute' || kind === 'model';
 
