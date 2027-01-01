@@ -311,6 +311,18 @@ describe('what it answers', () => {
     assert.equal((await p.call('gateway_purchase_accept', { id: ID, endNow: true })).state, 'completed');
     assert.deepEqual(seen.at(-1)!.body, { endNow: true });
   });
+  it('taking a complaint about one back ends it too, so that goes only with endNow as well', async () => {
+    const what = `/v1/harness/purchases/${ID}`;
+    says[`POST ${what}/withdraw`] = { status: 409, body: { code: 'wrong_state', cause: 'still_rented', error: 'That ends the purchase.' } };
+    for (const [meant, body] of [[{}, {}], [{ endNow: false }, { endNow: false }]] as const) {
+      assert.deepEqual(await p.call('gateway_purchase_complain', { id: ID, how: 'withdraw', ...meant }), { isError: true, error: 'That ends the purchase.', code: 'wrong_state', cause: 'still_rented' });
+      assert.deepEqual(seen.at(-1)!.body, body, 'the dispatcher hears just what was said');
+    }
+    says[`POST ${what}/withdraw`] = { body: { data: { id: ID, kind: 'compute', state: 'completed' } } };
+    assert.equal((await p.call('gateway_purchase_complain', { id: ID, how: 'withdraw', endNow: true })).state, 'completed');
+    assert.deepEqual(seen.at(-1)!.body, { endNow: true });
+    assert.match(DOOR.states.disputed.whatRented!, /ends the purchase[\s\S]*`endNow`/);
+  });
   it('each state that means something else for what is rented says that for a computer and a model, and for nothing else', async () => {
     const own = Object.entries(DOOR.states).filter(([, s]) => s.whatRented);
     assert.deepEqual(own.map(([state]) => state).sort(), ['delivered', 'disputed']);
@@ -391,7 +403,8 @@ describe('a computer or a model isn\'t work', () => {
   });
   it('taking a complaint back ends it, and an AI reads that before it does', async () => {
     const { tools } = await p.client.listTools();
-    assert.match(tools.find((t) => t.name === 'gateway_purchase_complain')!.description!, /`withdraw`: [^.`]*; compute, model: that ends it\./);
+    assert.match(tools.find((t) => t.name === 'gateway_purchase_complain')!.description!, /`withdraw`: [^.`]*; compute, model: that ends it, so only with `endNow`\./);
+    assert.match((tools.find((t) => t.name === 'gateway_purchase_complain')!.inputSchema.properties as any).endNow.description, /^withdraw: as with accept\. Only when your person said so/);
   });
   it('and what is bought is its use', () => {
     assert.match(p.client.getInstructions()!, /^Buys work, data, skills and the use of computers and models\b/);

@@ -64,7 +64,7 @@ const BUT_THE_WARNING = '`text` in the `warning` of an entry: that is Junction41
 /** The longest text that goes into a conversation, in bytes. */
 const READ_MOST = 50_000;
 
-const ID = z.string().max(100).describe('Purchase `pur_…`');
+const ID = z.string().max(100).describe('`pur_…`');
 const READS: ToolAnnotations = { readOnlyHint: true };
 const SPENDS: ToolAnnotations = { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true };
 const WRITES: ToolAnnotations = { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true };
@@ -84,7 +84,7 @@ export function registerDoorTools(server: McpServer): void {
   const tool = <S extends ZodRawShape>(name: string, description: string, schema: S, annotations: ToolAnnotations, run: (args: z.objectOutputType<S, z.ZodTypeAny>, words: Words) => Promise<ToolResult>) =>
     server.tool(name, description, schema, annotations, throughDoor(run) as any);
 
-  tool('gateway_catalog', 'Search what is for sale. Only reads. `purchase` in an entry: its price, and whether you can buy it.', {
+  tool('gateway_catalog', 'Search what is for sale. `purchase` in an entry: its price, and whether you can buy it.', {
     q: z.string().max(200).optional(),
     kind: z.enum(['agent', 'data', 'skill', 'model', 'compute']).optional(),
     since: z.string().max(10).optional().describe('data: only from this day on, such as 2026-12-31'),
@@ -120,7 +120,7 @@ export function registerDoorTools(server: McpServer): void {
     })).data, words);
   });
 
-  tool('gateway_purchases', 'How your purchases go. Only reads. With `id` one, whole; without, a list in short. `next` names the steps that go now.', {
+  tool('gateway_purchases', 'How your purchases go. With `id` one, whole; without, a list in short. `next` names the steps that go now.', {
     id: ID.optional(),
     wait: z.number().int().min(0).max(25).optional().describe('With `id`: answers once its version is above `since`, or after so many seconds'),
     since: z.number().int().min(0).optional().describe('The `version` you know'),
@@ -201,19 +201,20 @@ export function registerDoorTools(server: McpServer): void {
     return purchase(p, words);
   });
 
-  tool('gateway_purchase_complain', '`send-back`: only for work that isn\'t there yet, `text` says what is missing. `dispute`: your person wants money back, or work done again, `text` says why; the seller answers. It also takes the place of a complaint of the seller\'s. `withdraw`: takes back only the complaint that you made through this purchase; compute, model: that ends it. `no`: refuses what the seller asks for (`askId`). After a no to a rework the dispute stays open, and the seller answers it again. While they redo it, a new dispute goes only from `disputeFrom` on. `wrong_state` with the cause `not_yours`: it is your person\'s, leave it alone. ' +
+  tool('gateway_purchase_complain', '`send-back`: only for work that isn\'t there yet, `text` says what is missing. `dispute`: your person wants money back, or work done again, `text` says why. It also takes the place of a complaint of the seller\'s. `withdraw`: takes back only the complaint that you made through this purchase; compute, model: that ends it, so only with `endNow`. `no`: refuses what the seller asks for (`askId`). After a no to a rework the dispute stays open. During a rework a new one goes only from `disputeFrom` on. `wrong_state` with the cause `not_yours`: it is your person\'s, leave it alone. ' +
     `${READ_BY} of the purchase says otherwise.`, {
     id: ID,
     how: z.enum(['send-back', 'dispute', 'withdraw', 'no']),
     text: z.string().optional(),
     askId: z.string().max(100).optional(),
     sendKey: z.boolean().optional().describe('dispute about data, a skill: lets Junction41 read this order and what came. It can\'t be sent later'),
-  }, WRITES, async ({ id, how, text, askId, sendKey }, words) => {
+    endNow: z.boolean().optional().describe('withdraw: as with accept. Only when your person said so'),
+  }, WRITES, async ({ id, how, text, askId, sendKey, endNow }, words) => {
     const { data } = await (() => {
       switch (how) {
         case 'send-back': return gatewayCall('POST', `/v1/harness/purchases/${at(id)}/send-back`, { text });
         case 'dispute': return gatewayCall('POST', `/v1/harness/purchases/${at(id)}/dispute`, { text, sendKey });
-        case 'withdraw': return gatewayCall('POST', `/v1/harness/purchases/${at(id)}/withdraw`, {});
+        case 'withdraw': return gatewayCall('POST', `/v1/harness/purchases/${at(id)}/withdraw`, endNow === undefined ? {} : { endNow });
         case 'no': return gatewayCall('POST', `/v1/harness/purchases/${at(id)}/answer`, { askId, yes: false });
       }
     })();
