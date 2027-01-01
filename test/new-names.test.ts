@@ -690,12 +690,25 @@ describe('what an account says of itself', () => {
     assert.equal((await w.call('j41_get_account', { account: 'alice@' })).code, 'ACCOUNTS_NOT_THERE');
   });
 
+  /** Until Junction41's SovGuard can look into a sealed order, whoever asks for it orders nothing. The website says it in the same words. */
+  const NO_ORDERS = 'Every order is sealed, and Junction41\'s SovGuard can\'t look into sealed ones yet, so with this you can\'t buy anything here for now.';
+
+  it('whoever asks for Junction41\'s SovGuard is told before the yes that nothing can be ordered with it', async () => {
+    await as(BUYER);
+    const { description } = (await w.tools()).find((t: { name: string }) => t.name === 'j41_write_account');
+    assert.ok(description.includes(NO_ORDERS), description);
+    w.reply = () => ({ action: 'decline' });
+    await w.call('j41_write_account', { sovguard: 'junction41' });
+    await w.call('j41_write_account', { sovguard: 'none' });
+    assert.deepEqual([w.asked.map((asked: string) => asked.includes(NO_ORDERS)), w.posted], [[true, false], []]);
+  });
+
   it('j41_write_account writes the page and the word in one update, after a yes to all of it', async () => {
     await as(BUYER, [{ iBiAPsyHJ3PMNYtTizPBEnYuHHvQuYUrBJ: ['00ff'] }]);
     const about = `${'a'.repeat(199)} ${'b'.repeat(199)} the end`;
     w.reply = (asked) => {
       assert.deepEqual(w.posted, [], 'nothing went out before the answer');
-      for (const said of [FOR_EVER, '“Bob”', '“Buys texts”', 'https://bob.example.test/terms', 'the end”', 'Junction41\'s SovGuard']) assert.ok(asked.includes(said), `${said} in ${asked}`);
+      for (const said of [FOR_EVER, '“Bob”', '“Buys texts”', 'https://bob.example.test/terms', 'the end”', 'Junction41\'s SovGuard', NO_ORDERS]) assert.ok(asked.includes(said), `${said} in ${asked}`);
       return { action: 'accept', content: { yes: true } };
     };
     const r = await w.call('j41_write_account', { page: { ...PAGE, about }, sovguard: 'junction41' });

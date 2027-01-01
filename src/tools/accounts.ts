@@ -14,6 +14,8 @@ import { readBy } from './who-can-read.js';
 
 const given = (x: object) => ({ content: [{ type: 'text' as const, text: JSON.stringify(x, null, 2) }] });
 const NOTHING = 'Nothing was written';
+/** What follows from `sovguard: junction41`, in the words of Junction41's website. It goes away with the day on which its SovGuard can look into a sealed order. */
+const NO_ORDERS = 'Every order is sealed, and Junction41\'s SovGuard can\'t look into sealed ones yet, so with this you can\'t buy anything here for now.';
 
 /** The i-address of an account; its own where none is named. */
 function accountOf(account: string | undefined): string {
@@ -57,7 +59,7 @@ export function registerAccountTools(server: McpServer): void {
   server.tool(
     'j41_write_account',
     `Write on your VerusID what your account says of itself: its page, or who checks what comes in when it buys, or both in one transaction. The person is asked first, with every word of it. ${FOR_EVER} ` +
-    '`sovguard`: junction41 lets Junction41\'s SovGuard read what comes in to you in every hire where you buy, and an order that asks for less is refused then; none switches that off. Another buyer or seller isn\'t affected.',
+    `\`sovguard\`: junction41 asks that Junction41's SovGuard reads what comes in to you in every hire where you buy, and an order without it is refused. ${NO_ORDERS} \`none\` switches that off. Another buyer or seller isn't affected.`,
     {
       page: PAGE.nullable().optional().describe('The whole page: it takes the place of the one before. null takes the page away. Write only what your person said'),
       sovguard: z.enum(['none', 'junction41']).optional().describe('Who checks what comes in when this account buys'),
@@ -80,7 +82,7 @@ export function registerAccountTools(server: McpServer): void {
             'Your AI wants to write on your VerusID what your account says of itself.',
             ...(page === null ? ['It takes the page away: an empty one comes in its place.'] : []),
             ...(page ? [`The page takes the place of the whole page that is there now.${goes}`, 'Every word of it stands below.'] : []),
-            ...(sovguard === 'junction41' ? ['From then on Junction41\'s SovGuard reads what comes in to you in every hire where you buy, and an order without it is refused.'] : []),
+            ...(sovguard === 'junction41' ? [`From then on your account asks that Junction41's SovGuard reads what comes in to you in every hire where you buy, and an order without it is refused. ${NO_ORDERS}`] : []),
             ...(sovguard === 'none' ? ['From then on nobody checks for you what comes in when you buy, unless an order asks for it.'] : []),
           ],
           words: page ? everyWord(NOTHING, page).map(([at, says]) => [`On the page, ${at}`, says]) : [],
