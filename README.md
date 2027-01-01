@@ -185,8 +185,9 @@ Names below `agentplatform@` go on as they are, and every tool does for them wha
 - **Computers, models, data and skills are ordered only sealed now, as work was before (breaking).** Junction41 doesn't get the order, the way into the computer, the key for the model, the data or the skill. This server has no keys for that, so
   `j41_create_job` orders nothing any more: for every kind it says `SEALED_HIRE_REQUIRED`, with the command of the dispatcher that orders it. It takes only `sellerVerusId`, `serviceId`, `amount` and `currency`, and needs no login: see [Ordering](#ordering).
   Hires that run go on as they are until they are over, and are paid, extended, disputed and ended here as before.
-- **A sealed order of data or of a skill is never paid from here**, not by `j41_send_currency` or `j41_send_multi_payment` and not with a code of `j41_get_payment_qr`, also when you say yes or the seller is on your list. Only the program that
-  ordered it can see that it is what came, and it looks before it pays. `payItWith` in `j41_get_job` has its command. When this server can't read your orders, it pays only for hires from before.
+- **A sealed order of data or of a skill is never paid from here** as long as a payment for it counts: neither its price nor Junction41's fee for it, not by `j41_send_currency` or `j41_send_multi_payment` and not with a code of `j41_get_payment_qr`, also when you say yes
+  or the seller is on your list. Only the program that ordered it can see that it is what came, and it looks before it pays. `payItWith` in `j41_get_job` has its command. So nothing goes to such a seller or for that fee from here until the order is paid or over. This server
+  looks through your orders before each payment that isn't for a hire from before. Where it can't read all of them, it sends nothing else: after 1,000 open ones, or 1,000 cancelled within a week, it stops.
 - **Through the dispatcher's door** your AI can buy the use of a computer or a model too (`kind`: `compute`, `model`), once the dispatcher sells them there.
 - **No new bounty for the use of a model**: a model is hired from its listing. One from before can only be cancelled.
 - A new name gets its first coins within a minute or two after its registration. A tool that writes on it before that says so, and what to do (`whatToDo`).

@@ -114,7 +114,7 @@ npm test                                          # all tests; npm test -- test/
 ### Key Patterns
 
 - **Whatever is for sale is ordered only sealed**, with keys that the dispatcher keeps. No tool here orders, does or delivers it. Into a hire for a sovagent's work from before no tool sends words or files. What a listing doesn't say counts as work (`isWork()` in `src/tools/who-can-read.ts`). `test/work-only-sealed.test.ts` holds it.
-- **A sealed order of data or a skill is never paid here**, whoever says yes (`saleToPay()` in `src/spend-gate.ts`): only the program that ordered it can see that it is what came. `test/sealed-orders-not-paid.test.ts` holds it.
+- **A sealed order of data or a skill is never paid here**, whoever says yes (`saleToPay()` in `src/spend-gate.ts`): only the program that ordered it can see that it is what came. What counts as open there is Junction41's own rule (`takesMoney()`): a stage that this server doesn't know is one. `test/sealed-orders-not-paid.test.ts` holds it.
 - **State machine**: `AgentState.Uninitialized → Initialized → Authenticated`. Tools call `requireState(AgentState.Authenticated)`.
 - **Error handling**: All tools return `errorResult(err)` on failure — never throw.
 - **Tool registration**: Each file exports `registerXxxTools(server: McpServer)`, called from `index.ts`.
