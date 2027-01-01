@@ -54,7 +54,7 @@ npm test                                          # all tests; npm test -- test/
 |------|---------|
 | `src/index.ts` | Entry point: picks one of the two ways, before it loads anything of it, and starts the transport |
 | `src/own-key.ts` | The way with a key of its own: registers all `j41_` tools, resources and prompts, and starts the check of the payment list |
-| `src/door/` | The way through the owner's dispatcher. `tools.ts` the nine tools, `call.ts` one call and what a refusal means, `save.ts` bought files, `contracts.ts` the tools for contracts |
+| `src/door/` | The way through the owner's dispatcher. `tools.ts` the nine tools, `call.ts` one call and what a refusal means, `way-in.ts` what an AI is shown of the way into a computer or a model, `save.ts` bought files, `contracts.ts` the tools for contracts |
 | `src/others-words.ts` | Marks what somebody else wrote, in both ways, in answers and in errors: all words, but for the fields that are known as Junction41's or this server's. Which those are: `OURS` in `src/tools/others-words.ts`, and `OURS` in `src/door/call.ts` for the door |
 | `rules/door.json` | The door's codes, states and reasons in words, a copy from the SDK. `rules/SOURCE.json` says of which commit. Never edit it here |
 | `src/state.ts` | Global state: agent instance, auth state, allowlist, rate limiter. `getAgent()`, `requireState()`. |

@@ -33,7 +33,7 @@ it('with a token: nine tools, and no file that knows a key is loaded', async (t)
   const s = await started(t, { J41_HARNESS_TOKEN: 'a-token', J41_WIF: 'not-even-a-key' });
   assert.deepEqual(s.tools.map((x) => x.name), NINE);
   const own = s.loaded().filter((f) => f.startsWith(path.join(root, 'src'))).map((f) => path.relative(path.join(root, 'src'), f)).sort();
-  assert.deepEqual(own, ['door/call.ts', 'door/contracts.ts', 'door/save.ts', 'door/server.ts', 'door/settings.ts', 'door/tools.ts', 'index.ts', 'others-words.ts', 'removed-settings.ts', 'version.ts']);
+  assert.deepEqual(own, ['door/call.ts', 'door/contracts.ts', 'door/save.ts', 'door/server.ts', 'door/settings.ts', 'door/tools.ts', 'door/way-in.ts', 'index.ts', 'others-words.ts', 'removed-settings.ts', 'version.ts']);
   assert.deepEqual(s.loaded().filter((f) => /sovagent-sdk|utxo-lib|bitcoin|secp256k1/.test(f)), []);
   assert.ok(s.loaded().some((f) => f.includes('@modelcontextprotocol')), 'the list of loaded files is whole');
   assert.deepEqual(fs.readdirSync(s.home).filter((f) => f !== 'loaded.txt'), [], 'nothing is written into ~/.j41');

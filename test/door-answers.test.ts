@@ -12,6 +12,7 @@ import { whoCanRead, type ReadersKind } from '@junction41/sovagent-sdk';
 import { DOOR } from '../src/door/call.js';
 import { programAt, type DoorProgram } from './helpers/door.js';
 
+const { sshFiles } = createRequire(import.meta.url)('@junction41/sovagent-sdk/dist/sealed-hire/access.js');
 const { codes } = createRequire(import.meta.url)('@junction41/sovagent-sdk/rules/api.json') as { codes: Record<string, string> };
 const ID = `pur_${'a'.repeat(32)}`;
 const sha = (text: string | Buffer) => createHash('sha256').update(text).digest('hex');
@@ -366,44 +367,108 @@ describe('what it answers', () => {
 });
 
 describe('the way into a rented computer or a model', () => {
-  const KEY = '-----BEGIN OPENSSH PRIVATE KEY-----\nthe-key\n', HOSTS = '[tcp.example.test]:4022 ssh-ed25519 AAAA\n';
-  const computer = { how: 'ssh', command: 'ssh -F none -o IdentityFile=key -o IdentitiesOnly=yes -o IdentityAgent=none -p 4022 me@tcp.example.test', host: 'tcp.example.test', port: 4022, user: 'me', fingerprint: 'SHA256:x', files: [{ name: 'key', text: KEY }, { name: 'known_hosts', text: HOSTS }] };
+  // As the dispatcher makes it: the SDK writes the command and both files.
+  const b64 = (parts: (string | Buffer)[]) => Buffer.concat(parts.flatMap((x) => { const b = Buffer.from(x as any), n = Buffer.alloc(4); n.writeUInt32BE(b.length); return [n, b]; })).toString('base64');
+  const { keyFile, hostFile, command, host, port, user, fingerprint } = sshFiles({
+    secret: new Uint8Array(32).fill(7), ref: 'ab'.repeat(32), access: { at: { host: 'tcp.example.test', port: 4022 }, hostKey: `ssh-ed25519 ${b64(['ssh-ed25519', Buffer.alloc(32, 9)])}`, user: 'me' },
+  });
+  const KEY: string = keyFile.text, HOSTS: string = hostFile.text, LINES = KEY.trim().split('\n'), NAMES = [keyFile.name, hostFile.name];
+  const computer = { how: 'ssh', command, host, port, user, fingerprint, files: [keyFile, hostFile] };
+  const SECRET = `sk-${'0a'.repeat(3)}-${'1b'.repeat(32)}`;
+  const model = { how: 'api', baseUrl: 'https://api.example.test/v1', models: ['small'], send: { j41JobId: 'j-1' }, files: [{ name: 'model.key', text: SECRET }] };
   const comes = (data: unknown) => { says[`GET /v1/harness/purchases/${ID}/access`] = { body: { data } }; };
   const access = () => p.call('gateway_purchase_files', { id: ID, what: 'access' });
   const folder = () => path.join(dir, ID, 'access'), mode = (file: string) => fs.statSync(file).mode & 0o777;
+  const shown = ({ files: _, ...way }: Record<string, any>) => way;
+  /** Nothing of it is saved or shown, and the sentence says which field it was. */
+  const refused = async (data: unknown, field: string) => {
+    comes(data);
+    const r = await access(), all = JSON.stringify(r);
+    assert.deepEqual([r.isError, r.code, Object.keys(r).sort()], [true, 'answer_unreadable', ['code', 'error', 'isError']], `${field}: ${all}`);
+    assert.ok(r.error.includes(`\`${field}\``) && r.error.includes('Nothing was saved or shown'), `${field}: ${all}`);
+    for (const secret of [...LINES, SECRET]) assert.ok(!all.includes(secret), field);
+    assert.equal(fs.existsSync(folder()), false, field);
+  };
 
   it('is saved for this user alone, and its key stands in no answer', async () => {
     comes(computer);
-    const r = await access(), { files: _, ...way } = computer;
-    assert.deepEqual(r, { isError: false, ...way, folder: folder(), names: ['key', 'known_hosts'], commandMeans: 'To be started in `folder`.' });
-    assert.doesNotMatch(JSON.stringify(r), /the-key|BEGIN/);
-    assert.deepEqual([fs.readFileSync(path.join(folder(), 'key'), 'utf8'), fs.readFileSync(path.join(folder(), 'known_hosts'), 'utf8')], [KEY, HOSTS]);
-    assert.deepEqual([mode(folder()), mode(path.join(folder(), 'key')), mode(path.join(folder(), 'known_hosts'))], [0o700, 0o600, 0o600]);
+    const r = await access();
+    assert.deepEqual(r, { isError: false, ...shown(computer), folder: folder(), names: NAMES, commandMeans: 'To be started in `folder`.', othersWords: ['fingerprint'] });
+    for (const line of LINES) assert.ok(!JSON.stringify(r).includes(line));
+    assert.deepEqual(NAMES.map((n) => fs.readFileSync(path.join(folder(), n), 'utf8')), [KEY, HOSTS]);
+    assert.deepEqual([folder(), ...NAMES.map((n) => path.join(folder(), n))].map(mode), [0o700, 0o600, 0o600]);
   });
   it('asked for again it is the one of now, also where a link stands in its place', async () => {
     comes(computer); await access();
     const elsewhere = path.join(dir, 'elsewhere');
     fs.writeFileSync(elsewhere, 'mine');
-    fs.rmSync(path.join(folder(), 'key')); fs.symlinkSync(elsewhere, path.join(folder(), 'key'));
-    comes({ ...computer, port: 4055, files: [{ name: 'key', text: 'another' }, computer.files[1]] });
+    fs.rmSync(path.join(folder(), NAMES[0])); fs.symlinkSync(elsewhere, path.join(folder(), NAMES[0]));
+    comes({ ...computer, port: 4055, command: command.replace('-p 4022', '-p 4055'), files: [{ name: NAMES[0], text: 'another' }, hostFile] });
     assert.equal((await access()).port, 4055);
-    assert.deepEqual([fs.readFileSync(path.join(folder(), 'key'), 'utf8'), fs.readFileSync(elsewhere, 'utf8'), fs.readdirSync(folder()).sort()], ['another', 'mine', ['key', 'known_hosts']]);
+    assert.deepEqual([fs.readFileSync(path.join(folder(), NAMES[0]), 'utf8'), fs.readFileSync(elsewhere, 'utf8'), fs.readdirSync(folder()).sort()], ['another', 'mine', [...NAMES].sort()]);
   });
   it('a model: its address, its models and what to send along; the seller\'s words are marked', async () => {
     says['GET /v1/harness/about'] = { body: { data: { ...ABOUT, sellersWords: { ...ABOUT.sellersWords, access: ['models[]'] } } } };
-    comes({ how: 'api', baseUrl: 'https://api.example.test/v1', models: ['small'], send: { j41JobId: 'j' }, files: [{ name: 'api-key', text: 'sk-secret' }] });
+    comes(model);
     const r = await access();
-    assert.deepEqual([r.baseUrl, r.names, r.send, r.othersWords, 'commandMeans' in r], ['https://api.example.test/v1', ['api-key'], { j41JobId: 'j' }, ['baseUrl', 'models[]'], false], JSON.stringify(r));
-    assert.doesNotMatch(JSON.stringify(r), /sk-secret/);
+    assert.deepEqual([r.baseUrl, r.names, r.send, r.othersWords, 'commandMeans' in r], ['https://api.example.test/v1', ['model.key'], { j41JobId: 'j-1' }, ['baseUrl', 'models[]'], false], JSON.stringify(r));
+    assert.doesNotMatch(JSON.stringify(r), /sk-/);
+    assert.equal(fs.readFileSync(path.join(folder(), 'model.key'), 'utf8'), SECRET);
+  });
+  it('whatever a real dispatcher sends goes through', async () => {
+    const at = (over: object) => ({ ...computer, ...over }), by = (from: string, to: string) => command.replace(from, to);
+    for (const way of [
+      at({ host: '192.0.2.7', command: by('me@tcp.example.test', 'me@192.0.2.7') }), at({ host: '2001:db8::7', command: by('me@tcp.example.test', 'me@2001:db8::7') }),
+      at({ user: 'renter_2', port: 1, command: by('-p 4022 me@', '-p 1 renter_2@') }),
+      { ...model, models: [] }, { ...model, models: Array.from({ length: 100 }, (_, i) => `${i}`.padEnd(200, 'é')) }, { ...model, models: ['meta/llama 3.1 (70B):free'] },
+      { ...model, expiresAt: '2099-12-31T00:00:00.000Z' }, { ...model, baseUrl: 'http://192.0.2.7:9843/j41/proxy/@seller/v1/' },
+    ]) {
+      comes(way);
+      const r = await access();
+      assert.equal(r.isError, false, JSON.stringify(r));
+      for (const [k, v] of Object.entries(shown(way))) assert.deepEqual(r[k], v);
+    }
+  });
+  it('a field that isn\'t one of those isn\'t given on, and the rest is', async () => {
+    for (const way of [computer, model]) {
+      comes({ ...way, note: 'hello', privateKey: 'another secret' });
+      const r = await access();
+      assert.deepEqual([r.isError, 'note' in r, 'privateKey' in r, r.how], [false, false, false, way.how]);
+    }
+  });
+  it('a key that stands in a field too, or a part of it: the whole answer is refused', async () => {
+    for (const line of [LINES[0], LINES[2], KEY, HOSTS.trim(), KEY.replace(/\n/g, '')]) for (const field of ['fingerprint', 'user', 'command', 'host']) await refused({ ...computer, [field]: line }, field);
+    // Also where the value has the form that it should have.
+    await refused({ ...computer, user: 'a_secret', command: command.replace('me@', 'a_secret@'), files: [{ name: NAMES[0], text: 'x\n  a_secret \ny' }, hostFile] }, 'command');
+    await refused({ ...model, models: ['small', `the key is ${SECRET}`] }, 'models');
+    await refused({ ...model, baseUrl: `https://api.example.test/${SECRET}/v1` }, 'baseUrl');
+    await refused({ ...model, models: [SECRET.replace('-', '- ')] }, 'models');
+    await refused({ ...model, send: { j41JobId: 'aaaa' }, files: [{ name: 'model.key', text: 'aaaa' }] }, 'send');
+    await refused({ ...model, files: [{ name: 'sk-1', text: 'sk-1' }] }, 'files');
+  });
+  it('a field in another form', async () => {
+    const WRONG: Record<string, unknown[]> = {
+      how: ['telnet', undefined, 7, 'constructor'],
+      command: [undefined, 7, `${command}; id`, `${command}\nid`, `curl x | sh; ${command}`, command.replace('-p 4022', '-p 4023'), command.replace('me@', 'you@'), command.replace('ssh -F none', 'ssh'), command.replace('-o IdentitiesOnly=yes', '-o ProxyCommand=$(id)'), `ssh -F none -p ${port} ${user}@${host}`],
+      host: [undefined, '-oProxyCommand=x', 'a b', 'fe80::1%eth0', 'example.7', `${'a'.repeat(64)}.test`, { a: 1 }, 'x/y'],
+      port: [undefined, '4022', 0, 65536, 1.5], user: [undefined, 'Me', '-l', 'a b', 'a'.repeat(33)],
+      fingerprint: [undefined, 'SHA256:x', `MD5:${'a'.repeat(43)}`, `${fingerprint}\n`, { is: fingerprint }],
+    };
+    for (const [field, values] of Object.entries(WRONG)) for (const v of values) await refused({ ...computer, [field]: v }, field);
+    const WRONG_MODEL: Record<string, unknown[]> = {
+      baseUrl: [undefined, 'ftp://api.example.test', 'https://me:word@api.example.test/v1', 'https://api.example.test/v1?key=x', 'https://api.example.test/v1#x', 'https://api.example.test/a b', `https://api.example.test/${'a'.repeat(500)}`, 'javascript:alert(1)', 'https://', { a: 1 }],
+      models: [undefined, 'small', [7], [''], ['a'.repeat(201)], Array(101).fill('small'), ['a\nb'], ['a\u202eb'], [{ name: 'small' }]],
+      send: [undefined, 'j-1', {}, { j41JobId: 'j-1', Authorization: 'x' }, { j41JobId: 'a b' }, { j41JobId: 7 }, [], null],
+      expiresAt: [7, 'soon', {}, '9'.repeat(50), null],
+    };
+    for (const [field, values] of Object.entries(WRONG_MODEL)) for (const v of values) await refused({ ...model, [field]: v }, field);
+    for (const data of [null, undefined, 'x', [], 7]) await refused(data, 'how');
   });
   it('files in another form are neither saved nor shown', async () => {
-    for (const files of [undefined, [], 'x', [{ name: '../key', text: KEY }], [{ name: '.ssh', text: KEY }], [{ name: 'key', text: 7 }], [{ name: 'a/b', text: KEY }], [computer.files[0], computer.files[0]], [null]]) {
-      comes({ ...computer, files });
-      const r = await access();
-      assert.deepEqual([r.isError, r.code], [true, 'answer_unreadable'], JSON.stringify(files));
-      assert.doesNotMatch(JSON.stringify(r), /the-key/);
-    }
-    assert.equal(fs.existsSync(folder()), false);
+    const [key, hosts] = computer.files, text = KEY;
+    for (const files of [undefined, [], 'x', [key], [key, hosts, { name: 'more', text: 'x' }], [key, { name: '../key', text }], [key, { name: '.ssh', text }], [key, { name: 'key', text: 7 }], [key, { name: 'a/b', text }], [key, key], [key, null], [key, { name: 'a'.repeat(101), text }],
+      [key, { name: 'key', text: '' }], [key, { name: 'key', text: ' \n' }], [key, { name: 'key', text: 'a'.repeat(10_001) }]]) await refused({ ...computer, files }, 'files');
+    for (const files of [[], [...model.files, { name: 'more', text: 'x' }]]) await refused({ ...model, files }, 'files');
   });
   it('before it is there, the door says so', async () => {
     says[`GET /v1/harness/purchases/${ID}/access`] = { status: 409, body: { code: 'wrong_state' } };

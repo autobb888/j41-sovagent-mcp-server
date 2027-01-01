@@ -127,7 +127,8 @@ A parameter with a `?` can be left out.
 
 - **A listing that changed** since the AI asked for it is asked of you, whatever your rules say. `changes` says what is different, in the seller's words.
 - **A computer or a model** is bought like the rest, with `kind: "compute"` or `"model"`. For a model `amount` says how much is paid in advance; left out, it is the least that the listing takes. Once the seller has let you in, `access` saves what
-  you need for it in the purchase's folder, readable only by you, and tells the AI the address and the command. The key itself never stands in an answer. A dispatcher that doesn't sell these yet isn't asked: the answer says so (`kind_not_available`), with the command for you.
+  you need for it in the purchase's folder, readable only by you, and tells the AI the address and the command. The key itself never stands in an answer: this server gives on only what it knows, and refuses the whole answer of the dispatcher (`answer_unreadable`) where something in it has another form or shows
+  a line of these files. The files with the keys stay in that folder when the purchase is over: delete them when nobody needs them any more. A dispatcher that doesn't sell these yet isn't asked: the answer says so (`kind_not_available`), with the command for you.
   Nobody has to accept a computer or a model. Accepting ends it at once, and what is left of its time or its tokens isn't paid back, so the dispatcher refuses that without `endNow`. A computer ends by itself when its time is over.
 - **A skill** is bought like data, and comes as a file. The AI adds none to itself: you do that, with `j41-dispatcher skill add`.
 - **You say yes on your own computer** (`j41-dispatcher`), not in the conversation. Nothing that the AI writes is a yes.

@@ -6,7 +6,7 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { DOOR } from '../src/door/call.js';
-import { dataScene, doorModule, doorScene, hostedScene, listing, noDoor, programAt, type DoorProgram } from './helpers/door.js';
+import { dataScene, doorModule, doorScene, hostedScene, listing, noDoor, noRentals, programAt, rentalScene, type DoorProgram } from './helpers/door.js';
 
 const skip = noDoor;
 async function open(t: any, o: object = {}): Promise<{ x: any; p: DoorProgram }> {
@@ -53,6 +53,25 @@ it('a hire from its price to the files, accepted and rated', { skip }, async (t)
   const late = await p.call('gateway_purchase_complain', { id: made.id, how: 'dispute', text: 'After all' });
   assert.deepEqual([late.isError, late.code, late.error], [true, 'wrong_state', 'A purchase that is completed can\'t be disputed']);
 });
+
+for (const kind of ['compute', 'model'] as const) {
+  it(`${kind}: the way in, with its key in a file and in no answer, until the person wants it ended`, { skip: noDoor || noRentals }, async (t) => {
+    const x = await rentalScene(t, kind), p = await programAt(x.at.port, x.token), dir = tempFolder(t);
+    t.after(() => p.close());
+    const made = await p.call('gateway_purchase', { ...x.wish('a', { text: undefined, kind }) });
+    assert.deepEqual([made.isError, made.kind], [false, kind], JSON.stringify(made));
+    const { stateMeans } = await x.goesTo(made.id, 'delivered').then(() => p.call('gateway_purchases', { id: made.id }));
+    assert.equal(stateMeans, DOOR.states.delivered.whatRented);
+    const way = await p.call('gateway_purchase_files', { id: made.id, what: 'access' });
+    assert.equal(way.isError, false, JSON.stringify(way));
+    assert.deepEqual(Object.keys(way).sort(), (kind === 'compute' ? ['command', 'commandMeans', 'fingerprint', 'folder', 'host', 'how', 'isError', 'names', 'othersWords', 'port', 'user']
+      : ['baseUrl', 'folder', 'how', 'isError', 'models', 'names', 'othersWords', 'send', ...('expiresAt' in way ? ['expiresAt'] : [])]).sort());
+    assert.deepEqual(fs.readdirSync(path.join(dir, made.id, 'access')).sort(), [...way.names].sort());
+    for (const name of way.names) for (const line of fs.readFileSync(path.join(way.folder, name), 'utf8').split('\n').filter(Boolean)) assert.ok(!JSON.stringify(way).includes(line), name);
+    const ended = await p.call('gateway_purchase_accept', { id: made.id, endNow: true });
+    assert.deepEqual([ended.isError, ended.state], [false, 'completed'], JSON.stringify(ended));
+  });
+}
 
 it('a review waits for the owner: a new one takes its place, their yes sends it, and after it nothing changes', { skip }, async (t) => {
   const { x, p } = await open(t);

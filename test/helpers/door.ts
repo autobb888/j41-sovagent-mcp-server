@@ -39,6 +39,15 @@ export const doorScene = (): any => require(scene);
 export const dataScene = (): any => require(path.join(DISPATCHER, 'test', 'helpers', 'door-data-scene.js'));
 /** Its seller, run by somebody for its owner; and what Junction41 notes about whom. */
 export const hostedScene = (): any => require(path.join(DISPATCHER, 'test', 'helpers', 'hosted-scene.js'));
+/** What its seller rents out: a computer or the use of a model. */
+export const noRentals = fs.existsSync(path.join(DISPATCHER, 'src', 'door', 'access.js')) ? false : `needs j41-sovagent-dispatcher 3.2 beside this repo, or DISPATCHER_DIR (${DISPATCHER} rents out nothing at its door)`;
+export async function rentalScene(t: unknown, kind: 'compute' | 'model'): Promise<any> {
+  const helper = (name: string) => require(path.join(DISPATCHER, 'test', 'helpers', name)), make = kind === 'compute' ? helper('sealed-computer-scene').createComputerScene : helper('sealed-model-scene').createModelScene;
+  const x = await helper('door-scene').createDoorScene(t, { world: (it: unknown, more: object) => helper('sealed-way-cli').createWayCli(it, () => make(it), { ...more, kind }) });
+  x.delivers = null;
+  await x.open();
+  return x;
+}
 /** Any module of the dispatcher. */
 export const doorModule = (name: string): any => require(path.join(DISPATCHER, name));
 /** The listing of its seller, as it stands before a test changes it. */

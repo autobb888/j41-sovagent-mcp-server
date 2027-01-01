@@ -9,6 +9,7 @@ import { Readable, Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import type { ReadableStream } from 'node:stream/web';
 import { DoorError, gatewayCall } from './call.js';
+import type { KeyFile } from './way-in.js';
 
 export interface FileOf { no: number; name: string; safeName: string; size: number; sha256: string }
 
@@ -30,20 +31,16 @@ function folderFor(id: string, below = ''): string {
   return folder;
 }
 
-/** Saves the files of a way in, only for this user, and gives their folder. What stands in them never goes into an answer: one of them is a key. */
-export function saveAccess(id: string, files: unknown): { folder: string; names: string[] } {
-  const all = (Array.isArray(files) ? files : []).map((f) => f ?? {}) as { name?: unknown; text?: unknown }[], names = all.map(({ name }) => String(name));
-  if (!all.length || new Set(names).size !== names.length || !all.every(({ name, text }) => typeof name === 'string' && /^[\w][\w.-]{0,99}$/.test(name) && typeof text === 'string')) {
-    throw new DoorError('Your dispatcher\'s answer can\'t be read. Nothing was saved.', 'answer_unreadable');
-  }
+/** Saves the files of a way in (way-in.ts has looked at them), only for this user, and gives their folder. What stands in them never goes into an answer: one of them is a key. */
+export function saveAccess(id: string, files: KeyFile[]): { folder: string; names: string[] } {
   const folder = folderFor(id, 'access');
-  for (const { name, text } of all as { name: string; text: string }[]) {
+  for (const { name, text } of files) {
     const now = path.join(folder, `.${name}.${process.pid}`);
     fs.rmSync(now, { force: true });
     fs.writeFileSync(now, text, { flag: 'wx', mode: 0o600 });
     fs.renameSync(now, path.join(folder, name)); // whole, and also where a link stands in its place
   }
-  return { folder, names };
+  return { folder, names: files.map((f) => f.name) };
 }
 
 const hashOf = async (file: string): Promise<string> => {

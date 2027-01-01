@@ -6,6 +6,7 @@ import { z, type ZodRawShape } from 'zod';
 import { marked, othersWords, type ToolResult } from '../others-words.js';
 import { DOOR, DoorError, gatewayCall, hasKind, meaningOf, OURS, throughDoor } from './call.js';
 import { saveAccess, saveFile, type FileOf } from './save.js';
+import { wayIn } from './way-in.js';
 
 type Json = Record<string, any>;
 type Words = Record<string, string[]>;
@@ -144,7 +145,7 @@ export function registerDoorTools(server: McpServer): void {
       return answer(data, theirs(data, words.rows));
     }
     if (what === 'access') {
-      const { files, ...way } = (await gatewayCall('GET', `/v1/harness/purchases/${at(id)}/access`)).data as Json;
+      const { way, files } = wayIn((await gatewayCall('GET', `/v1/harness/purchases/${at(id)}/access`)).data);
       return answer({ ...way, ...saveAccess(id, files), ...(way.command !== undefined && { commandMeans: 'To be started in `folder`.' }) }, theirs(way, words.access));
     }
     const files = (await gatewayCall('GET', `/v1/harness/purchases/${at(id)}/files`)).data as FileOf[];
