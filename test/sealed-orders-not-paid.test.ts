@@ -76,8 +76,11 @@ describe('a sealed order that waits for its payment', () => {
   it('one behind hundreds of newer ones, also among those that are cancelled', async () => {
     orders = [...others(250), order()];
     refused(await pay(ALICE), PAID_ELSEWHERE);
-    orders = [...others(250, { status: 'cancelled' }), order({ status: 'cancelled', sale: { stage: 'expired', payUntil: null }, timestamps: { created: ago(2 * DAY) } })];
-    refused(await pay(ALICE), PAID_ELSEWHERE);
+    // 73 hours after it was ordered one can still take money, and later after an outage: what is before it in the list may be as old.
+    for (const days of [0, 3, 6]) {
+      orders = [...others(250, { status: 'cancelled', timestamps: { created: ago(days * DAY) } }), order({ status: 'cancelled', sale: { stage: 'expired', payUntil: null }, timestamps: { created: ago((days + 0.5) * DAY) } })];
+      refused(await pay(ALICE), PAID_ELSEWHERE);
+    }
   });
   it('one that becomes late while the orders are looked through', async () => {
     const late = order({ status: 'cancelled', sale: { stage: 'expired' } });
