@@ -68,6 +68,13 @@ for (const kind of ['compute', 'model'] as const) {
       : ['baseUrl', 'folder', 'how', 'isError', 'models', 'names', 'othersWords', 'send', ...('expiresAt' in way ? ['expiresAt'] : [])]).sort());
     assert.deepEqual(fs.readdirSync(path.join(dir, made.id, 'access')).sort(), [...way.names].sort());
     for (const name of way.names) for (const line of fs.readFileSync(path.join(way.folder, name), 'utf8').split('\n').filter(Boolean)) assert.ok(!JSON.stringify(way).includes(line), name);
+    // An accept that doesn't say so ends nothing, however it is meant: the person paid for the time and the tokens that are left.
+    for (const meant of [{}, { rating: 5, review: 'Ready and fast' }, { endNow: false }]) {
+      const no = await p.call('gateway_purchase_accept', { id: made.id, ...meant });
+      assert.deepEqual([no.isError, no.code, no.cause], [true, 'wrong_state', 'still_rented'], JSON.stringify([meant, no]));
+    }
+    const { state } = await p.call('gateway_purchases', { id: made.id }), still = await p.call('gateway_purchase_files', { id: made.id, what: 'access' });
+    assert.deepEqual([state, still.isError, still.how], ['delivered', false, way.how], JSON.stringify(still));
     const ended = await p.call('gateway_purchase_accept', { id: made.id, endNow: true });
     assert.deepEqual([ended.isError, ended.state], [false, 'completed'], JSON.stringify(ended));
   });
