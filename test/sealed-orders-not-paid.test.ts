@@ -127,6 +127,10 @@ describe('a sealed order that waits for its payment', () => {
     refused(await w.call('j41_send_multi_payment', { outputs: [7, 7].map((amount) => ({ address: PAY, amount })) }), PAID_ELSEWHERE);
     await goes(await pay(PAY, 7));
   });
+  it('to an address that is noted for a hire without an amount: that doesn\'t say what this payment is for', async () => {
+    w.put({ active_jobs: [{ jobId: JOB.replace(/1$/, '2'), address: PAY }] });
+    refused(await pay(PAY), PAID_ELSEWHERE);
+  });
   it('j41_get_payment_qr gives none for it: whoever scans it would pay without a look', async () => {
     w.answers[`GET /v1/jobs/${JOB}`] = order(); w.answers[`GET /v1/jobs/${JOB}/payment-qr`] = { qr: 'x' };
     const r = await w.call('j41_get_payment_qr', { jobId: JOB });
